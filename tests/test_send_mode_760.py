@@ -71,7 +71,7 @@ def test_auto_sends_confident_and_holds_halluc():
     u, sent, _, _ = _run("auto", [])
     assert u.decision == "sent"
     u2, sent2, _, _ = _run("auto", [], extra={"halluc": True})
-    assert u2.decision == "discarded" and not sent2
+    assert u2.decision == "dropped" and not sent2  # #2081: no "y" in time -> dropped (no confirm)
 
 
 def test_confirm_mode_unchanged():
@@ -216,3 +216,45 @@ def test_confirm_mode_prints_no_notice(monkeypatch, capsys, lang):
 def test_no_send_mode_given_behaves_as_confirm(monkeypatch, capsys):
     out = _start_speak(monkeypatch, capsys, None, "en")
     assert NOTICE_EN not in out
+
+
+# ---- #2081: auto mode, a pending low-confidence confirm must not make later lines disappear
+def _auto_session(sent, out):
+    clk = Clock()
+
+    def readline():  # nobody types: block until the test ends
+        import threading
+        threading.Event().wait(30)
+        raise EOFError
+
+    s = ConfirmSession(lambda ru: ([1], 16000), lambda a, sr: sent.append(a), out=out.append,
+                       readline=readline, flush=lambda: None, clock=clk, sleep=clk.sleep, mode="auto",
+                       auto_confirm_s=5.0, max_age=0)
+    return s, clk
+
+
+def test_auto_low_confidence_times_out_and_later_lines_are_sent():
+    sent, out = [], []
+    s, clk = _auto_session(sent, out)
+    s.synth = lambda ru: ([ru], 16000)
+    s.send = lambda a, sr: sent.append(a[0])
+    l1 = Utterance(1, "第一句", "one", "完全不同的句子", extra={"halluc": True})
+    l2 = Utterance(2, "你好嗎", "two", "你好嗎")
+    l3 = Utterance(3, "你好嗎", "three", "你好嗎")
+    for u in (l1, l2, l3):
+        s.submit(u)
+    s.finish()
+    s.run()
+    assert sent == ["two", "three"]
+    assert l1.decision == "dropped" and l2.decision == l3.decision == "sent"
+    assert "dropped (no confirm): 第一句" in out
+    assert not any("queue full" in o for o in out)
+    assert clk.t >= 5.0  # waited the stated timeout
+
+
+def test_auto_missing_back_translation_is_not_low_confidence():
+    u, sent, out, _ = _run("auto", [], back="", zh="Hello, this is a test for the translation.")
+    assert u.decision == "sent" and len(sent) == 1
+    assert sendmode.low_confidence(Utterance(1, "你好", "x", ""), missing_back_ok=True) == ""
+    # a ready back-translation that drifted is still held
+    assert "mismatch" in sendmode.low_confidence(Utterance(1, "你好嗎", "x", "完全不同的句子"), missing_back_ok=True)
