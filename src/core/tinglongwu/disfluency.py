@@ -126,22 +126,42 @@ def clean(text: str, lang: str | None, glossary=None, llm=None) -> str:
     return out
 
 
+CLEAN_ARG_HELP = ("remove stutters, repeated words, restarts and fillers from each line before it is "
+                  "translated (deletes only; a line that would lose a glossary term is kept as heard). "
+                  "`llm` adds a pass with the loaded Hy-MT2 model. Off by default (#2062)")
+CLEAN_ARG = {"nargs": "?", "const": "rules", "default": None, "choices": ["rules", "llm"], "help": CLEAN_ARG_HELP}
+_DONE_MAX = 16  # cleaned lines remembered, so a line cleaned upstream (speak mode shows it) is not cleaned twice
+
+
 class DisfluencyTranslator:
     """Wraps a Translator: each line is cleaned before it is translated. `clean_ms` keeps the time per line."""
 
-    def __init__(self, inner, mode: str = "rules", glossary_for=None):
-        self._inner, self.mode, self.clean_ms = inner, mode, []
+    _OWN = {"_inner", "mode", "clean_ms", "only_src", "_glossary_for", "_gl", "_done"}
+
+    def __init__(self, inner, mode: str = "rules", glossary_for=None, only_src: str | None = None):
+        # only_src (#2079 speak mode): clean lines in this language only; the back-translation of the other side's
+        # reply (translated text, not speech) goes through untouched
+        self._inner, self.mode, self.clean_ms, self.only_src = inner, mode, [], only_src
         if glossary_for is None:
             from .glossary import load_builtin as glossary_for
-        self._glossary_for, self._gl = glossary_for, {}
+        self._glossary_for, self._gl, self._done = glossary_for, {}, {}
+
+    def clean_line(self, text: str, src: str) -> str:
+        """The cleaned line (the one that is translated); a line this wrapper already produced is returned as is."""
+        return self._clean(text, src)
 
     def _clean(self, text: str, src: str) -> str:
+        if (self.only_src and src != self.only_src) or (text, src) in self._done:
+            return text
         t0 = time.perf_counter()
         if src not in self._gl:
             self._gl[src] = self._glossary_for(src)
         llm = getattr(self._inner, "llm", None) if self.mode == "llm" else None
         out = clean(text, src, self._gl[src], llm)
         self.clean_ms.append((time.perf_counter() - t0) * 1000)
+        self._done[(out, src)] = None
+        if len(self._done) > _DONE_MAX:
+            self._done.pop(next(iter(self._done)))
         return out
 
     @property
@@ -157,6 +177,12 @@ class DisfluencyTranslator:
 
     def draft(self, text: str, src: str, tgt: str) -> Translation:
         return self._inner.draft(self._clean(text, src), src, tgt)
+
+    def __setattr__(self, name, value):  # state the callers keep on the engine (confirm's `_pair`) stays on the engine
+        if name in self._OWN or hasattr(type(self), name):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._inner, name, value)
 
     def __getattr__(self, name):  # takes_context, preload, step times, ... of the wrapped engine
         inner = self.__dict__.get("_inner")
