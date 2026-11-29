@@ -1,0 +1,21 @@
+{"kind": "fleurs", "split": "test", "n": 30, "langs": ["en", "zh", "ru", "ja", "ko"], "note": "FLORES sentences with FLEURS human recordings (CC-BY 4.0), read from DATA/fleurs_<xx>/test.tsv at run time; nothing committed"}
+{"kind": "glossary", "id": "g01", "term": "sw.repository", "en": "Please clone the repository before the meeting.", "ru": "Пожалуйста, склонируйте репозиторий до встречи.", "zh": "請在會議前複製這個儲存庫。"}
+{"kind": "glossary", "id": "g02", "term": "sw.commit_message", "en": "Write a clear commit message for every change.", "ru": "Пишите понятное сообщение коммита для каждого изменения.", "zh": "每次修改都要寫清楚的提交訊息。"}
+{"kind": "glossary", "id": "g03", "term": "sw.version_control", "en": "We keep all configuration files under version control.", "ru": "Для всех файлов конфигурации нужен контроль версий.", "zh": "我們把所有設定檔都放在版本控制裡。"}
+{"kind": "glossary", "id": "g04", "term": "sw.database", "en": "The database is backed up every night.", "ru": "База данных копируется каждую ночь.", "zh": "資料庫每天晚上都會備份。"}
+{"kind": "glossary", "id": "g05", "term": "net.ip_address", "en": "The printer got a new IP address this morning.", "ru": "Сегодня утром принтер получил новый IP-адрес.", "zh": "印表機今天早上拿到新的 IP 位址。"}
+{"kind": "glossary", "id": "g06", "term": "net.subnet_mask", "en": "Check the subnet mask on the second interface.", "ru": "На втором интерфейсе неверная маска подсети.", "zh": "請檢查第二個介面的子網路遮罩。"}
+{"kind": "glossary", "id": "g07", "term": "net.router", "en": "The router in the office restarts too often.", "ru": "Маршрутизатор в офисе слишком часто перезагружается.", "zh": "辦公室的路由器太常重新開機了。"}
+{"kind": "glossary", "id": "g08", "term": "net.firewall", "en": "The firewall blocks this port by default.", "ru": "Файрвол по умолчанию блокирует этот порт.", "zh": "防火牆預設會擋住這個連接埠。"}
+{"kind": "glossary", "id": "g09", "term": "net.dns_server", "en": "Our DNS server answers slowly today.", "ru": "Наш DNS-сервер сегодня отвечает медленно.", "zh": "我們的 DNS 伺服器今天回應很慢。"}
+{"kind": "glossary", "id": "g10", "term": "sec.encryption", "en": "All customer data must be stored with encryption.", "ru": "Все данные клиентов должны храниться с шифрованием.", "zh": "所有客戶資料在儲存時都必須加密。"}
+{"kind": "glossary", "id": "g11", "term": "sec.plaintext", "en": "Never store passwords in plaintext.", "ru": "Никогда не храните пароли как открытый текст.", "zh": "絕對不要用明文儲存密碼。"}
+{"kind": "glossary", "id": "g12", "term": "hw.cache_memory", "en": "The new chip has more cache memory.", "ru": "В новом чипе увеличена кэш-память.", "zh": "新晶片的快取記憶體比較大。"}
+{"kind": "glossary", "id": "g13", "term": "legacy.bug", "en": "We found a bug on the login page.", "ru": "Мы нашли баг на странице входа.", "zh": "我們在登入頁面發現一個程式錯誤。"}
+{"kind": "glossary", "id": "g14", "term": "legacy.branch", "en": "Create a new branch for this feature.", "ru": "Для этой функции нужна новая ветка.", "zh": "這個功能請開一個新的分支。"}
+{"kind": "glossary", "id": "g15", "term": "legacy.logs", "en": "Send me the logs from yesterday.", "ru": "Пришлите мне логи за вчера.", "zh": "請把昨天的日誌傳給我。"}
+{"kind": "glossary", "id": "g16", "term": "legacy.server", "en": "The server will be down for one hour.", "ru": "Сервер будет недоступен один час.", "zh": "伺服器會停機一個小時。"}
+{"kind": "glossary", "id": "g17", "term": "pm.backlog", "en": "Let us move this task back to the backlog.", "ru": "Давайте вернём эту задачу в бэклог.", "zh": "我們把這個任務移回待辦清單。"}
+{"kind": "glossary", "id": "g18", "term": "pm.deadline", "en": "The deadline for the report is Friday.", "ru": "Дедлайн по отчёту в пятницу.", "zh": "報告的截止日期是星期五。"}
+{"kind": "glossary", "id": "g19", "term": "pm.deploy", "en": "We will deploy the new version tonight.", "ru": "Мы задеплоим новую версию сегодня вечером.", "zh": "我們今晚會部署新版本。"}
+{"kind": "glossary", "id": "g20", "term": "pm.kickoff", "en": "The kickoff meeting starts at ten.", "ru": "Стартовая встреча начнётся в десять.", "zh": "啟動會議十點開始。"}
