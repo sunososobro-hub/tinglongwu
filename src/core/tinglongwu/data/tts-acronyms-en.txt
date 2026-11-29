@@ -1,0 +1,22 @@
+# English TTS pronunciation map (#2073): ACRONYM<TAB>respelling the voice reads the way engineers say it.
+# Applied before synthesis, whole word, case-sensitive, English only. Add a line to add a term. Lines starting with # are ignored.
+KASAN	kay-sun
+KCSAN	kay-see-san
+UBSAN	you-bee-san
+DFS	D F S
+UAF	U A F
+MLO	M L O
+WFDMA	W F D M A
+DMA	D M A
+IOMMU	eye-oh-em-em-you
+OOM	O O M
+RCU	R C U
+NAPI	nappy
+SKB	S K B
+WMM	W M M
+EHT	E H T
+OFDMA	O F D M A
+MU-MIMO	M U M I M O
+SSID	S S I D
+BSSID	B S S I D
+GRO	G R O
