@@ -923,7 +923,8 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
 
             prog.stage("voice")
             try:
-                sink, close_voice = open_voice(a, mdir, sink, warn, off=notice)
+                sink, close_voice = open_voice(a, mdir, sink, warn, off=notice,
+                                                listen_exclude=getattr(source, "exclude", ()))
             except VoiceUnavailable as e:  # #885: the GUI keeps listening without the voice, one plain line
                 if notice is None:
                     raise

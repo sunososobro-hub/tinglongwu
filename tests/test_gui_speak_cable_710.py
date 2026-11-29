@@ -294,7 +294,7 @@ def test_run_session_hands_the_cable_guard_to_the_capture_source(monkeypatch, tm
     monkeypatch.setattr(asr_mod, "FasterWhisperRecognizer", Asr)
     monkeypatch.setattr(cli, "make_translator", lambda *a, **k: Mt())
     monkeypatch.setattr(cli, "select_backend", lambda *a, **k: src)
-    monkeypatch.setattr(voice, "open_voice", lambda a, mdir, sink, say, off=None: (VSink(), lambda drop=False: None))
+    monkeypatch.setattr(voice, "open_voice", lambda a, mdir, sink, say, off=None, **_k: (VSink(), lambda drop=False: None))
     monkeypatch.setattr(pipeline_mod, "run", lambda source, *a, **k: ran.append(source))
     monkeypatch.setattr(sys, "stderr", io.StringIO())
     a, _, _ = _speak_argv(WIN_OUTPUTS)
