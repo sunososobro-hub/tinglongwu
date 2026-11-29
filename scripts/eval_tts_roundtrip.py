@@ -9,7 +9,8 @@ sentences of DATA/fleurs_<xx>/test.tsv) + engineering-glossary sentences (`gloss
 glossary). Baseline (noise floor): the same ASR on the FLEURS human recordings of those FLORES sentences; the TTS
 round-trip error is judged against it, not against zero. Per case: wav RMS above SILENT_DBFS and seconds per
 character inside the min..max of the baseline recordings, else it is listed under `flags`.
-Report-only (rules section 20): no pass/fail limit until >= 10 baseline runs exist.
+Report-only (rules section 20): no pass/fail limit until >= 10 baseline runs exist. The hosted baseline runs:
+.github/workflows/eval-tts-roundtrip.yml (N runs, then `--summarize run*.json` prints one median (min..max) table).
 Runs offline: importing tinglongwu installs the network guard; models and DATA must already be on disk.
 
 Attribution: FLEURS (Conneau et al. 2022, https://huggingface.co/datasets/google/fleurs), CC-BY 4.0; FLORES-200
@@ -137,6 +138,38 @@ def table(results: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def spread(vals: list) -> str:
+    """median (min..max) of the non-None values, '-' when none."""
+    v = sorted(x for x in vals if x is not None)
+    if not v:
+        return "-"
+    m = v[len(v) // 2] if len(v) % 2 else (v[len(v) // 2 - 1] + v[len(v) // 2]) / 2
+    return f"{m:.2f} ({v[0]:.2f}..{v[-1]:.2f})"
+
+
+def summarize(paths: list[Path]) -> str:
+    """#2065: one table over N run JSONs (the hosted baseline runs): per language median (min..max) of each column,
+    the largest flag count of any run, and where each run came from. Report-only: no limit is applied."""
+    runs = [json.loads(Path(p).read_text("utf-8")) for p in paths]
+    if not runs:
+        raise SystemExit("eval_tts_roundtrip --summarize: no run JSON files given")
+    by_lang: dict[str, list[dict]] = {}
+    for run in runs:
+        for r in run["results"]:
+            by_lang.setdefault(r["lang"], []).append(r)
+    sizes = sorted({str(run.get("whisper")) for run in runs})
+    lines = [f"### TTS round-trip over {len(runs)} runs (ASR whisper-{'/'.join(sizes)}, report-only, "
+             "median (min..max))", "",
+             "| lang | metric | runs | FLEURS human (baseline) | TTS FLORES | TTS glossary | max flags |",
+             "|---|---|---|---|---|---|---|"]
+    for lang, rs in by_lang.items():
+        lines.append(f"| {lang} | {rs[0]['metric']} | {len(rs)} | {spread([r['baseline'] for r in rs])} | "
+                     f"{spread([r['tts_flores'] for r in rs])} | {spread([r['tts_glossary'] for r in rs])} | "
+                     f"{max(len(r['flags']) for r in rs)} |")
+    lines += ["", "Runs:"] + [f"- {run.get('where') or Path(p).name}" for run, p in zip(runs, paths)]
+    return "\n".join(lines) + "\n"
+
+
 def shipped_engines(mdir: Path, whisper: str | None, device: str):
     """(tts, asr) closures over the app's own TTS worker (Kokoro en/zh/ja, Piper ru) and FasterWhisperRecognizer."""
     import numpy as np
@@ -200,7 +233,17 @@ def main(argv=None, engines=None) -> int:
     ap.add_argument("--whisper", default=None, help="Whisper size (default: the app's default for the device)")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--json", default="tts_roundtrip.json")
+    ap.add_argument("--where", default="", help="where this run happened (runner, sha, run link), kept in the JSON")
+    ap.add_argument("--summarize", nargs="+", metavar="JSON", default=None,
+                    help="only print one median (min..max) table over these run JSON files (the baseline runs)")
     a = ap.parse_args(argv)
+    if a.summarize:
+        md = summarize([Path(x) for x in a.summarize])
+        print(md, flush=True)
+        if os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+                f.write(md)
+        return 0
     langs = [x.strip() for x in a.langs.split(",") if x.strip()]
     if bad := [x for x in langs if x not in FLEURS]:
         raise SystemExit(f"eval_tts_roundtrip: unknown langs {bad}; known: {','.join(FLEURS)}")
@@ -220,7 +263,7 @@ def main(argv=None, engines=None) -> int:
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(md)
-    Path(a.json).write_text(json.dumps({"whisper": size, "results": results}, ensure_ascii=False, indent=1,
+    Path(a.json).write_text(json.dumps({"whisper": size, "where": a.where, "results": results}, ensure_ascii=False, indent=1,
                                        default=str), "utf-8")
     return 0
 

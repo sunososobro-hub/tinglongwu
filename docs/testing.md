@@ -79,6 +79,9 @@ recordings of those sentences: judge the TTS row against that baseline, not agai
     python scripts/bench/fetch_data.py --out DATA --fleurs en_us,cmn_hans_cn,ru_ru   # once, with network
     python scripts/eval_tts_roundtrip.py --data DATA --langs en,zh,ru --limit 5      # offline
 
-Report-only: no pass / fail limit until >= 10 baseline runs exist (rules section 20).
+Report-only: no pass / fail limit until >= 10 baseline runs exist (rules section 20). The baseline runs come from
+`.github/workflows/eval-tts-roundtrip.yml` (GitHub-hosted CPU, `runs` independent runners, default 10): each writes
+`runN.json` (artifact), and `python scripts/eval_tts_roundtrip.py --data unused --summarize run*.json` prints one
+median (min..max) table, which the workflow also posts on #2065.
 Data credits: FLEURS (Conneau et al. 2022, google/fleurs, CC-BY 4.0) audio and transcripts, FLORES-200 (NLLB team,
 Meta, CC-BY-SA 4.0) sentences. Both are downloaded at run time and never committed.

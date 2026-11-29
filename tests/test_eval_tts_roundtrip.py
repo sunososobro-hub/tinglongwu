@@ -113,3 +113,35 @@ def test_main_writes_table_json_and_step_summary(tmp_path, monkeypatch):
     assert data["results"][0]["n_tts"] == 1 + 20
     text = summary.read_text("utf-8")
     assert "| en | WER | 0.00 |" in text and "| zh | CER | 0.00 |" in text and closed == [1]
+
+
+def test_summarize_three_runs_median_min_max_and_run_links(tmp_path, monkeypatch):
+    # #2065 r2: the hosted baseline runs each write one JSON; --summarize turns N of them into one table
+    write_fleurs(tmp_path, "en", [("1", "hello world")])
+    monkeypatch.setattr(ev, "read_wav", lambda p: tone(1.0))
+    hyps = ["hello world", "hello word", "yellow word"]  # TTS round-trip WER 0 / 50 / 100 on the FLORES case
+    paths = []
+    for i, h in enumerate(hyps):
+        engines = (lambda text, lang: tone(1.0), lambda x, sr, lang, h=h: h, lambda: None, "small")
+        out = tmp_path / f"run{i}.json"
+        assert ev.main(["--data", str(tmp_path), "--langs", "en", "--limit", "1", "--json", str(out),
+                        "--where", f"https://example.invalid/runs/{i}"], engines) == 0
+        paths.append(str(out))
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    assert ev.main(["--data", "unused", "--summarize", *paths]) == 0
+    text = summary.read_text("utf-8")
+    assert "over 3 runs" in text
+    row = next(line for line in text.splitlines() if line.startswith("| en |"))
+    cells = [c.strip() for c in row.strip("|").split("|")]
+    assert cells[:3] == ["en", "WER", "3"]
+    assert cells[3] == "50.00 (0.00..100.00)"  # baseline uses the same fake ASR: 0 / 50 / 100 too
+    assert cells[4] == "50.00 (0.00..100.00)"
+    assert all(f"https://example.invalid/runs/{i}" in text for i in range(3))
+
+
+def test_summarize_without_files_is_an_error():
+    import pytest
+
+    with pytest.raises(SystemExit):
+        ev.summarize([])
