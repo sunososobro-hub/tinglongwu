@@ -1,0 +1,32 @@
+{"id": "disfl-en-01", "pair": "en->zh", "src": "I I I think the the s- server is, is down", "clean": "I think the server is down", "ref": "我覺得伺服器掛了"}
+{"id": "disfl-en-02", "pair": "en->zh", "src": "Um, so we we need to, we need to restart the daemon", "clean": "So we need to restart the daemon", "ref": "所以我們需要重啟常駐程式"}
+{"id": "disfl-en-03", "pair": "en->zh", "src": "W-we deployed the uh driver yesterday", "clean": "We deployed the driver yesterday", "ref": "我們昨天部署了驅動程式"}
+{"id": "disfl-en-04", "pair": "en->zh", "src": "The the kernel, the kernel panics on boot", "clean": "The kernel panics on boot", "ref": "核心在開機時崩潰"}
+{"id": "disfl-en-05", "pair": "en->zh", "src": "Uh, can you can you check the the logs", "clean": "Can you check the logs", "ref": "你可以檢查一下日誌嗎"}
+{"id": "disfl-en-06", "pair": "en->zh", "src": "We have to, um, we have to roll back the release", "clean": "We have to roll back the release", "ref": "我們必須回滾這次發布"}
+{"id": "disfl-en-07", "pair": "en->zh", "src": "The l- latency is is about fifty milliseconds", "clean": "The latency is about fifty milliseconds", "ref": "延遲大約是五十毫秒"}
+{"id": "disfl-en-08", "pair": "en->zh", "src": "Erm, the API, the API returns a timeout", "clean": "The API returns a timeout", "ref": "API 回傳逾時"}
+{"id": "disfl-en-09", "pair": "en->zh", "src": "I- I- I will push the the fix today", "clean": "I will push the fix today", "ref": "我今天會推送修正"}
+{"id": "disfl-en-10", "pair": "en->zh", "src": "So so the firmware, uh, the firmware is outdated", "clean": "So the firmware is outdated", "ref": "所以韌體過時了"}
+{"id": "disfl-en-11", "pair": "en->zh", "src": "Let me let me share my my screen", "clean": "Let me share my screen", "ref": "讓我分享我的螢幕"}
+{"id": "disfl-en-12", "pair": "en->zh", "src": "Hmm, the build, the build failed again", "clean": "The build failed again", "ref": "建置又失敗了"}
+{"id": "disfl-ru-13", "pair": "ru->zh", "src": "Э-э, мы мы проверили, мы проверили прошивку", "clean": "Мы проверили прошивку", "ref": "我們檢查了韌體"}
+{"id": "disfl-ru-14", "pair": "ru->zh", "src": "П-привет, ну-у, как дела", "clean": "Привет, как дела", "ref": "你好，最近怎麼樣"}
+{"id": "disfl-ru-15", "pair": "ru->zh", "src": "Сервер, сервер не не отвечает", "clean": "Сервер не отвечает", "ref": "伺服器沒有回應"}
+{"id": "disfl-ru-16", "pair": "ru->zh", "src": "Ээ, надо надо задеплоить новую версию", "clean": "Надо задеплоить новую версию", "ref": "需要部署新版本"}
+{"id": "disfl-ru-17", "pair": "ru->zh", "src": "Мы с-сделали, мы сделали тесты", "clean": "Мы сделали тесты", "ref": "我們做了測試"}
+{"id": "disfl-ru-18", "pair": "ru->zh", "src": "Эм, антенна антенна работает плохо", "clean": "Антенна работает плохо", "ref": "天線運作不良"}
+{"id": "disfl-ru-19", "pair": "ru->zh", "src": "Я я думаю, ммм, что это баг", "clean": "Я думаю, что это баг", "ref": "我認為這是個錯誤"}
+{"id": "disfl-ru-20", "pair": "ru->zh", "src": "Давайте давайте откатим релиз", "clean": "Давайте откатим релиз", "ref": "我們回滾發布吧"}
+{"id": "disfl-ru-21", "pair": "ru->zh", "src": "Частота, частота сигнала упала", "clean": "Частота сигнала упала", "ref": "訊號頻率下降了"}
+{"id": "disfl-ru-22", "pair": "ru->zh", "src": "Ммм, к-код уже в в ветке", "clean": "Код уже в ветке", "ref": "程式碼已經在分支裡了"}
+{"id": "disfl-zh-23", "pair": "zh->en", "src": "我我我覺得這個，這個問題要重啟", "clean": "我覺得這個問題要重啟", "ref": "I think this problem needs a restart"}
+{"id": "disfl-zh-24", "pair": "zh->en", "src": "嗯，伺服器伺服器掛了", "clean": "伺服器掛了", "ref": "The server is down"}
+{"id": "disfl-zh-25", "pair": "zh->en", "src": "我們我們明天，呃，明天部署", "clean": "我們明天部署", "ref": "We will deploy tomorrow"}
+{"id": "disfl-zh-26", "pair": "zh->en", "src": "這個這個驅動程式有問題", "clean": "這個驅動程式有問題", "ref": "This driver has a problem"}
+{"id": "disfl-zh-27", "pair": "zh->en", "src": "呃，延遲延遲太高了", "clean": "延遲太高了", "ref": "The latency is too high"}
+{"id": "disfl-zh-28", "pair": "zh->en", "src": "你你你看一下日誌", "clean": "你看一下日誌", "ref": "Take a look at the log"}
+{"id": "disfl-zh-29", "pair": "zh->en", "src": "嗯嗯，謝謝大家", "clean": "謝謝大家", "ref": "Thank you everyone"}
+{"id": "disfl-zh-30", "pair": "zh->en", "src": "那我們先先先測試", "clean": "那我們先測試", "ref": "Then we test first"}
+{"id": "disfl-zh-31", "pair": "zh->en", "src": "額，核心，核心當機了", "clean": "核心當機了", "ref": "The kernel crashed"}
+{"id": "disfl-zh-32", "pair": "zh->en", "src": "這版這版韌體比較穩定", "clean": "這版韌體比較穩定", "ref": "This firmware version is more stable"}
