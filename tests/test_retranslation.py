@@ -182,7 +182,7 @@ def test_cli_raises_max_wait_with_drafts_unless_explicit(monkeypatch, tmp_path):
     monkeypatch.setattr(device, "driver_version", lambda: None)
     monkeypatch.setattr(asr, "FasterWhisperRecognizer", lambda *a, **k: SimpleNamespace(device="cuda"))
     monkeypatch.setattr(cli, "make_translator", lambda *a, **k: SimpleNamespace(preload=lambda *x: None))
-    monkeypatch.setattr(cli, "select_backend", lambda *a: object())
+    monkeypatch.setattr(cli, "select_backend", lambda *a, **k: object())
     seen = []
     monkeypatch.setattr(pipeline, "run", lambda *a, **k: seen.append(a[6].max_wait))
 

@@ -651,6 +651,32 @@ def cpu_fallback_mt(asked: str, got: str, cores=None, asr_threads=None, transcri
     return True
 
 
+def _output_names() -> list[str] | None:
+    """Every output device name, or None when the audio stack cannot list them."""
+    try:
+        import soundcard as sc
+
+        return [s.name for s in sc.all_speakers()]
+    except Exception:  # noqa: BLE001 - no audio stack: the empty-set check is skipped
+        return None
+
+
+def check_voice_listen(a, platform: str | None = None, outputs=_output_names) -> tuple[str, ...]:
+    """#2077: with --voice the voice output device is never listened to. Returns the output-name substrings the
+    loopback must skip; raises RuntimeError (one plain line) when --capture-device is the voice device or when
+    nothing is left to listen to. Only the Windows loopback listens to every output (#1070)."""
+    vd = getattr(a, "voice_device", None)
+    if not getattr(a, "voice", False) or not vd or not vd.strip() or a.file or a.mic:
+        return ()
+    from .capture.wasapi import voice_listen_problem
+
+    every = (platform or sys.platform).startswith("win") and not a.device
+    problem = voice_listen_problem(vd, a.device, outputs() if every else None)
+    if problem:
+        raise RuntimeError(problem)
+    return (vd,)
+
+
 def run_session(a, sink=None, draft_factory=None, stop=None, status=None, notice=None, cpu_line=None,
                 labeler_factory=None, on_topic=None, backlog_line=None, mt_wait_line=None) -> None:
     """_run_session; #1254: the CPU threads this session registered are released however it ends, also when
@@ -686,6 +712,7 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
     from .minspec import SlowWatch, check_avx2
 
     check_avx2(getattr(a, "force", False))  # #280: RuntimeError "not supported: CPU lacks AVX2" -> exit 2
+    voice_exclude = check_voice_listen(a)  # #2077: RuntimeError before any model loads -> exit 2
     prog = LoadProgress(status or (lambda m: print(f"tlwu: {m}", file=sys.stderr, flush=True)))
     mdir = models_dir(a.models_dir)
     warned: list[str] = []
@@ -831,7 +858,7 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
             notes = topics.attach(sink, a.topics, on_topic=on_topic, lang=notes_lang(a))
     if stop is not None and stop.is_set():
         return
-    source = select_backend(a.file, a.mic, a.device)
+    source = select_backend(a.file, a.mic, a.device, exclude=voice_exclude)
     if notice is not None and hasattr(source, "on_silent") and getattr(a, "mic_mute", None) is None:
         # #1070: ~10 s of no sound: say what is listened to. #1544: not on the GUI speak leg (it shares the notice line)
         from .i18n import t as _t_silent
