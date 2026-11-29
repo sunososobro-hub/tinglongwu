@@ -93,6 +93,10 @@ def parse_args(argv=None):
                         "context (not after a pause of 4 s or more), for every source language. Default: on for a "
                         "Russian source only (fewer wrong word senses: 30%% -> 9%% on the ru polysemy lines, +2%% MT "
                         "time on a Vulkan GPU, +23%% on CPU; #1750, #1795)")
+    p.add_argument("--clean-disfluency", nargs="?", const="rules", default=None, choices=["rules", "llm"],
+                   help="remove stutters, repeated words, restarts and fillers from each line before it is "
+                        "translated (deletes only; a line that would lose a glossary term is kept as heard). "
+                        "`llm` adds a pass with the loaded Hy-MT2 model. Off by default (#2062)")
     p.add_argument("--no-mt-context", dest="mt_context", action="store_const", const=False,
                    help="never give the translator the previous sentence as context")
     p.add_argument("--no-mt-stream", action="store_true",
@@ -784,6 +788,9 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
             print(f"tlwu: {_t('mt_pending')}", file=sys.stderr, flush=True)
         else:
             translator = build_mt()
+        if getattr(a, "clean_disfluency", None):  # #2062: off = no wrapper, today's path unchanged
+            from .disfluency import DisfluencyTranslator
+            translator = DisfluencyTranslator(translator, a.clean_disfluency)
         if glossary is not None:
             apply_glossary(translator, glossary)
         if a.lang != "auto":
