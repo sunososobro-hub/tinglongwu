@@ -7,7 +7,7 @@ import json
 import os
 import sys
 
-from . import fragments, gate, history, langfloor, lowend, scoring, textcases, tierchart, tiers
+from . import disfluency, fragments, gate, history, langfloor, lowend, scoring, textcases, tierchart, tiers
 from . import noise as noise_mod
 from .runner import CLIPS_PER_LANG, FOCUS_PAIRS, TOTAL_BUDGET_S, Engines, load_extra, load_manifest, run_smoke
 
@@ -181,7 +181,35 @@ def hymt_translate(a):
         tr.glossary = term_glossary(scenario, src, tgt)
         return tr.translate(text, src, tgt, context=context).text
 
+    translate.llm = tr.llm  # #2062 --disfluency-mode llm: the same loaded model cleans the line
     return translate
+
+
+def disfluency_cases_main(a, translate=None) -> int:
+    """#2062: the pre-MT disfluency cleaner, raw vs cleaned (report only)."""
+    from tinglongwu import disfluency as dis
+    from tinglongwu.glossary import load_builtin
+
+    try:
+        cases = disfluency.load_cases(a.disfluency_cases)
+        if not cases:
+            raise ValueError(f"{a.disfluency_cases} has no cases")
+        llm = None
+        if not a.no_mt and translate is None:
+            mt = hymt_translate(a)
+            translate = lambda t, s, g: mt(t, s, g, None)  # noqa: E731
+            llm = getattr(mt, "llm", None) if a.disfluency_mode == "llm" else None
+        rep = disfluency.run(cases, lambda t, s, g: dis.clean(t, s, g, llm), load_builtin,
+                             None if a.no_mt else translate)
+    except (FileNotFoundError, ValueError, RuntimeError) as e:
+        print(f"tlwu-eval: {e}", file=sys.stderr)
+        return 2
+    rep["mode"] = a.disfluency_mode
+    with open(a.out, "w", encoding="utf-8") as f:
+        json.dump(rep, f, ensure_ascii=False, indent=2)
+    print(disfluency.format_report(rep))
+    print(f"report: {a.out}")
+    return 0
 
 
 def fragment_cases_main(a, translate=None) -> int:
@@ -261,6 +289,13 @@ def main(argv=None, engines: Engines | None = None, totals=None, comet_model=Non
     p.add_argument("--fragment-cases", metavar="FILE.jsonl",
                    help="Hy-MT2 on cut-off lines / idioms / split numbers: chrF + invented-content rate for the "
                         "line alone, with the previous line as context, and with cut-off lines marked (#1258)")
+    p.add_argument("--disfluency-cases", metavar="FILE.jsonl",
+                   help="#2062: pre-MT disfluency cleaner on stuttered lines: source and MT chrF with vs without, "
+                        "glossary-term survival, ms per line (report only)")
+    p.add_argument("--disfluency-mode", choices=["rules", "llm"], default="rules",
+                   help="with --disfluency-cases: rules only, or rules + a pass with the loaded Hy-MT2 model")
+    p.add_argument("--no-mt", action="store_true",
+                   help="with --disfluency-cases: score the cleaned source only (no translation model needed)")
     p.add_argument("--term-scenario", default=None, metavar="NAME",
                    help="with --fragment-cases: load the built-in term tables like the app (`default` = the app "
                         "default for the source language, `none` = off, `tech` = tech). Omitted = no tables (#1799)")
@@ -269,6 +304,8 @@ def main(argv=None, engines: Engines | None = None, totals=None, comet_model=Non
         a.term_scenario = ""
     if a.text_cases:
         return text_cases_main(a, engines)
+    if a.disfluency_cases:
+        return disfluency_cases_main(a, translate)
     if a.fragment_cases:
         return fragment_cases_main(a, translate)
     if a.trend:
