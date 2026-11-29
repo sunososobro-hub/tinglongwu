@@ -142,7 +142,7 @@ def test_play_wav_without_player_returns_false(monkeypatch, tmp_path):
 
 def test_read_sentences_ignores_utf8_bom(tmp_path):  # #2074
     plain, bom = tmp_path / "plain.txt", tmp_path / "bom.txt"
-    plain.write_bytes("我們先看一下 log\n會議十點開始\n".encode("utf-8"))
-    bom.write_bytes(b"\xef\xbb\xbf" + "我們先看一下 log\n會議十點開始\n".encode("utf-8"))
+    plain.write_bytes("我們先看一下 log\n會議十點開始\n".encode())
+    bom.write_bytes(b"\xef\xbb\xbf" + "我們先看一下 log\n會議十點開始\n".encode())
     assert try_text.read_sentences([], str(bom)) == try_text.read_sentences([], str(plain)) == ["我們先看一下 log", "會議十點開始"]
     assert "﻿" not in try_text.read_sentences([], str(bom))[0]
