@@ -36,7 +36,7 @@ class FakePlayer:
 
 
 def _mock_live(monkeypatch, texts=("你好",)):
-    monkeypatch.setattr("tinglongwu.reverse.live.capture_segments", lambda src, seg, stop, lat=None: iter([1]))
+    monkeypatch.setattr("tinglongwu.reverse.live.capture_segments", lambda src, seg, stop, lat=None, **kw: iter([1]))
     monkeypatch.setattr("tinglongwu.reverse.live.recognize_utterances",
                         lambda segs, asr, gate=None, src="zh", **kw: iter(texts))
     monkeypatch.setattr("tinglongwu.capture.mic.MicSource", lambda name: object())
