@@ -10,6 +10,9 @@ and a release without it stays a draft.
 - Subtitles appear faster on laptops without an NVIDIA card.
 -->
 
+## v0.5.10
+- Release notices on fixed issues are posted more reliably and stop cleanly when time runs out.
+
 ## v0.5.9
 - Assert draft on/off latency with a margin from 11 baseline runs.
 - Close tts_worker dup-ed stdout file at exit.
