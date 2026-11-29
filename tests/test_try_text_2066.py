@@ -98,3 +98,43 @@ def test_builtin_glossary_uses_app_merge():
     g = try_text.build_glossary("zh", "en", None, True)
     assert g is not None and len(g.entries) > 0
     assert try_text.build_glossary("zh", "en", None, False) is None
+
+
+def test_play_implies_speak_and_calls_player_once_per_sentence(tmp_path):  # #2070
+    played, lines = [], []
+    failed = try_text.run(SENTENCES, "zh", "en", StubMT(), "StubMT", play=True, out_dir=str(tmp_path / "out"),
+                          tts=StubTTS(), say=lines.append, player=lambda p: played.append(p) or True)
+    assert failed == 0
+    assert played == [tmp_path / "out" / f"{i:02d}.wav" for i in (1, 2, 3)]
+    assert all((tmp_path / "out" / f"{i:02d}.wav").exists() for i in (1, 2, 3))  # the wav is still written
+
+
+def test_no_play_never_calls_player(tmp_path):
+    played = []
+    try_text.run(SENTENCES[:1], "zh", "en", StubMT(), "StubMT", speak=True, out_dir=str(tmp_path),
+                 tts=StubTTS(), say=lambda s: None, player=lambda p: played.append(p) or True)
+    assert played == []
+
+
+def test_no_player_available_prints_one_line_and_continues(tmp_path):
+    lines = []
+    failed = try_text.run(SENTENCES, "zh", "en", StubMT(), "StubMT", play=True, out_dir=str(tmp_path),
+                          tts=StubTTS(), say=lines.append, player=lambda p: False)
+    assert failed == 0 and len(lines) == 3
+    assert sum("no audio player found" in b for b in lines) == 1
+
+
+def test_play_flag_parses_as_speak_and_help_explains(capsys):
+    a = try_text.parse_args(["x", "--from", "zh", "--to", "en", "--play"])
+    assert a.play and a.speak
+    assert not try_text.parse_args(["x", "--from", "zh", "--to", "en"]).play
+    with pytest.raises(SystemExit):
+        try_text.parse_args(["--help"])
+    out = capsys.readouterr().out
+    assert "WRITE" in out and "PLAY" in out
+
+
+def test_play_wav_without_player_returns_false(monkeypatch, tmp_path):
+    monkeypatch.setattr(try_text.sys, "platform", "linux")
+    monkeypatch.setattr(try_text, "find_player", lambda: None)
+    assert try_text.play_wav(tmp_path / "x.wav") is False

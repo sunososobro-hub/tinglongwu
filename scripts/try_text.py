@@ -4,9 +4,11 @@
   python scripts/try_text.py "我們先看一下 log" --from zh --to en
   python scripts/try_text.py --file lines.txt --from zh --to en --builtin-glossary
   python scripts/try_text.py "..." --from zh --to en --speak [--check]
+  python scripts/try_text.py "..." --from zh --to en --play
 
-One block per sentence: source, translation, engine. --speak writes out/NN.wav with the shipped Kokoro / Piper
-voice; --speak --check also transcribes that wav with the shipped local Whisper and prints CER / WER against the
+One block per sentence: source, translation, engine. --speak only WRITES out/NN.wav (nothing is heard) with the
+shipped Kokoro / Piper voice; --play does --speak and then PLAYS each wav on the default output device, one
+sentence at a time (winsound on Windows, paplay / aplay / afplay elsewhere); --speak --check also transcribes that wav with the shipped local Whisper and prints CER / WER against the
 translation (scoring is scripts/wer.py's `score`, shared with #2065). Everything runs offline on local models.
 """
 from __future__ import annotations
@@ -102,17 +104,46 @@ def to_16k(samples, sr: int):
     return np.interp(np.linspace(0, len(samples) - 1, n), np.arange(len(samples)), samples).astype(np.float32)
 
 
+def find_player() -> list[str] | None:
+    """Command prefix of an installed wav player (non-Windows), or None."""
+    import shutil
+
+    for exe in ("afplay", "paplay", "aplay"):
+        if shutil.which(exe):
+            return [exe]
+    return None
+
+
+def play_wav(path) -> bool:
+    """Play one wav on the default output device, blocking. False (nothing played) when no player is available."""
+    if sys.platform == "win32":
+        import winsound
+
+        winsound.PlaySound(str(path), winsound.SND_FILENAME)
+        return True
+    import subprocess
+
+    cmd = find_player()
+    if cmd is None:
+        return False
+    subprocess.run([*cmd, str(path)], check=True, timeout=600)
+    return True
+
+
 def format_block(i: int, src_text: str, translation: str, engine: str, extra: list[str] | None = None) -> str:
     lines = [f"[{i:02d}] source:      {src_text}", f"     translation: {translation}", f"     engine:      {engine}"]
     return "\n".join(lines + [f"     {e}" for e in (extra or [])])
 
 
 def run(sentences, src, tgt, translator, engine, *, speak=False, check=False, out_dir="out",
-        tts=None, asr=None, say=print) -> int:
+        tts=None, asr=None, say=print, play=False, player=None) -> int:
     """Translate each sentence and print one block. Returns the number of sentences that failed (exit code)."""
     from tinglongwu.translate import translate_checked
 
     failed = 0
+    speak = speak or play
+    player = player or play_wav
+    no_player_said = False
     for i, text in enumerate(sentences, 1):
         try:
             tr = translate_checked(translator, text, src, tgt)
@@ -131,6 +162,12 @@ def run(sentences, src, tgt, translator, engine, *, speak=False, check=False, ou
                 path = Path(out_dir) / f"{i:02d}.wav"
                 write_wav(path, samples, sr)
                 extra.append(f"wav:         {path}")
+                if play:
+                    if player(path):
+                        extra.append("played:      yes")
+                    elif not no_player_said:
+                        no_player_said = True
+                        extra.append("played:      no (no audio player found: install paplay, aplay or afplay)")
                 if check and asr is not None:
                     heard = asr.transcribe(to_16k(samples, sr))
                     heard_text = heard.text if heard else ""
@@ -153,13 +190,17 @@ def parse_args(argv=None):
     p.add_argument("--zh-variant", default="tw", choices=["tw", "cn"])
     p.add_argument("--builtin-glossary", action="store_true", help="same built-in terms as `tlwu --builtin-glossary`")
     p.add_argument("--glossary", help="glossary file (same format as `tlwu --glossary`)")
-    p.add_argument("--speak", action="store_true", help="also write out/NN.wav with the shipped TTS voice")
+    p.add_argument("--speak", action="store_true",
+                   help="also WRITE out/NN.wav with the shipped TTS voice (writes a file only, plays nothing)")
+    p.add_argument("--play", action="store_true",
+                   help="like --speak, then PLAY each wav on the default output device (blocking, per sentence)")
     p.add_argument("--check", action="store_true", help="with --speak: transcribe the wav, print CER / WER")
     p.add_argument("--out", default="out", help="folder for the wav files (default out/)")
     p.add_argument("--models", help="models folder (default: the app's)")
     p.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
     p.add_argument("--whisper", default="small", help="Whisper size for --check")
     a = p.parse_args(argv)
+    a.speak = a.speak or a.play
     a.sentences = read_sentences(a.text, a.file)
     if not a.sentences:
         p.error("give at least one sentence (or --file)")
@@ -189,7 +230,7 @@ def main(argv=None) -> int:
 
             asr = FasterWhisperRecognizer(models_dir(a.models), a.whisper, lang=lang, device=a.device)
     try:
-        failed = run(a.sentences, a.src, a.to, translator, engine_label(translator), speak=a.speak, check=a.check,
+        failed = run(a.sentences, a.src, a.to, translator, engine_label(translator), speak=a.speak, check=a.check, play=a.play,
                      out_dir=a.out, tts=tts, asr=asr)
     finally:
         if tts is not None:
