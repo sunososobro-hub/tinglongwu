@@ -285,6 +285,10 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
         res["vram_mib"]["after_whisper"] = vram_used_mib()
         t = time.perf_counter()
         mt = build_translator(a.mt, dev, mdir, a.to, a.follow_set, a.src)
+        if getattr(a, "clean_disfluency", None):  # #2079: off = no wrapper, today's path unchanged
+            from ..disfluency import DisfluencyTranslator
+
+            mt = DisfluencyTranslator(mt, a.clean_disfluency, only_src=a.src)
         res["load_s"]["mt"] = round(time.perf_counter() - t, 2)
         res["vram_mib"]["after_mt"] = vram_used_mib()
         t = time.perf_counter()
@@ -341,6 +345,10 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
             mt.translate("你好。", "zh", "en" if a.to == "follow" else a.to)
         mt.history.clear()
         asr._last = ""
+        if getattr(a, "clean_disfluency", None):  # the line shown / logged is the cleaned one that gets translated
+            from .logic import CleanedASR
+
+            asr = CleanedASR(asr, mt.clean_line, a.src)
         if live:
             from ..cli import latency_recorder
 
