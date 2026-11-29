@@ -205,6 +205,11 @@ def disfluency_cases_main(a, translate=None) -> int:
         print(f"tlwu-eval: {e}", file=sys.stderr)
         return 2
     rep["mode"] = a.disfluency_mode
+    if not a.no_mt:
+        from tinglongwu import mt_backend
+
+        # #2062: which llama.cpp path (cpu / vulkan / cuda) ran MT and the llm pass, so a run proves the iGPU path
+        rep["backend"] = mt_backend.last_backend or "unknown"
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(rep, f, ensure_ascii=False, indent=2)
     print(disfluency.format_report(rep))
