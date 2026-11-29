@@ -30,7 +30,7 @@ import wer  # noqa: E402  (scripts/wer.py: the one scoring implementation)
 def read_sentences(texts: list[str], file: str | None) -> list[str]:
     out = [t.strip() for t in texts if t and t.strip()]
     if file:
-        out += [ln.strip() for ln in Path(file).read_text("utf-8").splitlines() if ln.strip()]
+        out += [ln.strip() for ln in Path(file).read_text("utf-8-sig").splitlines() if ln.strip()]
     return out
 
 
