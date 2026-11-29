@@ -67,6 +67,17 @@ def resolve_mic_name(needle: str | None, names: list[str], default_name: str | N
     return default_name
 
 
+def echo_free_output(device: str | None, previewer=None) -> bool:
+    """#2083: our speech goes only to a virtual device (Linux tlwu_sink, VB-CABLE "CABLE Input", macOS BlackHole 16ch)
+    and nothing is previewed on a speaker, so the mic cannot hear it: segments spoken while it plays are the user's
+    own continuing speech and must not be dropped by the half-duplex PlaybackGate (owner field test 3: two sentences
+    spoken during playback were lost)."""
+    if not device or getattr(previewer, "enabled", False):
+        return False
+    d = device.casefold()
+    return d.startswith("tlwu_") or "cable input" in d or "blackhole 16ch" in d
+
+
 def check_mic_feedback(mic_name: str, out_device: str | None, out_name: str | None = None,
                        same_name_ok: bool = False, allow_monitor: bool = False) -> None:
     """Raise ValueError if the mic is (the capture side of) the output device or a virtual cable output.
@@ -90,12 +101,14 @@ def check_mic_feedback(mic_name: str, out_device: str | None, out_name: str | No
             f"(output={out_device or out_name!r}); pick your real microphone with --mic (see --list-mics)")
 
 
-def capture_segments(source, segmenter, stop: threading.Event, lat=None) -> Iterator[np.ndarray]:
+def capture_segments(source, segmenter, stop: threading.Event, lat=None, meta: bool = False) -> Iterator:
     """Capture + VAD segmentation in a background thread; yields finished utterances until `stop` is set.
     The capture thread never blocks on slow consumers (bounded queue absorbs bursts).
     `lat` (reverse.logic.Lat): the silence waited after each segment (the endpoint delay) is stored as 'vad' (#186),
     and lat.marks gets "eos" (end of speech = arrival of the newest frame minus that silence) and "cut" (the time
-    the segment was cut), on lat's clock (#434 latency records)."""
+    the segment was cut), on lat's clock (#434 latency records).
+    meta (#2083): yield (segment, forced) instead (forced = cut by the length limit while speech went on) and pass the
+    segmenter's on_quiet silence down as fragments.Quiet items, so recognize_utterances can hold a force-cut tail."""
     q: queue.Queue = queue.Queue(maxsize=32)
     done = object()
     clock = getattr(lat, "clock", None) or time.perf_counter
@@ -118,11 +131,16 @@ def capture_segments(source, segmenter, stop: threading.Event, lat=None) -> Iter
 
     def run():
         try:
+            if meta and hasattr(segmenter, "on_quiet"):
+                from .fragments import Quiet
+
+                segmenter.on_quiet = lambda sec: put(Quiet(float(sec)))
             for seg in segmenter.segments(stamped(source.frames()) if lat is not None else source.frames()):
                 if stop.is_set() or ended.is_set():
                     return
                 pause = float(getattr(segmenter, "last_pause", 0.0))
-                put((seg, pause, (frame_t[0] - pause, clock()) if lat is not None else None))
+                put((seg, pause, (frame_t[0] - pause, clock()) if lat is not None else None,
+                     bool(getattr(segmenter, "last_forced", False))))
             put(done)
         except BaseException as e:  # noqa: BLE001 - re-raised in the consumer
             put(e)
@@ -139,11 +157,14 @@ def capture_segments(source, segmenter, stop: threading.Event, lat=None) -> Iter
                 return
             if isinstance(item, BaseException):
                 raise item
-            seg, pause, marks = item
+            if not isinstance(item, tuple):  # fragments.Quiet (meta only)
+                yield item
+                continue
+            seg, pause, marks, forced = item
             if lat is not None:
                 lat.set("vad", pause)
                 lat.marks = {"eos": marks[0], "cut": marks[1]}
-            yield seg
+            yield (seg, forced) if meta else seg
     finally:
         stop_capture(source, th, ended)
 
@@ -192,43 +213,79 @@ def is_source_zh(text: str) -> bool:
     return is_source_lang(text, "zh")
 
 
-def recognize_utterances(segments: Iterable[np.ndarray], asr, silence_rms: float | None = None,
+def recognize_utterances(segments: Iterable, asr, silence_rms: float | None = None,
                          gate: PlaybackGate | None = None, src: str = "zh", sr: int = 16000,
-                         report=None, zh_variant: str | None = None) -> Iterator[str]:
+                         report=None, zh_variant: str | None = None, hold=None) -> Iterator[str]:
     """Each finished segment -> text in `src` (zh | en). Dropped: segments heard while our own TTS plays (`gate`),
     anything the speak-side input gate rejects (#249: too short, quiet, no_speech / low logprob, too few characters,
     compression loop, Whisper repeat hallucinations) and the other side's speech leaking in. Gate drops are counted
     in `report` (gate.DropReport: one summary line per minute at most). silence_rms overrides gate.MIN_RMS.
     zh_variant (tw | cn, src zh only; #312): the text goes through the same zh_convert as listen mode, so the
-    source line is Traditional (tw) or Simplified (cn) whatever script Whisper wrote."""
+    source line is Traditional (tw) or Simplified (cn) whatever script Whisper wrote.
+    Items may be (segment, forced) pairs and fragments.Quiet (capture_segments(meta=True)). hold (#2083,
+    fragments.FragmentHold): the unfinished tail of a forced cut is held and merged with the next segment; that
+    continuation is judged by gate.py together with the held text (a short tail alone must not be dropped as
+    too_short / low_logprob / repeat), and the tail is sent anyway after hold.hold_s of silence or a dropped segment."""
     from .gate import DropReport, SegmentStats, gate_audio
     from .gate import gate as input_gate
 
     report = report or DropReport()
     over = {} if silence_rms is None else {"min_rms": silence_rms}
-    for seg in segments:
-        if gate is not None and gate.busy():
-            continue
-        rms = float(np.sqrt(np.mean(np.square(seg)))) if len(seg) else 0.0
-        dur = len(seg) / sr
-        ok, why = gate_audio(dur, rms, **over)
-        if not ok:
-            if why != "quiet":  # silence between phrases is normal, not worth a count
-                report.add(why)
-            continue
-        tr = asr.transcribe(seg)
-        if tr is None or not tr.text.strip():
-            continue
-        ok, why = input_gate(SegmentStats(dur, rms, tr.text, float(getattr(tr, "no_speech", 0.0) or 0.0),
-                                          float(getattr(tr, "avg_logprob", 0.0) or 0.0)), **over)
-        if not ok:
-            report.add(why)
-            continue
-        if not is_source_lang(tr.text, src):  # the other side's speech leaked in: Whisper "translated" it
-            continue
-        text = tr.text.strip()
+
+    def out(text: str) -> str:
+        text = text.strip()
         if src == "zh" and zh_variant:
             from ..translate import zh_convert
 
             text = zh_convert(text, zh_variant)
-        yield text
+        return text
+
+    def dropped(forced: bool) -> Iterator[str]:
+        if hold is not None and not forced:  # the speaker paused: what is held will get no continuation
+            yield from (out(t) for t in hold.flush())
+
+    for item in segments:
+        forced = False
+        if isinstance(item, tuple):
+            item, forced = item
+        elif not isinstance(item, np.ndarray):  # fragments.Quiet: silence since the newest segment
+            if hold is not None:
+                yield from (out(t) for t in hold.quiet(item.seconds))
+            continue
+        seg = item
+        cont = hold is not None and hold.pending
+        if gate is not None and gate.busy():
+            yield from dropped(forced)
+            continue
+        rms = float(np.sqrt(np.mean(np.square(seg)))) if len(seg) else 0.0
+        dur = len(seg) / sr
+        ok, why = gate_audio(dur + (hold.held_s if cont else 0.0), rms, **over)
+        if not ok:
+            if why != "quiet":  # silence between phrases is normal, not worth a count
+                report.add(why)
+            yield from dropped(forced)
+            continue
+        tr = asr.transcribe(seg)
+        if tr is None or not tr.text.strip():
+            yield from dropped(forced)
+            continue
+        text = tr.text.strip()
+        stats = SegmentStats(dur, rms, text, float(getattr(tr, "no_speech", 0.0) or 0.0),
+                             float(getattr(tr, "avg_logprob", 0.0) or 0.0))
+        if cont:  # judged as one line with the held tail; the tail's own logprob is not a sentence's
+            stats = SegmentStats(dur + hold.held_s, rms, hold.peek(text), stats.no_speech, 0.0)
+        ok, why = input_gate(stats, **over)
+        if not ok:
+            report.add(why)
+            yield from dropped(forced)
+            continue
+        if not is_source_lang(text, src):  # the other side's speech leaked in: Whisper "translated" it
+            yield from dropped(forced)
+            continue
+        if hold is None:
+            yield out(text)
+            continue
+        for line in hold.push(text, forced, dur):
+            yield out(line)
+    if hold is not None:
+        yield from (out(t) for t in hold.flush())

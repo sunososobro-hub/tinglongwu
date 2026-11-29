@@ -116,8 +116,12 @@ class Segmenter:
             self.last_forced, self.last_pause = True, (gap / SR + self.pad if gap > 0 else 0.0)
             self._quiet = self.last_pause if gap > 0 else None
             self.last_trail = 0
-            self._lead = None  # the segment holds everything read so far
-            return buf[start:], buf[-self.ov:]
+            # #2083: the remainder is the cut overlap (audio this segment already holds); what follows is speech that
+            # goes on, so it is bridged like a pause cut: kept until the VAD finds it again, never trimmed away (a
+            # mid-word restart Silero misses for a step lost up to 1 s of speech after the cut)
+            tail = buf[-self.ov:]
+            self._lead = len(tail)
+            return buf[start:], tail
         self._quiet = None  # speech since the newest segment
         start = self._start(max(0, s - self.ov))
         keep = buf[start:]  # drop leading silence (#1252: never audio after the previous segment's end)
