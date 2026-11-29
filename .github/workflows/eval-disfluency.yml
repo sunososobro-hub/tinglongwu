@@ -1,0 +1,67 @@
+name: eval-disfluency
+# #2062: the optional pre-MT disfluency cleaner on eval/disfluency_cases.jsonl (stutters, restarts, fillers; en / ru / zh)
+# with Hy-MT2-1.8B (Q4_K_M, llama.cpp, CPU): MT chrF raw vs cleaned, glossary-term survival and the ms the cleaner adds
+# per line, once with the rule cleaner and once with rules + the guarded Hy-MT2 pass (`--disfluency-mode llm`).
+# Report only, no gate (rules section 20: no latency limit before >= 10 baseline runs). Runs on GitHub-hosted CPU runners
+# because the cloud agent sandbox cannot reach the model hosts. The step summary has both tables; the JSON is an artifact.
+# The iGPU (Vulkan) numbers come from a machine with an iGPU: TLWU_DEVICE=vulkan with the same command (see #2062).
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - .github/workflows/eval-disfluency.yml
+      - eval/disfluency_cases.jsonl
+      - eval/tlwu_eval/disfluency.py
+      - src/core/tinglongwu/disfluency.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-disfluency-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TLWU_NO_UPDATE: "1"
+  TLWU_HYMT_TEMP: "0"  # greedy: repeatable numbers
+  PYTHONUTF8: "1"
+
+jobs:
+  disfluency:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install tlwu + Hy-MT2 CPU engine
+        run: |
+          pip install -e .
+          pip install -r requirements/requirements-llama-cpu.txt --only-binary=:all:
+      - name: Paths
+        run: echo "TLWU_MODELS=$HOME/tlwu-models" >> "$GITHUB_ENV"
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/tlwu-models
+          key: eval-disfluency-models-v1-${{ hashFiles('src/system/tinglongwu_setup/manifest.json', 'src/system/tinglongwu_setup/downloader.py') }}
+      - name: Model (Hy-MT2 1.8B, the shipped MT model; no new download)
+        run: tlwu-setup --hymt --models-dir "$TLWU_MODELS"
+      - name: Raw vs cleaned before MT, rules and rules + Hy-MT2 pass (CPU)
+        run: |
+          set -o pipefail
+          mkdir -p out
+          for mode in rules llm; do
+            TLWU_DEVICE=cpu python -m tlwu_eval --disfluency-cases eval/disfluency_cases.jsonl --disfluency-mode "$mode" --device cpu --models-dir "$TLWU_MODELS" --out "out/disfluency_$mode.json" | tee "out/report_$mode.md"
+            { echo "### --disfluency-mode $mode (CPU)"; echo; cat "out/report_$mode.md"; echo; } >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: disfluency-report
+          path: out/
+          if-no-files-found: warn

@@ -123,3 +123,18 @@ def test_disfluency_eval_report_with_and_without_mt(tmp_path, capsys):
     saved = json.loads(out.read_text(encoding="utf-8"))
     assert "mt_chrf" not in saved and saved["mode"] == "rules"
     assert "glossary terms kept: 100.0%" in capsys.readouterr().out
+
+
+def test_disfluency_eval_report_names_mode_and_mt_backend(tmp_path, capsys, monkeypatch):
+    from tinglongwu import mt_backend
+
+    monkeypatch.setattr(mt_backend, "last_backend", "vulkan")
+    out = tmp_path / "dis.json"
+    assert main(["--disfluency-cases", SET, "--disfluency-mode", "llm", "--out", str(out)],
+                translate=lambda t, s, g: t) == 0
+    saved = json.loads(out.read_text(encoding="utf-8"))
+    assert saved["backend"] == "vulkan" and saved["mode"] == "llm"
+    text = capsys.readouterr().out
+    assert "MT backend: vulkan" in text and "cleaner mode: llm" in text
+    assert main(["--disfluency-cases", SET, "--no-mt", "--out", str(out)]) == 0
+    assert "backend" not in json.loads(out.read_text(encoding="utf-8"))

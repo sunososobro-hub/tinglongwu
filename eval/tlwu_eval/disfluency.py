@@ -67,4 +67,8 @@ def format_report(rep: dict) -> str:
         lines.append(f"{k} | {rep['n']} | {rep['src_chrf'][k]} | {mt}")
     lines += ["", f"glossary terms kept: {rep['terms_kept']}% of cases",
               f"cleaner time per line: median {rep['clean_ms']['median']} ms, max {rep['clean_ms']['max']} ms"]
+    if rep.get("mode"):
+        lines.append(f"cleaner mode: {rep['mode']}")
+    if rep.get("backend"):
+        lines.append(f"MT backend: {rep['backend']}")
     return "\n".join(lines)
