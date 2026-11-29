@@ -33,9 +33,34 @@ def is_own_output(name: str | None) -> bool:
     return any(k in n for k in OWN_OUTPUTS)
 
 
-def listen_names(names: list[str]) -> list[str]:
-    """The outputs worth listening to: everything but our own cables."""
-    return [n for n in names if n and not is_own_output(n)]
+def matches_any(name: str | None, needles) -> bool:
+    """True when `name` contains one of `needles` (case-insensitive substrings; empty needles ignored)."""
+    n = (name or "").casefold()
+    return any(k and k.strip().casefold() in n for k in (needles or ()))
+
+
+def listen_names(names: list[str], exclude=()) -> list[str]:
+    """The outputs worth listening to: everything but our own cables and the `exclude` devices (#2077: the
+    --voice-device, whose Chinese voice would otherwise be captured and translated again)."""
+    return [n for n in names if n and not is_own_output(n) and not matches_any(n, exclude)]
+
+
+def voice_listen_problem(voice_device: str | None, capture_device: str | None, speakers: list[str] | None
+                         ) -> str | None:
+    """#2077: why a --voice session cannot listen, or None. capture_device: --capture-device (loopback, not mic);
+    speakers: every output name (None = unknown, skip the empty-set check)."""
+    if not voice_device or not voice_device.strip():
+        return None
+    if capture_device and capture_device.strip():
+        c, v = capture_device.strip().casefold(), voice_device.strip().casefold()
+        if c in v or v in c or (speakers and any(c in n.casefold() and v in n.casefold() for n in speakers)):
+            return (f"--capture-device {capture_device!r} is the voice output (--voice-device {voice_device!r}); "
+                    f"it cannot also be listened to")
+        return None
+    if speakers is not None and not listen_names(speakers, (voice_device,)):
+        return (f"no output left to listen to: every output is our own voice device (--voice-device "
+                f"{voice_device!r}) or a virtual cable; play the other side on another output")
+    return None
 
 
 class SilenceWatch:
@@ -73,8 +98,9 @@ def mix(blocks: list[np.ndarray]) -> np.ndarray:
 class WasapiLoopbackSource(SoundcardSource):
     """Windows: WASAPI loopback of every real output (default), or of one output (--capture-device substring)."""
 
-    def __init__(self, device: str | None = None):
+    def __init__(self, device: str | None = None, exclude=()):
         super().__init__(device)
+        self.exclude = tuple(x for x in (exclude or ()) if x and x.strip())  # #2077: never listened to
         self.on_sound = None  # called once when sound returns after on_silent fired
         self.on_silent = None  # called with the list of listened device names after ~10 s of silence
         self.listening: list[str] = [device] if device else []
@@ -103,7 +129,7 @@ class WasapiLoopbackSource(SoundcardSource):
             want = self.device.casefold()
             for sp in sc.all_speakers():  # by speaker id: a headset mic can share the speaker name
                 if want in sp.name.casefold():
-                    if is_own_output(sp.name):
+                    if is_own_output(sp.name) or matches_any(sp.name, self.exclude):
                         raise RuntimeError(f"{sp.name!r} is our own voice output; it cannot be listened to")
                     return sc.get_microphone(sp.id, include_loopback=True)
             return find_by_name(sc, self.device)
@@ -165,7 +191,8 @@ class WasapiLoopbackSource(SoundcardSource):
                     if now - last_refresh >= REFRESH_S:
                         last_refresh = now
                         try:
-                            want = {sp.id: sp.name for sp in sc.all_speakers() if not is_own_output(sp.name)}
+                            want = {sp.id: sp.name for sp in sc.all_speakers()
+                                    if sp.name in listen_names([sp.name], self.exclude)}
                         except Exception:  # noqa: BLE001 - enumeration hiccup: keep what we have
                             want = {k: v[2] for k, v in workers.items()}
                         for k in [k for k, v in workers.items() if k not in want or v[1].is_set()]:

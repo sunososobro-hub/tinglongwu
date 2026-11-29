@@ -34,7 +34,7 @@ def _session_max_wait(monkeypatch, tmp_path, argv, asr_device):
     monkeypatch.setattr(device, "driver_version", lambda: None)
     monkeypatch.setattr(asr, "FasterWhisperRecognizer", lambda *a, **k: SimpleNamespace(device=asr_device))
     monkeypatch.setattr(cli, "make_translator", lambda *a, **k: SimpleNamespace(preload=lambda *x: None))
-    monkeypatch.setattr(cli, "select_backend", lambda *a: object())
+    monkeypatch.setattr(cli, "select_backend", lambda *a, **k: object())
 
     def merger(max_wait, **kw):
         raise _Stop(max_wait)

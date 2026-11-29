@@ -298,9 +298,10 @@ def capture_device_name(file: str | None, mic: bool, device: str | None) -> str 
     return resolve_capture(file, mic, device)[0]
 
 
-def open_voice(a, mdir, inner: Sink, say, off=None) -> tuple[VoiceSink, callable]:
+def open_voice(a, mdir, inner: Sink, say, off=None, listen_exclude=()) -> tuple[VoiceSink, callable]:
     """Build the voice for parsed args `a` (`--voice`): Kokoro worker + player on a safe output device.
     off(str): called once if the voice turns itself off mid-run (GUI notice, #448).
+    listen_exclude: output-name substrings the all-outputs loopback skips (#2077, the source's `exclude`).
     Returns (sink wrapping `inner`, close()). Raises RuntimeError with a one-line reason."""
     from .reverse.proto import Player
     from .reverse.tts_client import TTSClient
@@ -316,6 +317,11 @@ def open_voice(a, mdir, inner: Sink, say, off=None) -> tuple[VoiceSink, callable
     cap, known = resolve_capture(a.file, a.mic, a.device)
     # #710: the cable exception needs the microphone the recorder really opens; an unproven name never unlocks it
     mic_capture = bool(a.mic) and not a.file and known
+    if listen_exclude and not a.file and not a.mic and not a.device:
+        from .capture.wasapi import matches_any
+
+        if matches_any(player.speaker_name, listen_exclude):  # #2077: the loopback skips it, nothing records it
+            cap = None
     problem = voice_output_problem(player.speaker_name, cap, mic=mic_capture)
     if problem:
         player.close()
