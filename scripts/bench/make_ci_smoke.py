@@ -12,6 +12,7 @@ FLEURS reads FLoRes sentences aloud; column 0 of test.tsv is the FLoRes id, shar
                  converted to Taiwan Traditional with the app's zh_convert(..., "tw");
   zh rows:       ref_text = the clip's cmn_hans_cn transcript (Simplified, as FLEURS has it), ref_en = the en_us
                  transcript of the same FLoRes id.
+  ja/ru/ko rows also get ref_en (the en_us transcript) when the set reads en_us anyway (#2098: ru->en pair).
 Only test.tsv and the start of each audio/test.tar.gz are read: the archive is streamed and dropped as soon as the
 pinned clips are found (they were pinned from the first members, see --pin), so the whole run reads a few MB.
 --pin N re-selects N clips per language from the start of each archive at --revision and rewrites the pin file
@@ -219,6 +220,15 @@ def reference(lang: str, flores_id: int, refs: dict) -> tuple[str, str]:
     return "ref_zh", refs["zh"][flores_id]
 
 
+def extra_refs(lang: str, flores_id: int, refs: dict) -> dict:
+    """#2098: {"ref_en": ...} for a clip that is neither en nor zh when the set already reads the en side (the smoke and
+    matrix sets do), so `xx->en` pairs (eval/languages.json ru->en) score on the same pinned clips. Adds no download and
+    changes no clip; a FLoRes id the en side lacks just gets no ref_en (chrF then counts the clips that have one)."""
+    if lang in ("en", "zh") or "en" not in refs or flores_id not in refs["en"]:
+        return {}
+    return {"ref_en": refs["en"][flores_id]}
+
+
 def finish(out: Path, rows: list[dict], revision: str, pins: str = "eval/ci_smoke.json") -> None:
     """Convert ref_zh to Taiwan Traditional (the app's zh_convert "tw"); write manifest.jsonl + LICENSE.txt."""
     from tinglongwu.translate import zh_convert
@@ -274,8 +284,10 @@ def build(out, pin: dict, fetch=http_open, pins_name: str = "eval/ci_smoke.json"
             except KeyError:
                 bad.append(f"{c['id']}: no reference for FLoRes id {meta['flores_id']}")
                 continue
-            rows.append({"id": c["id"], "lang": lang, "wav": f"{c['id']}.wav", "ref_text": meta["text"], field: ref,
-                         "style": "news", "source": f"fleurs/{cfg}/{c['file']}", "flores_id": meta["flores_id"]})
+            row = {"id": c["id"], "lang": lang, "wav": f"{c['id']}.wav", "ref_text": meta["text"], field: ref}
+            row.update(extra_refs(lang, meta["flores_id"], refs))
+            row.update({"style": "news", "source": f"fleurs/{cfg}/{c['file']}", "flores_id": meta["flores_id"]})
+            rows.append(row)
     if bad:
         raise DownloadError("pinned clips do not match:\n  " + "\n  ".join(bad))
     finish(out, rows, rev, pins_name)
