@@ -85,3 +85,13 @@ Report-only: no pass / fail limit until >= 10 baseline runs exist (rules section
 median (min..max) table, which the workflow also posts on #2065.
 Data credits: FLEURS (Conneau et al. 2022, google/fleurs, CC-BY 4.0) audio and transcripts, FLORES-200 (NLLB team,
 Meta, CC-BY-SA 4.0) sentences. Both are downloaded at run time and never committed.
+
+## Try a typed sentence (#2066)
+`scripts/try_text.py` runs the shipped MT (and optionally the voice) on typed text, offline, no audio file needed. Each sentence prints as one block: source, translation, engine.
+
+    python scripts/try_text.py "我們先看一下 log" --from zh --to en
+    python scripts/try_text.py --file lines.txt --from zh --to en --builtin-glossary
+    python scripts/try_text.py "..." --from zh --to en --speak --check
+    python scripts/try_text.py "..." --from zh --to en --play
+
+`--speak` only writes `out/NN.wav` (nothing is heard); `--play` does the same and then plays each wav on the default output device; `--check` (with `--speak`) transcribes the wav with the local Whisper and prints CER / WER against the translation.
