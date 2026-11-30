@@ -10,6 +10,11 @@ and a release without it stays a draft.
 - Subtitles appear faster on laptops without an NVIDIA card.
 -->
 
+## v0.5.11
+- Speak mode can now clean up filler words (um, uh, repeats) before translating, with --clean-disfluency (off by default).
+- Auto mode no longer stalls later lines while waiting for you to confirm a low-confidence line.
+- English speech says engineering acronyms correctly, and --voice never picks up its own voice output.
+
 ## v0.5.10
 - Release notices on fixed issues are posted more reliably and stop cleanly when time runs out.
 
