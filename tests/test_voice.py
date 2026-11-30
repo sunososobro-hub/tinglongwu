@@ -57,7 +57,7 @@ def _session(monkeypatch, tmp_path, extra, opened, run=None, notice=None):
 
     seen = {}
 
-    def fake_open_voice(a, mdir, inner, say, off=None):
+    def fake_open_voice(a, mdir, inner, say, off=None, **_k):
         opened.append(inner)
         seen["off"] = off
         return voice.VoiceSink(inner, lambda text: None), lambda drop=False: opened.append("closed-drop" if drop else "closed")
@@ -178,6 +178,23 @@ def test_open_voice_refuses_a_target_without_a_voice(fakes, tmp_path):
     with pytest.raises(RuntimeError, match="zh, en, ja, ru"):
         voice.open_voice(cli.parse_args(["--voice", "--to", "ko", "--voice-device", "Headphones"]), tmp_path,
                          _Lines(), lambda m: None)
+
+
+def test_open_voice_on_the_default_speaker_starts_when_the_loopback_skips_it(fakes, tmp_path):
+    # #2077: the default speaker IS the voice device, but the all-outputs loopback excludes it -> nothing records it
+    a = cli.parse_args(["--voice", "--voice-device", "Speakers (Realtek", "--tts-python", "py", "--tts-model", "m"])
+    with pytest.raises(RuntimeError, match="being captured"):  # without the exclusion: still refused
+        voice.open_voice(a, tmp_path, _Lines(), lambda m: None)
+    sink, close = voice.open_voice(a, tmp_path, _Lines(), lambda m: None, listen_exclude=("Speakers (Realtek",))
+    close()
+    assert _Tts.made  # the voice started
+
+
+def test_open_voice_exclusion_never_unlocks_an_explicit_capture_device(fakes, tmp_path):
+    a = cli.parse_args(["--voice", "--voice-device", "Speakers (Realtek", "--capture-device", "Speakers",
+                        "--tts-python", "py", "--tts-model", "m"])
+    with pytest.raises(RuntimeError, match="being captured"):
+        voice.open_voice(a, tmp_path, _Lines(), lambda m: None, listen_exclude=("Speakers (Realtek",))
 
 
 def test_open_voice_speaks_chinese_on_the_earphones(fakes, tmp_path):

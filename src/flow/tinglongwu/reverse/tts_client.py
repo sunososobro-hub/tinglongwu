@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from ..threads import tts_env
+from .tts_acronyms import respell
 
 
 class TTSClient:
@@ -44,6 +45,8 @@ class TTSClient:
     def speak(self, text: str, lang: str | None = None):
         """Generator of (event_dict, payload_bytes|None); ends after the 'done' (or 'error') event."""
         self._n += 1
+        if self.engine == "kokoro":
+            text = respell(text, lang or self.lang)  # #2073: English acronym respelling, kokoro en only
         req = {"id": self._n, "text": text}
         if self.engine in ("vosk", "kokoro"):
             req["speaker"] = self.speaker  # read per request, so set_voice() takes effect on the next sentence

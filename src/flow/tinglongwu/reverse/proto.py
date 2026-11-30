@@ -39,7 +39,8 @@ def _live_main(a, asr, mt, tts, player, previewer, confirm, res) -> None:
     """Mic (or #434: --input X --paced, a file in real time) -> VAD segments -> Whisper(zh) -> same pipeline.
     Ctrl+C stops capture and kills the TTS subprocess. a.on_record (#434 --latency-jsonl): one record per line."""
     from ..capture.mic import MicSource
-    from .live import capture_segments, recognize_utterances
+    from .fragments import FragmentHold
+    from .live import capture_segments, echo_free_output, recognize_utterances
 
     from .logic import Lat, TimedASR, timing_line
 
@@ -55,9 +56,11 @@ def _live_main(a, asr, mt, tts, player, previewer, confirm, res) -> None:
     label = Path(a.input).name if paced else "mic"
 
     def items():
-        for n, zh in enumerate(recognize_utterances(capture_segments(source, seg, stop, lat), asr,
-                                                    gate=None if paced else getattr(player, "gate", None), src=src,
-                                                    zh_variant=getattr(a, "zh_variant", "tw")), 1):
+        # #2083: a force-cut tail is held for its continuation; the half-duplex gate only where our voice can be heard
+        gate = None if paced or echo_free_output(getattr(a, "device", None), previewer) else getattr(player, "gate", None)
+        for n, zh in enumerate(recognize_utterances(capture_segments(source, seg, stop, lat, meta=True), asr,
+                                                    gate=gate, src=src, zh_variant=getattr(a, "zh_variant", "tw"),
+                                                    hold=FragmentHold()), 1):
             lat.marks["asr_done"] = lat.clock()  # #434: text of the newest segment is ready
             yield n, label, zh
 
@@ -285,6 +288,10 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
         res["vram_mib"]["after_whisper"] = vram_used_mib()
         t = time.perf_counter()
         mt = build_translator(a.mt, dev, mdir, a.to, a.follow_set, a.src)
+        if getattr(a, "clean_disfluency", None):  # #2079: off = no wrapper, today's path unchanged
+            from ..disfluency import DisfluencyTranslator
+
+            mt = DisfluencyTranslator(mt, a.clean_disfluency, only_src=a.src)
         res["load_s"]["mt"] = round(time.perf_counter() - t, 2)
         res["vram_mib"]["after_mt"] = vram_used_mib()
         t = time.perf_counter()
@@ -341,6 +348,10 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
             mt.translate("你好。", "zh", "en" if a.to == "follow" else a.to)
         mt.history.clear()
         asr._last = ""
+        if getattr(a, "clean_disfluency", None):  # the line shown / logged is the cleaned one that gets translated
+            from .logic import CleanedASR
+
+            asr = CleanedASR(asr, mt.clean_line, a.src)
         if live:
             from ..cli import latency_recorder
 

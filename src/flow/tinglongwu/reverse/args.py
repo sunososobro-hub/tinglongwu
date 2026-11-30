@@ -158,6 +158,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--mt", default="auto", type=_mt_kind, metavar="{auto,hymt}",
                     help="translator: Hy-MT2 direct (tlwu-setup --hymt), on CUDA with >= 2 GB free VRAM, else on "
                          "the CPU; auto and hymt are the same (#331: the other engines were removed)")
+    from ..disfluency import CLEAN_ARG
+
+    ap.add_argument("--clean-disfluency", **CLEAN_ARG)  # #2079: same flag, same cleaner as listen mode (#2062)
     ap.add_argument("--no-vmic", action="store_true",
                     help="Linux/macOS: do not create/select the virtual microphone (tlwu_mic / BlackHole 16ch); use --device yourself")
     ap.add_argument("--list-speakers", action="store_true", help="print output device names and exit")

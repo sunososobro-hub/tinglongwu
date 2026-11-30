@@ -156,7 +156,8 @@ class ConfirmSession:
                  set_voice: Callable[[int], None] | None = None, flush: Callable[[], object] | None = None,
                  max_pending: int | None = None, max_age: float | None = None, clock: Callable[[], float] = time.monotonic,
                  mode: str = "confirm", countdown_s: float | None = None, require_back: bool = True,
-                 sleep: Callable[[float], object] = time.sleep, enter_sends: bool | None = None):
+                 sleep: Callable[[float], object] = time.sleep, enter_sends: bool | None = None,
+                 auto_confirm_s: float | None = None):
         self.synth, self.send, self.preview, self.out = synth, send, preview, out
         self.enter_sends = enter_sends_env() if enter_sends is None else bool(enter_sends)  # #1193
         self.set_voice = set_voice  # "v<N>"+Enter switches voice and re-synthesises the current utterance
@@ -176,6 +177,8 @@ class ConfirmSession:
         self.mode = mode if mode in _sm.MODES else "confirm"  # #760
         self.countdown_s = countdown_s if countdown_s is not None else _sm._env_float("TLWU_SEND_COUNTDOWN", _sm.COUNTDOWN_S)
         self.require_back = require_back
+        self.auto_confirm_s = auto_confirm_s if auto_confirm_s is not None \
+            else _sm._env_float("TLWU_AUTO_CONFIRM_TIMEOUT", _sm.AUTO_CONFIRM_S)  # #2081
         self._reader: tuple | None = None  # (thread, queue, owner utterance) of a readline still waiting after a countdown ended
         self._submit_lock = threading.Lock()
         self.on_first_part: Callable[[Utterance], object] | None = None  # #207: called once per utterance
@@ -328,6 +331,32 @@ class ConfirmSession:
         self.out(f"low confidence ({d.reason}): waiting for confirm")
         return None
 
+    def _auto_wait(self, u: Utterance, d: _sm.SendDecider) -> bool | None:
+        """#2081: auto mode, low-confidence line. Wait up to auto_confirm_s for an answer so the lines behind it keep
+        flowing: True = "y" (send), False = any other input / EOF (discard), None = timed out (dropped, no confirm)."""
+        q = self._open_reader(u)
+        self.out(f"low confidence ({d.reason}): waiting for confirm ({self.auto_confirm_s:g} s)")
+        end = self.clock() + self.auto_confirm_s
+        while True:
+            try:
+                key = q.get_nowait()
+            except queue.Empty:
+                key = False
+            if key is not False:
+                self._reader = None
+                if key is None:
+                    self._eof = True
+                    return False
+                key = key.strip().lower()
+                if self._voice_cmd(key, u):
+                    q = self._open_reader(u)
+                    end = self.clock() + self.auto_confirm_s
+                    continue
+                return key == SEND_KEY
+            if self.clock() >= end:
+                return None
+            self.sleep(0.05)
+
     def _ask(self, u: Utterance) -> bool:
         """True = send: only "y" (any case). A bare Enter, r/x, anything else or EOF discards."""
         d = _sm.SendDecider(self.clock, self.mode, self.countdown_s, self.require_back)
@@ -339,7 +368,11 @@ class ConfirmSession:
             if r is not None:
                 return r
         elif self.mode == "auto":
-            self.out(f"low confidence ({d.reason}): waiting for confirm")
+            r = self._auto_wait(u, d)
+            if r is None:
+                u.extra["_no_confirm"] = True
+                return False
+            return r
         pending = self._q.qsize()
         extra = f" ({pending} queued)" if pending else ""
         # #1193: a low-confidence line keeps the strict y-only rule. In confirm mode every line asks, so only the
@@ -396,6 +429,9 @@ class ConfirmSession:
                 continue
             self._show(u)
             if self._eof or not self._ask(u):
+                if u.extra.get("_no_confirm"):  # #2081: auto mode, nobody confirmed in time
+                    self._drop(u, "no confirm")
+                    continue
                 u.future.cancel()
                 u.decision = "discarded"
                 self.out("discarded")

@@ -13,14 +13,15 @@ __all__ = ["AudioSource", "SAMPLE_RATE", "to_mono_16k", "select_backend"]
 
 
 def select_backend(file: str | None = None, mic: bool = False,
-                   device: str | None = None, platform: str | None = None) -> AudioSource:
+                   device: str | None = None, platform: str | None = None, exclude=()) -> AudioSource:
+    """exclude: output-name substrings never listened to by the all-outputs loopback (#2077: the --voice-device)."""
     if file:
         return FileSource(file)
     if mic:
         return MicSource(device)
     platform = platform or sys.platform
     if platform.startswith("win"):
-        return WasapiLoopbackSource(device)
+        return WasapiLoopbackSource(device, exclude=exclude)
     if platform.startswith("linux"):
         return PulseMonitorSource(device)
     if platform == "darwin":

@@ -65,8 +65,12 @@ def test_confirm_mode_waits_for_confirm():
 
 
 def test_missing_back_translation_is_low_unless_not_required():
-    d, clk = _d("auto")
-    assert d.line_ready(_u(back="")) == sm.ASK
+    d, clk = _d("countdown")
+    d.line_ready(_u(back=""))
+    clk.t = 100.0
+    assert d.tick() == sm.ASK  # countdown still holds a line it cannot check
+    d, _ = _d("auto")
+    assert d.line_ready(_u(back="")) == sm.SEND  # #2081: auto mode does not wait for the back-translation
     d2, _ = _d("auto", require_back=False)
     assert d2.line_ready(_u(back="")) == sm.SEND
 

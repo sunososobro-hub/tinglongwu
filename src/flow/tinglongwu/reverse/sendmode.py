@@ -9,6 +9,7 @@ from difflib import SequenceMatcher
 MODES = ("confirm", "countdown", "auto")
 DIRECT_MODES = ("countdown", "auto")  # modes that can send a line without an explicit confirm
 NOTICE_KEY = "gui_send_mode_notice"  # i18n key of the owner's one-line quality notice (#760, #834: same line as the GUI)
+AUTO_CONFIRM_S = 5.0  # #2081: seconds a low-confidence line waits for "y" in auto mode before it is dropped (TLWU_AUTO_CONFIRM_TIMEOUT)
 COUNTDOWN_S = 2.0  # seconds a line shows before countdown mode sends it (TLWU_SEND_COUNTDOWN overrides)
 # Initial, uncalibrated guards (no eval data yet; see #760): override with the env vars below.
 LOW_BACK_SCORE = 0.35  # similarity(zh, back-translation) below this = the meaning drifted
@@ -38,10 +39,11 @@ def notice(mode: str) -> str:
     return t(NOTICE_KEY)
 
 
-def low_confidence(u, require_back: bool = True) -> str:
+def low_confidence(u, require_back: bool = True, missing_back_ok: bool = False) -> str:
     """Reason string when `u` must wait for an explicit confirm, else "". `u` is a confirm.Utterance:
     u.extra["halluc"] (#759 flag) and u.extra["avg_logprob"] are optional; a back-translation that is still
-    missing (require_back) counts as low, since the line cannot be checked."""
+    missing (require_back) counts as low, since the line cannot be checked. missing_back_ok (#2081, auto mode): a
+    back-translation that is not ready yet is not a reason to hold the line; a ready one is still compared."""
     extra = getattr(u, "extra", None) or {}
     if extra.get("halluc"):
         return "hallucination flag"
@@ -50,7 +52,7 @@ def low_confidence(u, require_back: bool = True) -> str:
         return f"avg logprob {lp:.2f}"
     if require_back:
         if not u.back:
-            return "no back-translation yet"
+            return "" if missing_back_ok else "no back-translation yet"
         s = back_score(u.zh, u.back)
         if s < _env_float("TLWU_LOW_BACK_SCORE", LOW_BACK_SCORE):
             return f"back-translation mismatch {s:.2f}"
@@ -82,7 +84,7 @@ class SendDecider:
 
     def line_ready(self, u) -> str:
         self._u = u
-        self.reason = low_confidence(u, self.require_back)
+        self.reason = low_confidence(u, self.require_back, self.mode == "auto")
         if self.mode == "auto" and not self.reason:
             self.state = "done"
             return SEND
@@ -103,7 +105,7 @@ class SendDecider:
     def back_ready(self, u) -> str:
         """The back-translation arrived late: refresh the reason; the state does not change."""
         self._u = u
-        self.reason = low_confidence(u, self.require_back)
+        self.reason = low_confidence(u, self.require_back, self.mode == "auto")
         return WAIT if self.state == "counting" else (ASK if self.state == "asking" else DISCARD)
 
     def tick(self) -> str:
@@ -111,7 +113,7 @@ class SendDecider:
             return ASK if self.state == "asking" else (SEND if self.state == "done" else DISCARD)
         if self.clock() < self._end:
             return WAIT
-        self.reason = low_confidence(self._u, self.require_back)
+        self.reason = low_confidence(self._u, self.require_back, self.mode == "auto")
         if self.reason:
             self.state = "asking"
             return ASK

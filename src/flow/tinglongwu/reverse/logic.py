@@ -1,6 +1,7 @@
 """Pure helpers (no GPU, no audio hardware): sentence splitting, output-device matching, resampling."""
 from __future__ import annotations
 
+import dataclasses
 import re
 from math import gcd
 
@@ -320,6 +321,23 @@ class TimedASR:
     def transcribe(self, *a, **k):
         self._lat.t.pop("asr", None)
         return self._lat.timed("asr", self._asr.transcribe, *a, **k)
+
+    def __getattr__(self, name):
+        return getattr(self._asr, name)
+
+
+class CleanedASR:
+    """#2079 --clean-disfluency: transcribe() returns the cleaned line, so what speak mode shows and logs is the text
+    that is translated. `cleaner` is DisfluencyTranslator.clean_line (it skips a line it already cleaned)."""
+
+    def __init__(self, asr, cleaner, src: str):
+        self._asr, self._cleaner, self._src = asr, cleaner, src
+
+    def transcribe(self, *a, **k):
+        tr = self._asr.transcribe(*a, **k)
+        if tr is not None and tr.text.strip():
+            tr = dataclasses.replace(tr, text=self._cleaner(tr.text.strip(), self._src))
+        return tr
 
     def __getattr__(self, name):
         return getattr(self._asr, name)

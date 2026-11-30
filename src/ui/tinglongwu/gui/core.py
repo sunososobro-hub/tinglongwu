@@ -1177,6 +1177,8 @@ def settings_to_argv(s: dict, outputs: list[str] | None = None, notice=None) -> 
         argv += ["--capture-device", s["listen_device"]]
     if s.get("glossary"):
         argv += ["--glossary", s["glossary"]]
+    if s.get("clean_disfluency") is True:  # #2062: off by default; gui.json only for now (no menu item yet)
+        argv += ["--clean-disfluency"]
     notes = topics_on(s)
     if s.get("save") or notes:  # #1379: the notes switch alone saves the transcript (--topics needs --save)
         argv += ["--save"] + ([s["save_path"]] if s.get("save_path") else [])
