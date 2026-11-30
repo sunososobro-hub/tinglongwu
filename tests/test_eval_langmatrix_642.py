@@ -128,7 +128,7 @@ def test_committed_config_runs_every_pair_on_20_pinned_clips():
     entries = langmatrix.load_config()
     jobs, unpinned = langmatrix.matrix(entries)
     assert unpinned == []
-    assert len(jobs) == 12 and {j["clips"] for j in jobs} == {20}
+    assert len(jobs) == 13 and {j["clips"] for j in jobs} == {20}  # #2098: + ru->en
     assert langmatrix.blocked(entries) == []
     for e in entries:
         pins = json.loads((ROOT / e["pins"]).read_text("utf-8"))
@@ -173,3 +173,30 @@ def test_matrix_only_takes_a_comma_list_1746(capsys):
     assert sorted(j["pair"] for j in doc["include"]) == ["en->zh", "ru->zh"]
     assert langmatrix.main(["matrix", "--only", "ru->zh,xx->zh"]) == 0
     assert [j["pair"] for j in json.loads(capsys.readouterr().out)["include"]] == ["ru->zh"]
+
+
+def test_2098_ru_to_en_is_a_committed_job_and_scores_with_ref_en(tmp_path):
+    """#2098: ru->en runs on the 20 pinned ru clips of eval/matrix_pins.json and, given the ref_en that
+    make_ci_smoke.py now writes on ru rows, reports a chrF (no ref_en would make its summary line FAIL)."""
+    jobs, _ = langmatrix.matrix(langmatrix.load_config())
+    job = next(j for j in jobs if j["pair"] == "ru->en")
+    assert (job["pins"], job["clips"], job["data"]) == ("eval/matrix_pins.json", 20, "eval_data/matrix_pins")
+    data = tmp_path / "d"
+    data.mkdir()
+    make_data(data, langs=("ru",), n=3)
+    rows = [json.loads(x) for x in (data / "manifest.jsonl").read_text("utf-8").splitlines()]
+    assert langmatrix.summary_line(_run_pair(data, tmp_path, "ru->en"), "ru->en")[0] is False  # ref_zh only: FAIL
+    for r in rows:
+        r["ref_en"] = "The country's software grows fast."
+    (data / "manifest.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), "utf-8")
+    rep = _run_pair(data, tmp_path, "ru->en")
+    ok, line = langmatrix.summary_line(rep, "ru->en")
+    assert ok and line.startswith("ru->en: 3 clips") and rep["languages"][0]["chrf"] is not None
+
+
+def _run_pair(data, tmp_path, pair):
+    out = tmp_path / "r.json"
+    clock = Clock()
+    main(["--smoke", "--data", str(data), "--pairs", pair, "--clips", "3", "--no-noise", "--out", str(out)],
+         engines=fake_engines(clock), totals=(16000, None), clock=clock)
+    return json.loads(out.read_text("utf-8"))
