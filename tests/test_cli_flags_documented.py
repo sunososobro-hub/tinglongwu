@@ -13,20 +13,8 @@ ARGS = ROOT / "src/flow/tinglongwu/reverse/args.py"
 _FLAG_RE = re.compile(r"""add_argument\(\s*["'](--[A-Za-z0-9-]+)["']""")
 
 KNOWN_UNDOCUMENTED = {
-    "cli.py": frozenset({
-        "--clean-disfluency", "--face-to-face", "--lang-candidates",
-        "--lang-file", "--min-words", "--mt-pending", "--no-mt-stream",
-        "--no-splash", "--overlay", "--reprobe", "--selftest", "--speakers",
-        "--speed", "--tech-labels", "--time-backend", "--version", "--voice",
-        "--voice-device", "--voice-speaker",
-    }),
-    "args.py": frozenset({
-        "--allow-monitor", "--clean-disfluency", "--enter-sends",
-        "--follow-file", "--follow-langs", "--input", "--max-seg",
-        "--no-back", "--no-confirm", "--no-play", "--no-tts", "--out-sr",
-        "--overlay", "--preview-device", "--qwen", "--send-mode",
-        "--vosk-model", "--vosk-python", "--voice",
-    }),
+    "cli.py": frozenset(),
+    "args.py": frozenset(),
 }
 
 
