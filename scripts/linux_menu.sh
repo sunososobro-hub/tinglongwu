@@ -103,6 +103,7 @@ while :; do
   echo
   m M_HEAD "$N"
   [ "$IS_MAC" = "1" ] || m M_HEAD_ASR "$(tlwu_asr_label "$(tlwu_asr_split)")"   # #2103
+  m M_HEAD_GENDER "$(tlwu_my_gender_label)"   # #2107
   m M_OPT_MEET "$NS"
   if [ "$L" = "auto" ]; then m M_OPT_SPEAK_AUTO; else m M_OPT_SPEAK "$N" "$NS"; fi
   m M_OPT_LISTEN "$N"
@@ -124,6 +125,7 @@ while :; do
     i|I) tlwu_pick_ui_lang; continue ;;
     d|D) [ "$IS_MAC" = "1" ] && { m M_BAD_OPTION; continue; }; tlwu_toggle_asr_split; continue ;;   # #2103
     v|V) if [ "$IS_MAC" = "1" ]; then m M_BAD_OPTION; else tlwu_toggle_original_voice; fi; continue ;;
+    s|S) tlwu_ask_my_gender; continue ;;   # #2107
     g|G) exec tlwu-gui ;;   # #1677: the window version
     l|L) python -m tinglongwu.langs   # ja/en/ru first, the rest marked experimental (#58)
          read -rp "$(mp M_ASK_LANG)" L; L="${L:-auto}"
@@ -227,6 +229,11 @@ if [ "$mode" = "1" ]; then
 fi
 
 ensure_hymt
+MG=()   # #2107: Russian first-person forms follow your gender (asked once, S in the menu changes it)
+if [ "$SPEAK" = "ru" ] || [ "$SPEAK" = "follow" ]; then
+  [ -n "$(tlwu_my_gender)" ] || tlwu_ask_my_gender
+  while IFS= read -r x; do MG+=("$x"); done < <(tlwu_my_gender_args)
+fi
 if [ "$SPEAK" = "follow" ]; then
   # meeting + auto: both directions; Kokoro (en, and ja on its first Japanese sentence) loads now, Vosk ru on first Russian sentence
   REV=(python -m tinglongwu.reverse.proto --mic --compute cpu --mt "$SMT" --to follow --follow-file "$FOLLOW_FILE"
@@ -250,9 +257,10 @@ else
   REV=(python -m tinglongwu.reverse.proto --mic --compute cpu --mt "$SMT"
        --tts-engine vosk --tts-python "$VOSK_PY" --tts-model "$VOSK_MODEL" --speaker "$VOICE" "${W_SPEAK[@]}")
   TXT=(python -m tinglongwu.reverse.proto --mic --no-tts --no-vmic --compute cpu --mt "$SMT" --to ru "${W_SPEAK[@]}")
-  [ "$VOSK_OFF" = "1" ] && [ "$BOTH" != "1" ] && exec "${TXT[@]}"   # no Russian voice: subtitles only
+  [ "$VOSK_OFF" = "1" ] && [ "$BOTH" != "1" ] && exec "${TXT[@]}" "${MG[@]}"   # no Russian voice: subtitles only
 fi
 
+REV+=("${MG[@]}"); [ "${#TXT[@]}" -eq 0 ] || TXT+=("${MG[@]}")   # #2107
 OV=()   # #2104: original voice under the translation (Linux tlwu_mic only)
 [ "$IS_MAC" = "1" ] || [ "$(tlwu_original_voice)" -eq 0 ] || OV=(--original-voice "$(tlwu_original_voice)")
 if [ "$BOTH" = "1" ]; then
