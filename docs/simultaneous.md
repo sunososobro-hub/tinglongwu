@@ -40,10 +40,26 @@ gantt
 
 | variant | speech end -> final p50 / p95 | vad | asr | merge | mt | speech start -> first draft p50 / p95 |
 |---|---|---|---|---|---|---|
-| ru, CPU, finals | pending: first `simul-baseline` run | | | | | - |
-| ru, CPU, `--stream` | pending | | | | | pending |
-| en, CPU, finals | pending | | | | | - |
+| ru, CPU, finals (70 lines) | **7.04 / 11.30** | 0.96 / 1.17 | 2.22 / 4.36 | 0.00 / 0.00 | 3.15 / 5.98 | - |
+| ru, CPU, `--stream` (70 lines) | **8.09 / 13.85** | 0.96 / 1.18 | 4.86 / 9.34 | 0.00 / 0.00 | 3.07 / 3.57 | **4.86 / 5.10** (n = 20) |
+| en, CPU, finals (60 lines) | **4.11 / 6.81** | 0.86 / 1.15 | 1.76 / 1.85 | 0.00 / 0.00 | 1.80 / 3.91 | - |
 | ru / en, Vulkan iGPU | needs the owner's laptop: `python scripts/bench/simul_baseline.py run ... --device vulkan` (GitHub runners have no GPU) | | | | | |
+
+All cells p50 / p95 in seconds, 10 paced runs each, build `0aad8f8`, GitHub CPU runner (4 cores, 4-thread budget): [run 46625949138](https://github.com/sunososobro-hub/tinglongwu/actions/runs/46625949138) (per-run JSONL in its artifacts; table also on #2119). Stage columns are "speech end -> cut" (vad), "cut -> text incl. queue" (asr), sentence wait (merge) and "release -> line shown" (mt).
+
+```mermaid
+xychart-beta
+    title "Speech end -> final line, CPU, p50 vs target (s)"
+    x-axis ["ru finals", "ru --stream", "en finals", "target"]
+    y-axis "seconds" 0 --> 9
+    bar [7.04, 8.09, 4.11, 3.0]
+```
+
+What the numbers say:
+- **We are 2-4x off the target on CPU.** ru p50 7.0 s vs <= 3 s; even en (shorter sentences, faster MT) is 4.1 s. merge adds nothing on these clips (each clip ends in a sentence), so the gap is asr + mt.
+- **ASR queueing is the largest single stage once drafts are on.** With `--stream`, ru asr p50 more than doubles (2.22 -> 4.86 s, p95 4.36 -> 9.34 s): draft decodes and final decodes share the same 4 cores, so finals wait behind drafts. Final lines get **15 % slower at p50, 23 % at p95**, outside the +10 % bound of #2123. Drafts must not delay finals (priority / cancel stale draft decodes) before option 1 can count as done.
+- **The first draft arrives 4.9 s after speech start** (p50, n = 20), about as late as the final line on short sentences, for the same reason. On CPU, drafts only help sentences longer than about 5 s until option 3 or a draft-yields-to-final rule lands.
+- **ru MT p95 is 6 s** (finals) for long sentences; option 4 (incremental MT) and option 2 (shorter units) both target this.
 
 ## Options, ranked by expected gain vs. risk
 
@@ -51,7 +67,7 @@ Gains are estimates from the defaults above; each child ticket must prove its nu
 
 | # | option | expected gain | risk | ticket |
 |---|---|---|---|---|
-| 1 | `--stream` drafts in the meeting listener (the GUI already has them) | readable text during the sentence: from "speech end + 4-5 s" to a draft about 1-2 s after speech start | low; on CPU drafts share cores with finals | #2123 |
+| 1 | `--stream` drafts in the meeting listener (the GUI already has them) | readable text during the sentence: from "speech end + 4-5 s" to a draft about 1-2 s after speech start | low; on CPU drafts share cores with finals (measured: finals +15 % p50, first draft 4.9 s after speech start) | #2123 |
 | 2 | earlier final commit: clause cut for ru (`, ; :`, conjunctions) once the buffer has enough words, shorter meeting `max_wait` | 1-3 s off long sentences | medium: fragment quality; A/B with `fragment_rate.py` + chrF | #2124 |
 | 3 | incremental streaming ASR: commit the words two partial decodes agree on (LocalAgreement-2) | 0.5-1.5 s (ASR off the critical path, no wait for 0.6 s silence) | high: CPU cost of repeated decodes, threading | #2126 |
 | 4 | incremental MT of the committed prefix (wait-k style, target prefix forced, only the tail generated) | draft MT per pass 1.8 s -> well under 1 s on CPU | medium-high: draft quality, llama.cpp prompt reuse | #2127 |
