@@ -100,6 +100,19 @@ class OverBudget(Exception):
         self.segs, self.info = list(segs), info
 
 
+def join_prefix(prefix: str | None, text: str) -> str:
+    """#2126: committed source words + the text decoded after them (faster-whisper leaves a forced prefix out of its
+    output; an answer that already starts with it is kept as is). No space between CJK characters."""
+    p = " ".join((prefix or "").split())
+    if not p:
+        return text
+    t = " ".join(text.split())
+    if not t or t.startswith(p):
+        return t or p
+    cjk = "\u2e80" <= p[-1] and "\u2e80" <= t[0]
+    return p + ("" if cjk else " ") + t
+
+
 def make_prompt(prev: str, max_chars: int = PROMPT_MAX_CHARS) -> str | None:
     t = " ".join(prev.split())
     return t[-max_chars:] if t else None
@@ -280,7 +293,8 @@ class FasterWhisperRecognizer(Recognizer):
         return Transcript(text, script_lang(text, lang or info.language),
                           max(s.no_speech_prob for s in kept), _logprob(kept)) if text else None
 
-    def _decode(self, audio: np.ndarray, retry: bool = False, lang: str | None = None, deadline=None):
+    def _decode(self, audio: np.ndarray, retry: bool = False, lang: str | None = None, deadline=None,
+                prefix: str | None = None):
         lang = self.lang if lang is None else lang
         # Normal pass: temperature fallback (0 -> 0.2 -> 0.4) so faster-whisper's own compression-ratio /
         # logprob checks can re-decode a stuck window (a single temperature has no fallback: loop leaks).
@@ -293,6 +307,8 @@ class FasterWhisperRecognizer(Recognizer):
               else dict(temperature=temps, initial_prompt=make_prompt(self._last)))
         if live:
             kw.update(temperature=live_temps(temps), max_new_tokens=token_cap(len(audio) / SAMPLE_RATE))
+        if prefix and not retry:  # #2126 --la-commit: committed words are forced, only the rest is generated
+            kw["prefix"] = prefix
         gen, info = self.model.transcribe(
             audio, language=lang, task="transcribe", beam_size=getattr(self, "beam", 5), vad_filter=False,
             condition_on_previous_text=False, no_speech_threshold=self.NO_SPEECH,
@@ -337,22 +353,24 @@ class FasterWhisperRecognizer(Recognizer):
         tail, self._tail = getattr(self, "_tail", None), None
         return tail
 
-    def transcribe(self, audio: np.ndarray) -> Transcript | None:
+    supports_prefix = True  # #2126: transcribe(audio, prefix=...) forces committed words as the first window's start
+
+    def transcribe(self, audio: np.ndarray, prefix: str | None = None) -> Transcript | None:
         try:
-            return self._transcribe_live(audio)
+            return self._transcribe_live(audio, prefix)
         except RuntimeError as e:
             if not self._on_gpu_error(e):
                 raise
-            return self._transcribe_live(audio)  # retry the segment once on CPU; a second failure propagates
+            return self._transcribe_live(audio, prefix)  # retry the segment once on CPU; a second failure propagates
 
-    def _transcribe_live(self, audio: np.ndarray) -> Transcript | None:
+    def _transcribe_live(self, audio: np.ndarray, prefix: str | None = None) -> Transcript | None:
         if not getattr(self, "live", False):
-            return self._transcribe(audio, None)
+            return self._transcribe(audio, None, prefix)
         started = self._now()
         budget = time_budget(len(audio) / SAMPLE_RATE)
         self._tail = None
         try:
-            tr = self._transcribe(audio, started + budget)
+            tr = self._transcribe(audio, started + budget, prefix)
         except OverBudget:  # nothing was decoded in time: drop this sentence, the caller moves on
             self._drop(budget, started)
             return None
@@ -360,17 +378,18 @@ class FasterWhisperRecognizer(Recognizer):
             self._cut(budget, started, self._was_cut, audio)
         return tr
 
-    def _transcribe(self, audio: np.ndarray, deadline) -> Transcript | None:
+    def _transcribe(self, audio: np.ndarray, deadline, prefix: str | None = None) -> Transcript | None:
         lang = self._lang_for(audio)
         self._was_cut = None
         try:
-            segs, info, text = self._decode(audio, lang=lang, deadline=deadline)
+            segs, info, text = self._decode(audio, lang=lang, deadline=deadline, prefix=prefix)
         except OverBudget as e:  # #1252: stopped mid-decode; keep the segments decoded so far
             segs, info = e.segs, e.info
             text = " ".join(s.text.strip() for s in segs if s.text.strip())
-            if not text:
+            if not text and not prefix:
                 raise
             self._was_cut = segs
+        text = join_prefix(prefix, text)  # #2126: the forced words are part of the sentence
         over = deadline is not None and self._now() > deadline  # #1252: over budget only skips the retry
         if text and has_loop(text) and not over:  # decoder got stuck: re-decode once without context, then collapse
             try:
@@ -391,9 +410,10 @@ class FasterWhisperRecognizer(Recognizer):
             self._cur = lang
             if lang in SPEAK_LANGS and getattr(self, "lang_file", None):
                 write_lang(self.lang_file, lang)  # zh segments leave the speak target alone
-            return Transcript(text, lang, max(s.no_speech_prob for s in segs), _logprob(segs))
+            return Transcript(text, lang, max((s.no_speech_prob for s in segs), default=0.0), _logprob(segs))
         if self.lang is None:
             self.lang = script_lang(text, info.language)
         elif getattr(self, "auto", False) and script_lang(text, self.lang) != self.lang:
             self.lang = "ja"  # auto locked onto zh by a kanji-only first line; kana shows it is Japanese (#86)
-        return Transcript(text, script_lang(text, self.lang), max(s.no_speech_prob for s in segs), _logprob(segs))
+        return Transcript(text, script_lang(text, self.lang), max((s.no_speech_prob for s in segs), default=0.0),
+                          _logprob(segs))
