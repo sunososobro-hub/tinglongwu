@@ -114,6 +114,10 @@ def parse_args(argv=None):
                    help="sentence merging: a finished sentence shorter than N words (a CJK character counts as a "
                         "word) is joined to the previous / next sentence instead of being translated alone, "
                         "waiting at most --max-wait (default from --preset: meeting 3, chat 0; 0 = off)")
+    p.add_argument("--clause-cut", type=int, default=0, metavar="N",
+                   help="sentence merging (#2124, experimental, default 0 = off): an unfinished sentence of at "
+                        "least N words is shown up to its last clause boundary (, ; : or a clause word like 'but') "
+                        "at once instead of waiting for its end or --max-wait")
     p.add_argument("--engine", type=engine_choice, choices=list(ENGINES), default="auto",
                    help="auto (default) = hymt: Hy-MT2 1.8B (direct src->target, `tlwu-setup --hymt`), on the GPU "
                         "when ~2 GB VRAM is free, else on the CPU; if it is missing tlwu stops and prints the setup "
@@ -909,7 +913,7 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
     speak_leg = getattr(a, "voice", False) or getattr(a, "mic_mute", None) is not None
     merger = None if (a.no_merge or a.transcript_only) else SentenceMerger(
         a.max_wait, min_words=getattr(a, "min_words", 0), pause_send=getattr(a, "pause_send", None),
-        amend_window=0.0 if speak_leg else AMEND_WINDOW)
+        amend_window=0.0 if speak_leg else AMEND_WINDOW, clause_cut=max(0, getattr(a, "clause_cut", 0) or 0))
     segmenter = listen_segmenter(a)
     draft = None
     if draft_factory is not None:

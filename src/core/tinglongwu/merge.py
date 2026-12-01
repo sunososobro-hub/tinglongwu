@@ -29,6 +29,12 @@ _CLAUSE = re.compile(r"(?<=[,;:])\s+|(?<=[，；：、])\s*")
 MIN_FINAL_UNITS = 4  # #288: a pause / timeout does not release a buffer shorter than this (a head, not a sentence)
 WHOLE_PAUSE_UNITS = 8  # #288: whole mode (drafts cover the wait): a pause releases only a buffer at least this long
 CLAUSE_MIN_UNITS = 3  # a clause shorter than this is not worth its own final line
+# #2124 early clause cut (opt-in, --clause-cut N, default off): conjunctions that open a new clause, cut before
+# them as well as after , ; :. Only words that rarely join two nouns ("и" / "and" do, so they are left out).
+_CLAUSE_CONJ = {
+    "ru": frozenset({"но", "а", "однако", "поэтому", "потому", "хотя", "если", "когда", "чтобы"}),
+    "en": frozenset({"but", "because", "although", "however", "so", "while", "whereas", "unless"}),
+}
 FUZZY_MIN = 3  # #273: an overlap this long is dropped even with one garbled word at the seam
 # #1395: a fragment (shorter than min_words) that arrives within AMEND_WINDOW seconds of the previous released line
 # is joined to that line, which is then translated again and replaces the shown line ("... for the new." +
@@ -122,6 +128,24 @@ def _tail_join(prev: str, frag: str) -> str:
     return _join(p, frag)
 
 
+def split_clause_early(text: str, lang: str) -> tuple[str, str]:
+    """#2124: (head, rest) cut at the last clause boundary of an unfinished sentence: after , ; : (and CJK ，；：、)
+    or before a clause-opening conjunction of `lang`; the head has at least CLAUSE_MIN_UNITS units and the rest at
+    least one word. ("", text) when there is no such boundary."""
+    cuts = [(m.start(), m.end()) for m in _CLAUSE.finditer(text)]
+    conj = _CLAUSE_CONJ.get(lang, frozenset())
+    if conj:
+        cuts += [(m.start(), m.start()) for m in re.finditer(r"(?<=\s)\w+", text) if _norm(m.group(0)) in conj]
+    best = None
+    for start, end in cuts:
+        head, rest = text[:start].strip(), text[end:].strip()
+        if _units(head) >= CLAUSE_MIN_UNITS and _WORD.search(rest) and (best is None or start > best[0]):
+            best = (start, end)
+    if best is None:
+        return "", text
+    return text[:best[0]].strip(), text[best[1]:].strip()
+
+
 def split_clause(text: str) -> tuple[str, str]:
     """(head up to the last clause boundary, rest) or ("", text) when there is none (or the head would be shorter
     than CLAUSE_MIN_UNITS)."""
@@ -136,8 +160,12 @@ class SentenceMerger:
     """Push ASR segments, get translation units. Time is injected (seconds, any monotonic clock)."""
 
     def __init__(self, max_wait: float = 1.5, max_words: int = 45, min_overlap: int = 2, whole: bool = False,
-                 min_words: int = 0, pause_send: float | None = None, amend_window: float = AMEND_WINDOW):
+                 min_words: int = 0, pause_send: float | None = None, amend_window: float = AMEND_WINDOW,
+                 clause_cut: int = 0):
         self.max_wait, self.max_words, self.min_overlap = max_wait, max_words, min_overlap
+        # #2124: an unfinished sentence of at least this many units is released up to its last clause boundary at
+        # once instead of waiting for the sentence end / max_wait (long ru sentences). 0 = off (default).
+        self.clause_cut = clause_cut
         # #21: pause (s) that releases an unfinished buffer; None = the language's MERGE_PAUSE_SEND / PAUSE_SEND.
         # Set from --pause-send / TLWU_PAUSE_SEND so the 0.8 -> 0.5 s change can be measured before it ships.
         self.pause_send = pause_send
@@ -313,7 +341,19 @@ class SentenceMerger:
                 and _units(rest) >= (WHOLE_PAUSE_UNITS if self.whole else MIN_FINAL_UNITS):
             out.append(self._take(forced=True))  # speaker paused: no point waiting for max_wait
             return out
-        return out + self._due(now)
+        return out + self._early_clause(now) + self._due(now)
+
+    def _early_clause(self, now: float) -> list[Unit]:
+        """#2124: with clause_cut on (not in whole mode, where drafts cover the wait), release a long unfinished
+        buffer up to its last clause boundary; the rest stays buffered and starts a fresh max_wait."""
+        if self.clause_cut <= 0 or self.whole or not self.buf or _units(self.buf) < self.clause_cut:
+            return []
+        if any(_is_end(x) for x in _SPLIT.split(self.buf) if x.strip()):  # a finished fragment held by min_words
+            return []
+        head, rest = split_clause_early(self.buf, self.lang)
+        if not head:
+            return []
+        return [self._cut_head(head, rest, now)]
 
     def _quiet(self, seconds: float, now: float) -> list[Unit]:
         """#716: the segmenter saw `seconds` of silence after the newest segment and no new speech. Release the
@@ -360,15 +400,19 @@ class SentenceMerger:
             if self.whole:
                 head, rest = split_clause(self.buf)
                 if head:
-                    # #435: the clause carries the tag of the newest segment it holds text of, not the buffer's
-                    tag, first = self._tag_before(len(head)), self._first()
-                    self._rebase(len(self.buf) - len(rest))
-                    self.buf, self.since = rest, (now if rest else None)
-                    self._a_since = (self._a_seg[0] if self._a_seg else None) if rest else None
-                    self._a_clause = Unit(head, self.lang, True, tag, first)
-                    return [self._a_clause]
+                    return [self._cut_head(head, rest, now)]
             return [self._take(forced=True)]
         return []
+
+    def _cut_head(self, head: str, rest: str, now: float) -> Unit:
+        """Release `head` (a clause at the start of the buffer) and keep `rest` buffered with a fresh wait."""
+        # #435: the clause carries the tag of the newest segment it holds text of, not the buffer's
+        tag, first = self._tag_before(len(head)), self._first()
+        self._rebase(len(self.buf) - len(rest))
+        self.buf, self.since = rest, (now if rest else None)
+        self._a_since = (self._a_seg[0] if self._a_seg else None) if rest else None
+        self._a_clause = Unit(head, self.lang, True, tag, first)
+        return self._a_clause
 
     def _first(self) -> object:
         """Tag of the segment holding the start of the buffer (a stale mark of released text also sits at 0)."""
