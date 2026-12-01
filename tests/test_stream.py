@@ -200,7 +200,7 @@ def test_drafts_yield_while_final_waits_and_dont_starve():
 def test_translate_pending_keeps_request_when_busy():
     eng, clock, state, out, mt = make(["x y"], lang="ru")
     eng.tick()
-    with eng.lock:
+    with eng.mt_lock:  # #2123: draft MT waits on the MT model's lock only
         assert eng.translate_pending() is False
     assert eng.translate_pending() and mt.drafts == ["x y"]
 

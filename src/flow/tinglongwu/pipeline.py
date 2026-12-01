@@ -280,7 +280,8 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                 pass
         return False
 
-    # --stream: drafts share the models with this path; `model_lock` makes the final path win (drafts skip when busy)
+    # --stream: drafts share the models with this path; `model_lock(kind)` makes the final path win (drafts skip when
+    # busy). One lock per model (#2123): final ASR never waits for final MT, as without --stream
     model_lock = draft.final_section if draft is not None else contextlib.nullcontext
 
     last_ep = [None]  # epoch of the newest segment handed to ASR (for --debug-latency)
@@ -335,7 +336,7 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
         if mt_stream:
             part = lambda text: write_partial(Result(lang, unit_text, None, text, tgt, speaker=who,  # noqa: E731
                                                      replaces=replaces))
-        with model_lock(), streaming(mt, part):
+        with model_lock("mt"), streaming(mt, part):
             t0 = time.monotonic()
             try:
                 tr = translate_checked(mt, unit_text, lang, tgt, context=context) if context else \
@@ -579,7 +580,7 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                 queued_s[0] = max(0.0, queued_s[0] - len(seg) / SAMPLE_RATE)
             if float(np.sqrt(np.mean(seg ** 2))) < SILENCE_RMS:
                 continue  # silence: skip (avoids Whisper hallucinations)
-            with model_lock():
+            with model_lock("asr"):
                 t0 = time.monotonic()
                 with bl_lock:
                     asr_start[0], asr_start[1] = t0, len(seg) / SAMPLE_RATE
