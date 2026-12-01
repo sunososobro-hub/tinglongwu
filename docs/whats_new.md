@@ -10,6 +10,11 @@ and a release without it stays a draft.
 - Subtitles appear faster on laptops without an NVIDIA card.
 -->
 
+## v0.5.13
+- Meeting mode lets you pick the speech-recognition engine for each side, and both sides can share one GPU model.
+- On Linux, --original-voice keeps your own voice quietly under the translation on the virtual mic.
+- Russian first-person phrases now match the speaker's gender with --my-gender.
+
 ## v0.5.12
 - Russian-to-English translation quality is now checked automatically before each release.
 
