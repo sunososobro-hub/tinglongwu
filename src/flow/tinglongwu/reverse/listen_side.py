@@ -26,6 +26,7 @@ class ListenSide:
         self.bar_sink = bar_sink  # #1664: overlay.OverlaySink, handed in by the caller (no flow -> ui import)
         self.args = (parse or cli.parse_args)(list(argv))
         self._run = run or cli.run_session
+        self.args.listen_side = True  # #2114: timing line under each ◀ line, text-free latency JSONL
         self.saver = None
         if self.args.save is not None:  # #373: one transcript for both sides; opened here so ▶ lines can go in too
             from ..sink import JsonlSaveSink, default_save_path
