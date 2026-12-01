@@ -973,6 +973,10 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
             from .capture.base import MuteSource
 
             source = MuteSource(source, muted)
+        if getattr(a, "listen_side", False):  # #2118: the speak side's far-end gate needs to know when they talk
+            from .reverse.leakguard import TapSource, far_end
+
+            source = TapSource(source, far_end().far_frame)
         announce_ready(status, transcript_only=bool(getattr(a, "transcript_only", False)), summary=prog.finish())
         run(source, segmenter, asr, translator, sink, a.to, merger, audio_clock=audio_clock, draft=draft,
             stop_event=stop, log=lat, on_latency=ctl.observe if ctl else None,

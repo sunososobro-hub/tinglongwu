@@ -244,6 +244,11 @@ class FasterWhisperRecognizer(Recognizer):
         return pick_candidate(probs, cands, fallback=_lang if _lang in cands else cands[0],
                               current=getattr(self, "_cur", None), seconds=len(audio) / 16000.0)
 
+    def detect_language(self, audio: np.ndarray):
+        """#2118: (most probable language, its probability) for the speak side's leak check."""
+        lang, p, _probs = self.model.detect_language(audio)
+        return (lang, float(p)) if lang else None
+
     def _post(self, text: str) -> str:
         text = filter_hallucination(text)  # one copy of any looped phrase; drop what is still a loop
         g = getattr(self, "glossary", None)

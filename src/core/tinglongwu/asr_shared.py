@@ -27,10 +27,11 @@ SHARED_LINE = "tlwu: ASR shared on vulkan (one model, both sides)"
 
 
 class _Req:
-    __slots__ = ("side", "audio", "language", "final", "seq", "done", "result", "error")
+    __slots__ = ("side", "audio", "language", "final", "seq", "done", "result", "error", "op")
 
-    def __init__(self, side, audio, language, final, seq):
+    def __init__(self, side, audio, language, final, seq, op="transcribe"):
         self.side, self.audio, self.language, self.final, self.seq = side, audio, language, bool(final), seq
+        self.op = op  # "transcribe" | "detect" (#2118: the speak side's language check, queued like a final)
         self.done = threading.Event()
         self.result = None
         self.error: BaseException | None = None
@@ -52,19 +53,19 @@ class SharedASR:
             self._thread = threading.Thread(target=self._loop, name="tlwu-asr-shared", daemon=True)
             self._thread.start()
 
-    def enqueue(self, side: str, audio, language, final: bool = True) -> _Req:
+    def enqueue(self, side: str, audio, language, final: bool = True, op: str = "transcribe") -> _Req:
         with self._cv:
             if self._closed:
                 raise RuntimeError("shared ASR is closed")
-            r = _Req(side, audio, language, final, next(self._seq))
+            r = _Req(side, audio, language, final, next(self._seq), op)
             self._q.setdefault(side, deque()).append(r)
             self._waited.setdefault(side, 0)
             self._cv.notify()
             return r
 
-    def submit(self, side: str, audio, language, final: bool = True):
+    def submit(self, side: str, audio, language, final: bool = True, op: str = "transcribe"):
         """Queue one decode and block until the worker ran it; returns the backend's result (or raises its error)."""
-        r = self.enqueue(side, audio, language, final)
+        r = self.enqueue(side, audio, language, final, op)
         if self._thread is None:  # no worker (tests): run the queue in this thread
             while not r.done.is_set():
                 self.step()
@@ -89,7 +90,11 @@ class SharedASR:
 
     def _run(self, r: _Req) -> None:
         try:
-            r.result = self.backend.transcribe(r.audio, r.language)
+            if r.op == "detect":
+                fn = getattr(self.backend, "detect_language", None)
+                r.result = fn(r.audio) if fn is not None else None
+            else:
+                r.result = self.backend.transcribe(r.audio, r.language)
         except BaseException as e:  # noqa: BLE001 - handed to the waiting side, the worker keeps running
             r.error = e
         finally:
@@ -137,6 +142,9 @@ class SideBackend:
 
     def transcribe(self, audio, language, final: bool = True):
         return self.shared.submit(self.side, audio, language, final)
+
+    def detect_language(self, audio):
+        return self.shared.submit(self.side, audio, None, True, op="detect")
 
 
 class SharedSideRecognizer(WhisperCppVulkanRecognizer):

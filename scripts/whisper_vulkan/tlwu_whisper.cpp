@@ -3,6 +3,7 @@
  * Python never builds that struct: this file is compiled against the pinned whisper.h and only plain types cross.
  * C++ so no exception (std::bad_alloc in whisper_init_state, ...) crosses the C ABI into Python. */
 #include <cstring>
+#include <vector>
 #include "whisper.h"
 
 #ifdef _WIN32
@@ -72,5 +73,28 @@ TLWU_API int tlwu_whisper_transcribe(void * vctx, const float * pcm, int n_sampl
     if (ntok > 0) *avg_logprob = (float) (logsum / ntok);
     const char * code = whisper_lang_str(whisper_full_lang_id(ctx));
     if (code && lang_out_len > 0) { strncpy(lang_out, code, (size_t) lang_out_len - 1); lang_out[lang_out_len - 1] = '\0'; }
+    return 0;
+}
+
+/* #2118: language detection only (one encoder pass, no decode), for the speak side's leak check. 0 = ok, < 0 =
+ * failed. lang_out gets the most probable code, *prob its probability. Optional symbol: the ABI stays 1, and an older
+ * library without it only means Python skips the check. */
+TLWU_API int tlwu_whisper_lang_detect(void * vctx, const float * pcm, int n_samples, int n_threads,
+                                      char * lang_out, int lang_out_len, float * prob) {
+    struct whisper_context * ctx = (struct whisper_context *) vctx;
+    const int nt = n_threads > 0 ? n_threads : 1;
+    if (lang_out_len > 0) lang_out[0] = '\0';
+    *prob = 0.0f;
+    try {
+        if (whisper_pcm_to_mel(ctx, pcm, n_samples, nt) != 0) return -1;
+        std::vector<float> probs((size_t) whisper_lang_max_id() + 1, 0.0f);
+        const int id = whisper_lang_auto_detect(ctx, 0, nt, probs.data());
+        if (id < 0) return -1;
+        *prob = probs[(size_t) id];
+        const char * code = whisper_lang_str(id);
+        if (code && lang_out_len > 0) { strncpy(lang_out, code, (size_t) lang_out_len - 1); lang_out[lang_out_len - 1] = '\0'; }
+    } catch (...) {
+        return -2;
+    }
     return 0;
 }
