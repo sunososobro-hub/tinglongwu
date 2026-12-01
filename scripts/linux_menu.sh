@@ -282,6 +282,11 @@ if [ "$BOTH" = "1" ]; then
     while IFS= read -r x; do SA+=("$x"); done < <(tlwu_asr_speak_args "$SPLIT")
     while IFS= read -r x; do LA+=("$x"); done < <(tlwu_asr_listen_args "$SPLIT")
   fi
+  # #2114: listen-side latency (numbers + backend split, no text) next to the transcript: transcripts/<session>-latency.jsonl
+  SESS="$(date +%Y%m%d-%H%M%S)"; mkdir -p transcripts
+  [ "${SAVE[0]:-}" = "--save" ] && SAVE=(--save "transcripts/$SESS.jsonl" "${SAVE[@]:1}")
+  LA+=(--latency-jsonl "transcripts/$SESS-latency.jsonl")
+  [ "$IS_MAC" = "1" ] || export TLWU_ASR_SPLIT="$SPLIT"
   tlwu_meeting_banner "$MM" "$CF"
   exec "${REV[@]}" "${AUTO[@]}" "${OV[@]}" "${SA[@]}" --listen "${LISTEN_LANG[@]}" "${LF[@]}" "${W_LISTEN[@]}" "${SAVE[@]}" "${XL[@]}" "${LA[@]}"
 fi

@@ -920,7 +920,7 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
                     w.resolve_speaker = labeler.resolve
                 w = getattr(w, "inner", None)
     lat =(lambda m: print(m, file=sys.stderr, flush=True)) if getattr(a, "debug_latency", False) else None
-    on_record, rec_file = latency_recorder(getattr(a, "latency_jsonl", None), lat) if not audio_clock else (None, None)
+    on_record, rec_file = latency_recorder(getattr(a, "latency_jsonl", None), lat, getattr(a, "listen_side", False)) if not audio_clock else (None, None)
     close_voice, interrupted = None, False
     try:
         if getattr(a, "voice", False):  # #330: opened last, so every exit path below closes it
@@ -1099,15 +1099,24 @@ def merge_builtin_terms(glossary, a):
     return merge(glossary, load_builtin("auto" if getattr(a, "face_to_face", None) else getattr(a, "lang", None)))
 
 
-def latency_recorder(path, log):
-    """#323: (on_record callback or None, open file or None) for --latency-jsonl PATH and/or --debug-latency."""
-    if not path and log is None:
+def latency_recorder(path, log, listen_side=False):
+    """#323: (on_record callback or None, open file or None) for --latency-jsonl PATH and/or --debug-latency.
+    listen_side (#2114, meeting mode): the file gets numbers and the backend split only (no text), and unless
+    TLWU_LISTEN_TIMING=0 a timing line is printed under each line."""
+    from .latency_summary import listen_timing_enabled, listen_timing_line, public_record
+
+    show = listen_side and listen_timing_enabled()
+    if not path and log is None and not show:
         return None, None
     import json
 
     fh = open(path, "a", encoding="utf-8") if path else None
 
     def on_record(rec: dict) -> None:
+        if show:
+            print(listen_timing_line(rec), flush=True)
+        if listen_side:
+            rec = public_record(rec)
         line = json.dumps(rec, ensure_ascii=False)
         if fh is not None:
             fh.write(line + "\n")
