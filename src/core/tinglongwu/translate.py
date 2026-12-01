@@ -9,6 +9,7 @@ from dataclasses import dataclass
 class Translation:
     pivot: str | None  # English intermediate (None when src or tgt is English)
     text: str
+    raw: str | None = None  # #2127: the model's own answer before post-processing (drafts of a prefix-capable engine)
 
 class Translator(ABC):
     @abstractmethod
@@ -26,12 +27,21 @@ def takes_context(translator) -> bool:
         return False
 
 
+def takes_prefix(translator) -> bool:
+    """#2127 incremental drafts: can this engine continue a draft from a forced target prefix (draft(..., prefix=))?"""
+    try:
+        return bool(getattr(translator, "takes_prefix", False))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def translate_checked(translator: Translator, text: str, src: str, tgt: str, draft: bool = False,
-                      context: str | None = None) -> Translation | None:
+                      context: str | None = None, prefix: str | None = None) -> Translation | None:
     """translate()/draft() that never lets Japanese through untranslated (#86): kana in a non-Japanese target
     means the engine echoed (part of) the source. One retry (Hy-MT2 samples, so a second try usually works);
     None when it still leaks. Drafts are not retried (the next draft comes in a moment anyway).
-    context (#1750 --mt-context): previous source sentence, passed only to an engine that takes it (else ignored)."""
+    context (#1750 --mt-context): previous source sentence, passed only to an engine that takes it (else ignored).
+    prefix (#2127, drafts only): raw target text the answer must start with, passed only to an engine that takes it."""
     from . import lang as lang_patches
     from .langfollow import has_kana
 
@@ -39,6 +49,9 @@ def translate_checked(translator: Translator, text: str, src: str, tgt: str, dra
     if context and not draft and takes_context(translator):
         base_call = call
         call = lambda t, s, g: base_call(t, s, g, context=context)  # noqa: E731
+    if prefix and draft and takes_prefix(translator):
+        draft_call = call
+        call = lambda t, s, g: draft_call(t, s, g, prefix=prefix)  # noqa: E731
     if src != tgt:
         text = lang_patches.pre_mt(src, text)  # #390: per-language source fixes (tinglongwu/lang/<src>/)
     for _ in range(1 if draft else 2):
