@@ -126,6 +126,16 @@ def default_whisper(wanted: str | None, dev: str, mdir: Path) -> str:
     return got
 
 
+def _percent(v: str) -> int:
+    try:
+        n = int(v)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{v!r} is not a whole number 0-100") from None
+    if not 0 <= n <= 100:
+        raise argparse.ArgumentTypeError(f"{n} is outside 0-100")
+    return n
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="tinglongwu.reverse.proto")
     ap.add_argument("--input", default=None, help="dir of zh wavs (16 kHz mono) or one wav (not needed with --mic)")
@@ -163,6 +173,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--clean-disfluency", **CLEAN_ARG)  # #2079: same flag, same cleaner as listen mode (#2062)
     ap.add_argument("--no-vmic", action="store_true",
                     help="Linux/macOS: do not create/select the virtual microphone (tlwu_mic / BlackHole 16ch); use --device yourself")
+    ap.add_argument("--original-voice", type=_percent, default=0, metavar="N",
+                    help="Linux virtual mic only (#2104): also send your real microphone into tlwu_mic at N%% volume "
+                         "(0-100, default 0 = off), so the other side hears your own voice quietly under the "
+                         "translation (voice-over); ignored with one line on Windows/macOS or with --no-vmic")
     ap.add_argument("--list-speakers", action="store_true", help="print output device names and exit")
     # #283: Qwen is gone; still accepted (ignored) because installed tlwu-talk launchers pass --qwen qwen3-4b
     ap.add_argument("--qwen", default="qwen3-4b", choices=["qwen3-4b", "qwen3-8b"], help=argparse.SUPPRESS)

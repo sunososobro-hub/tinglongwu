@@ -103,3 +103,91 @@ class VirtualMic:
 
     def __exit__(self, *a) -> None:
         self.close()
+
+
+# #2104 voice-over: the user's real microphone quietly under the translation, mixed into tlwu_sink (Linux only).
+# The listen side records the default speaker's monitor and skips tlwu_ sinks (capture/pulse.py), so the loopback
+# never reaches it; the speak side's ASR still reads the real microphone directly.
+ORIG_TAG = "tlwu_original_voice"
+
+
+def loopback_command(source: str, sink: str = SINK, latency_msec: int = 30) -> list[str]:
+    """`pactl load-module module-loopback` from the --mic source into our sink (prints the module id)."""
+    return ["pactl", "load-module", "module-loopback", f"source={source}", f"sink={sink}",
+            f"latency_msec={int(latency_msec)}", f"sink_input_properties=media.name={ORIG_TAG}",
+            "source_dont_move=true", "sink_dont_move=true"]
+
+
+def volume_command(sink_input: str, percent: int) -> list[str]:
+    return ["pactl", "set-sink-input-volume", str(sink_input), f"{int(percent)}%"]
+
+
+def find_sink_input(listing: str, module_id: str, tag: str = ORIG_TAG) -> str | None:
+    """Sink input id of our loopback in `pactl list sink-inputs` output: `Owner Module: <id>` (PulseAudio) or the
+    media.name tag (pipewire-pulse may not report the owner module)."""
+    cur, by_tag = None, None
+    for line in listing.splitlines():
+        s = line.strip()
+        if s.startswith("Sink Input #"):
+            cur = s[len("Sink Input #"):].strip()
+        elif cur and s == f"Owner Module: {module_id}":
+            return cur
+        elif cur and by_tag is None and s.replace(" ", "") == f'media.name="{tag}"':
+            by_tag = cur
+    return by_tag
+
+
+def clamp_percent(n) -> int:
+    return max(0, min(100, int(n)))
+
+
+class OriginalVoice:
+    """#2104: module-loopback <mic> -> tlwu_sink at `percent`% volume; open()/close() like VirtualMic (close is
+    idempotent and also registered with atexit). `run` is injectable for tests."""
+
+    def __init__(self, source: str, percent: int, sink: str = SINK, run=None):
+        self.source, self.percent, self.sink = source, clamp_percent(percent), sink
+        self._run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=15))
+        self.ids: list[str] = []
+
+    def _ok(self, cmd: list[str]):
+        r = self._run(cmd)
+        if r.returncode != 0:
+            raise RuntimeError(f"{' '.join(cmd[:3])} failed: {(r.stderr or r.stdout or '').strip()}")
+        return r
+
+    def open(self) -> OriginalVoice:
+        try:
+            self.ids.append(self._ok(loopback_command(self.source, self.sink)).stdout.strip())
+            sid = find_sink_input(self._ok(["pactl", "list", "sink-inputs"]).stdout, self.ids[0])
+            if sid is None:  # never leave the original voice at full volume
+                raise RuntimeError("could not find the loopback's sink input to set its volume")
+            self._ok(volume_command(sid, self.percent))
+        except FileNotFoundError as e:
+            self.close()
+            raise RuntimeError("pactl not found; install pulseaudio-utils (PipeWire: pipewire-pulse) ") from e
+        except BaseException:
+            self.close()
+            raise
+        atexit.register(self.close)
+        return self
+
+    def close(self) -> None:
+        while self.ids:
+            mid = self.ids.pop()
+            try:
+                self._run(unload_command(mid))
+            except Exception:  # noqa: BLE001 - best effort on exit
+                _diag.swallowed(__name__)
+
+
+def original_voice_skip_reason(percent: int, linux: bool, vmic_on: bool, live: bool) -> str | None:
+    """None = load the loopback; otherwise the one line printed when --original-voice N > 0 is ignored."""
+    if percent <= 0:
+        return None
+    if not linux or not vmic_on:
+        return ("--original-voice is Linux virtual-mic only (tlwu_mic); ignored "
+                "(not on Linux, --no-vmic, --device, or no voice output)")
+    if not live:
+        return "--original-voice needs live input (--mic); ignored"
+    return None
