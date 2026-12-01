@@ -77,3 +77,7 @@ M_VOSK_OPTIN='Russian voice model not installed (optional, opt-in): Russian will
 M_UPD_PKG_ASK='Dependencies changed. Run "python -m pip install -e ." now? [y/N] '
 M_OFFLINE_BANNER='[OFFLINE MODE] TLWU_OFFLINE=1: no updates, no downloads.'
 M_OFFLINE_MISSING='Missing, and offline mode does not download. Run this yourself when online: %s'
+M_HEAD_ASR='    meeting speech recognition: %s'
+M_OPT_ASR='  D) Meeting speech recognition: switch (A/B: compare the stt / total of the ▶ lines)'
+M_ASR_SET='Meeting speech recognition: %s'
+M_ASR_auto='both on iGPU (auto)'; M_ASR_speak_cpu='speak=CPU listen=iGPU'; M_ASR_listen_cpu='speak=iGPU listen=CPU'

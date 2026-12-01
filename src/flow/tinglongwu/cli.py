@@ -42,8 +42,9 @@ def parse_args(argv=None):
                         "balanced = recommended for the detected hardware (see --probe); fast = smaller model, "
                         "lowest delay; quality = larger model, more accurate, slower. A model that is not "
                         "downloaded is replaced by the best downloaded one")
-    p.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"], dest="compute",
-                   help="compute device for ASR+MT: auto = cuda if usable, else cpu (default)")
+    p.add_argument("--device", default="auto", choices=["auto", "cpu", "vulkan", "cuda"], dest="compute",
+                   help="compute device for ASR+MT: auto = cuda if usable, else cpu (default); vulkan = speech "
+                        "recognition on Vulkan (whisper.cpp) when usable, else the normal order (#2103; MT unchanged)")
     p.add_argument("--lang", default="auto", help="source language code or 'auto'")
     p.add_argument("--lang-candidates", default=None, metavar="LIST",
                    help="with --lang auto: re-detect the language of EVERY segment among these comma-separated "
@@ -427,6 +428,8 @@ def live_recognizer(a, mdir, dev: str, glossary=None, cands=None, *, select=None
     say = say or (lambda m: print(m, file=sys.stderr, flush=True))
     kw = dict(glossary=glossary, candidates=cands, lang_file=getattr(a, "lang_file", None),
               beam=getattr(a, "cpu_beam", None), threads=getattr(a, "cpu_threads", None))
+    if a.compute == "vulkan":  # #2103: --device vulkan = TLWU_DEVICE=vulkan for this recognizer only
+        env = dict(env, TLWU_DEVICE="vulkan")
     forced = (env.get("TLWU_DEVICE") or "").strip().lower() == "vulkan"
     use_vk = False
     if a.compute != "cpu":
@@ -720,7 +723,7 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
         print(m, file=sys.stderr)
         warned.append(m)
 
-    dev = resolve_device(a.compute, warn=warn)
+    dev = resolve_device("auto" if a.compute == "vulkan" else a.compute, warn=warn)  # #2103: vulkan = ASR only
     from . import threads as thread_budget
 
     thread_budget.set_role("listen")  # #250: one `tlwu: threads ...` line before any model loads
@@ -791,6 +794,9 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
         cands = parse_candidates(a.lang_candidates)
         print(f"tlwu: language follows the speaker among {','.join(cands)}", file=sys.stderr)
     asr, asr_backend = live_recognizer(a, mdir, dev, glossary, cands)  # #1759: cuda > vulkan > cpu
+    if thread_budget.both():  # #2103: meeting mode names each side's ASR backend
+        print(f"tlwu: listen ASR = {asr_backend if asr_backend == 'vulkan' else asr.device}", file=sys.stderr,
+              flush=True)
     cpu_fallback_mt(dev, asr.device, asr_threads=getattr(a, "cpu_threads", None),
                     transcript_only=bool(a.transcript_only))  # #1198: a CUDA load that fell back to the CPU gets CPU mode's MT threads
     if asr_backend != "vulkan":
