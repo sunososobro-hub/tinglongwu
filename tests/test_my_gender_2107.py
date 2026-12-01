@@ -29,18 +29,21 @@ def test_unset_prompt_is_unchanged():
     assert "男" not in base
 
 
-@pytest.mark.parametrize("g,word", [("male", "男性"), ("female", "女性")])
-def test_gender_line_goes_into_the_card_context_form(g, word):
+@pytest.mark.parametrize("g,word,ex", [("male", "男性", "Я вернулся"), ("female", "女性", "Я вернулась")])
+def test_gender_line_goes_into_the_card_context_form(g, word, ex):
     p = build_prompt("我知道了。", "zh", "ru", speaker=g)
-    assert p == f"{GENDER_HINTS[g]}\n参考上面的信息，把下面的文本翻译成俄语，注意不需要翻译上文，也不要额外解释：\n我知道了。"
+    assert p.startswith("参考下面的翻译：\n") and f"我回来了 翻译成 {ex}" in p  # ru: three examples of that gender
+    assert p.endswith(f"{GENDER_HINTS[g]}\n参考上面的信息，把下面的文本翻译成俄语，注意不需要翻译上文，也不要额外解释：\n我知道了。")
     assert word in p
+    # a gendered target without examples: the line alone, in the card's contextual form
+    assert build_prompt("我知道了。", "zh", "uk", speaker=g).startswith(f"{GENDER_HINTS[g]}\n参考上面的信息")
 
 
 def test_gender_line_keeps_the_previous_sentence_context_and_terms():
     p = build_prompt("我也去了。", "zh", "ru", context="他去了台北。", speaker="male")
-    assert p.startswith(GENDER_HINTS["male"] + "\n他去了台北。\n参考上面的信息")
+    assert GENDER_HINTS["male"] + "\n他去了台北。\n参考上面的信息" in p
     p = build_prompt("我用了 Zoom。", "zh", "ru", terms=[("Zoom", "Zoom")], speaker="female")
-    assert p.startswith("参考下面的翻译：") and GENDER_HINTS["female"] in p
+    assert p.startswith("参考下面的翻译：\nZoom 翻译成 Zoom\n") and GENDER_HINTS["female"] in p
 
 
 @pytest.mark.parametrize("tgt", ["en", "ja", "zh", "ko"])
@@ -65,7 +68,7 @@ def test_translator_sends_the_gender_line_only_when_set(tmp_path):
     t.speaker_gender = "male"
     assert t.translate("我知道了。", "zh", "ru").text == "Я понял."
     t.translate("我知道了。", "zh", "en")  # a target without gendered first person: no line
-    assert GENDER_HINTS["male"] not in seen[0] and seen[1].startswith(GENDER_HINTS["male"])
+    assert GENDER_HINTS["male"] not in seen[0] and GENDER_HINTS["male"] in seen[1]
     assert GENDER_HINTS["male"] not in seen[2]
 
 

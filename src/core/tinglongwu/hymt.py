@@ -82,11 +82,23 @@ def setup_flag(size: str = "1.8b") -> str:
 GENDER_HINTS = {"male": "说话的人（我）是男性，第一人称用阳性形式。",
                 "female": "说话的人（我）是女性，第一人称用阴性形式。"}
 GENDERED_FIRST_PERSON = frozenset({"ru", "uk", "be", "pl", "cs", "hi", "ar", "he"})
+# The line alone moved the eval-gender male rate from 9 to 15 of 20 (PR #2112 run); for Russian the card's terminology
+# form also gets three first-person examples of that gender (none is an eval-gender case).
+GENDER_EXAMPLES = {
+    ("ru", "male"): (("我做完了", "Я сделал"), ("我说过了", "Я уже сказал"), ("我回来了", "Я вернулся")),
+    ("ru", "female"): (("我做完了", "Я сделала"), ("我说过了", "Я уже сказала"), ("我回来了", "Я вернулась")),
+}
 
 
 def gender_hint(gender: str | None, tgt: str) -> str | None:
     """The #2107 speaker line for `tgt`, or None (unset gender, or a target without gendered first-person forms)."""
     return GENDER_HINTS.get(gender or "") if tgt in GENDERED_FIRST_PERSON else None
+
+
+def _with_hint(context: str | None, hint: str | None) -> str | None:
+    if not hint:
+        return context
+    return hint + ("\n" + context.strip() if context and context.strip() else "")
 
 
 def build_prompt(text: str, src: str, tgt: str, terms: list[tuple[str, str]] | None = None,
@@ -96,12 +108,13 @@ def build_prompt(text: str, src: str, tgt: str, terms: list[tuple[str, str]] | N
     `context` (previous source sentence) uses the card's contextual-translation form (#1258 eval); none = unchanged.
     `speaker` (#2107 --my-gender: male / female) adds the gender line in that contextual form when `tgt` has gendered
     first-person forms (GENDERED_FIRST_PERSON); none / unset / another target = unchanged."""
-    if terms:
-        ref = "\n".join(_fill(_TPL["term_line"], source=a, translation=b) for a, b in terms)
-        return _fill(_TPL["terms"], terms=ref) + build_prompt(text, src, tgt, context=context, speaker=speaker)
     hint = gender_hint(speaker, tgt)
     if hint:
-        context = hint + ("\n" + context.strip() if context and context.strip() else "")
+        terms = [*(terms or ()), *GENDER_EXAMPLES.get((tgt, speaker), ())]
+    if terms:
+        ref = "\n".join(_fill(_TPL["term_line"], source=a, translation=b) for a, b in terms)
+        return _fill(_TPL["terms"], terms=ref) + build_prompt(text, src, tgt, context=_with_hint(context, hint))
+    context = _with_hint(context, hint)
     if context and context.strip():
         return _fill(_TPL["context"], context=context.strip(), target=ZH_NAMES.get(tgt, tgt), text=text)
     if _CHINESE_SIDE & {src, tgt}:
