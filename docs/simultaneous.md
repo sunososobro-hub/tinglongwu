@@ -58,3 +58,6 @@ Gains are estimates from the defaults above; each child ticket must prove its nu
 | 5 | anticipation (guess the rest of the sentence) | none we can bank on | **rejected**: a 1.8B model guessing content shows wrong meaning in a meeting; ru and zh are both mostly SVO, so waiting for a verb is rarely the bottleneck | - |
 
 Order of work: 1 first (largest perceived gain, no default change), then 2 (needs only A/B data), then 3 and 4 as flagged spikes. Out of scope: cloud offload (tlwu stays offline).
+
+### Option 4 status (#2127)
+`tlwu --stream --draft-incremental` (or `TLWU_DRAFT_INCREMENTAL=1`, which the GUI drafts also read) turns on incremental draft MT; default off. While the committed source prefix (LocalAgreement) only grows, the raw target prefix that two consecutive drafts agree on is forced as the start of the Hy-MT2 answer (the GGUF chat template is rendered and the prefix appended), so each pass only generates the new tail; a committed source that changed, or nothing committed yet, gives a full translation. Final lines are always translated in full. `scripts/bench/draft_inc_bench.py` (workflow `draft-inc-bench`, report only, table posted on #2127) compares draft MT ms per pass and chrF of the last draft vs. the final line, incremental vs. full.

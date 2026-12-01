@@ -169,6 +169,11 @@ class SharedLlama:
         with self.lock:
             yield from self.llm.create_chat_completion(*a, stream=True, **k)
 
+    def create_completion(self, *a, **k):
+        """#2127 incremental drafts: a raw completion (chat prompt + forced answer prefix), under the same lock."""
+        with self.lock:
+            return self.llm.create_completion(*a, **k)
+
     def __getattr__(self, name):
         return getattr(self.llm, name)
 

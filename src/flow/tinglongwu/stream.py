@@ -42,6 +42,56 @@ def mask_tail(conf: str, tail: str, cjk: bool, k: int = MASK_K) -> str:
     return join_tokens([x for x in (conf, join_tokens(kept, cjk)) if x], cjk)
 
 
+def _agreed_prefix(a: str, b: str, cjk: bool) -> str:
+    """Longest common prefix of two draft answers, cut back to a whole word (non-CJK) and without trailing
+    punctuation / spaces (a partial's answer often ends in a full stop the longer sentence does not have there)."""
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    out = a[:n]
+    if not cjk and out[-1:].isalnum() and any(x[n:n + 1].isalnum() for x in (a, b)):
+        out = out[:max(out.rfind(" "), 0)]  # a word was cut in the middle: drop it
+    while out and (out[-1].isspace() or unicodedata.category(out[-1]).startswith("P")):
+        out = out[:-1]
+    return out
+
+
+class IncrementalDraft:
+    """#2127 incremental draft MT (default off: --draft-incremental or TLWU_DRAFT_INCREMENTAL=1). Wait-k style on
+    the committed source prefix: while the committed source only grows, the target prefix two consecutive drafts
+    agree on is forced as the start of the next answer, so the engine only generates the new tail. When the
+    committed source changed (not an extension) or nothing is committed, the next draft is a full translation."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self) -> None:
+        self.src = ""  # committed source the last draft was made with
+        self.raw = ""  # that draft's raw answer
+        self.prefix = ""  # agreed raw target prefix forced into the next draft
+
+    def prefix_for(self, committed: str) -> str:
+        if not committed or (self.src and not committed.startswith(self.src)):
+            self.reset()  # committed source changed: full translation
+            return ""
+        return self.prefix
+
+    def done(self, committed: str, raw: str | None, cjk_tgt: bool) -> None:
+        if raw is None or not committed:
+            self.reset()  # engine cannot continue a prefix, or nothing committed: stay on full translations
+            return
+        if self.raw:
+            agreed = _agreed_prefix(self.raw, raw, cjk_tgt)
+            self.prefix = agreed if len(agreed) >= len(self.prefix) or not raw.startswith(self.prefix) else self.prefix
+        self.src, self.raw = committed, raw
+
+
+def incremental_default() -> bool:
+    return os.environ.get("TLWU_DRAFT_INCREMENTAL", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def enable_vt() -> bool:
     """Turn on ANSI escape processing in the Windows console (no-op elsewhere)."""
     if sys.platform != "win32":
@@ -261,7 +311,7 @@ class DraftEngine:
     def __init__(self, asr, translator, renderer: DraftRenderer, live, tgt: str,
                  interval: float = DRAFT_INTERVAL, clock=time.monotonic, show_src: bool = False,
                  min_chars: int = TRANSLATE_MIN_CHARS, min_gap: float = TRANSLATE_MIN_GAP, log=None,
-                 mask_k: int = MASK_K):
+                 mask_k: int = MASK_K, incremental: bool | None = None):
         self.asr, self.translator, self.renderer, self.live, self.tgt = asr, translator, renderer, live, tgt
         self.interval, self.clock, self.show_src = interval, clock, show_src
         self.min_chars, self.min_gap, self.log = min_chars, min_gap, log  # log(str) = --debug-latency sink
@@ -286,6 +336,8 @@ class DraftEngine:
         self._translated = ""  # hypothesis text last translated
         self._t_translated = -1e9
         self.mask_k = mask_k
+        # #2127: forced-prefix drafts (flag, default off); finals are never affected
+        self.inc = IncrementalDraft() if (incremental_default() if incremental is None else incremental) else None
         # held() -> (text, lang): ASR text the sentence merger still holds (set by pipeline.run). The draft translates
         # it together with the live partial, so it stays on screen until the whole-sentence final replaces it (#273)
         self.held = None
@@ -331,6 +383,8 @@ class DraftEngine:
             if epoch != self.epoch:
                 self.epoch, self.agree, self.translation, self._translated, self.shown = epoch, LocalAgreement(), "", "", None
                 self._t_translated = -1e9
+                if getattr(self, "inc", None) is not None:
+                    self.inc.reset()
             self.starts.setdefault(epoch, now - len(audio) / SAMPLE_RATE)
             t = self.asr.partial(np.asarray(audio))
         finally:
@@ -347,7 +401,8 @@ class DraftEngine:
             with self._slot_lock:
                 if self._slot is not None:
                     self.dropped += 1
-                self._slot = (epoch, text, t.lang)
+                committed = self._with_held(conf, t.lang, cjk) if conf else ""
+                self._slot = (epoch, text, t.lang, committed)
         self._render((epoch, conf, tail, t.lang))
         return True
 
@@ -404,7 +459,9 @@ class DraftEngine:
             req, self._slot = self._slot, None
         if req is None:
             return False
-        epoch, text, lang = req
+        epoch, text, lang, *rest = req
+        committed = rest[0] if rest else ""
+        inc = getattr(self, "inc", None)
         if self.current_epoch() != epoch:
             self.dropped += 1
             return True
@@ -418,7 +475,8 @@ class DraftEngine:
                 self.dropped += 1
                 return True
             try:
-                tr = translate_checked(self.translator, text, lang, self.tgt, draft=True)
+                prefix = inc.prefix_for(committed) if inc is not None else ""
+                tr = translate_checked(self.translator, text, lang, self.tgt, draft=True, prefix=prefix or None)
             except Exception:  # noqa: BLE001 - a failed draft must never break the pipeline
                 return True
             if tr is None:
@@ -429,6 +487,8 @@ class DraftEngine:
         if self.current_epoch() != epoch or epoch != self.epoch:
             self.dropped += 1
             return True
+        if inc is not None:
+            inc.done(committed, getattr(tr, "raw", None), self.tgt in CJK_LANGS)
         self.n_drafts += 1
         if self.translation and not out.startswith(self.translation):
             self.rewrites += 1

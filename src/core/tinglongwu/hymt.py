@@ -192,6 +192,31 @@ def zh_script_guard(src_text: str, out: str, max_words: int = 4) -> str:
     return out
 
 
+def _special_text(llm, tok: int) -> str:
+    try:
+        return llm._model.token_get_text(tok)
+    except Exception:  # noqa: BLE001 - older / other bindings
+        return llm.detokenize([tok], special=True).decode("utf-8", "ignore")
+
+
+def chat_prompt(llm, msgs) -> tuple[str, str] | None:
+    """#2127: (prompt text, eos text) exactly as llama-cpp-python's Jinja chat handler builds it from the GGUF's
+    chat template (add_generation_prompt), so a forced answer prefix can be appended; None when it cannot be built."""
+    inner = getattr(llm, "llm", llm)  # SharedLlama -> Llama
+    try:
+        tpl = (inner.metadata or {}).get("tokenizer.chat_template")
+        if not tpl:
+            return None
+        from jinja2.sandbox import ImmutableSandboxedEnvironment
+
+        eos, bos = _special_text(inner, inner.token_eos()), _special_text(inner, inner.token_bos())
+        env = ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True)
+        prompt = env.from_string(tpl).render(messages=msgs, eos_token=eos, bos_token=bos, add_generation_prompt=True)
+        return prompt, eos
+    except Exception:  # noqa: BLE001 - no jinja2 / odd template: the caller translates in full
+        return None
+
+
 class HyMtTranslator(Translator):
     """Direct src -> tgt with a local Hy-MT2 GGUF; OpenCC afterwards when tgt is zh. The prompt is the card's
     single-message template (no context lines); `history` keeps the previous CONTEXT_LINES (source, translation)
@@ -238,10 +263,14 @@ class HyMtTranslator(Translator):
         self._load()
 
     takes_context = True  # #1750 --mt-context
+    takes_prefix = True  # #2127 incremental drafts
 
-    def translate(self, text: str, src: str, tgt: str, draft: bool = False, context: str | None = None) -> Translation:
+    def translate(self, text: str, src: str, tgt: str, draft: bool = False, context: str | None = None,
+                  prefix: str | None = None) -> Translation:
         """`draft` (streaming partials): uses the context but never adds to it. `context`: previous source sentence
-        put into the prompt (card's contextual form); the #1258 eval and live --mt-context (#1750) pass it."""
+        put into the prompt (card's contextual form); the #1258 eval and live --mt-context (#1750) pass it.
+        `prefix` (#2127, drafts only): raw target text forced as the start of the answer, so only the tail is
+        generated; the result's `raw` is the model's answer (prefix included) before post-processing."""
         if src == tgt or not text.strip():
             return Translation(None, text)
         text = collapse_repeats(text)
@@ -256,7 +285,10 @@ class HyMtTranslator(Translator):
         msgs = [{"role": "user", "content": build_prompt(text, src, tgt, self._terms(text, tgt, ctx), context,
                                                             self.speaker_gender)}]
         cb = None if draft else self.on_partial
-        if cb is None:
+        content = self._continue(msgs, prefix, max_tokens_for(text)) if draft and prefix else None
+        if content is not None:
+            pass
+        elif cb is None:
             r = self.llm.create_chat_completion(msgs, max_tokens=max_tokens_for(text), **sampling())
             content = r["choices"][0]["message"]["content"] or ""
         else:  # #1771: the same request, token by token; the finished text below is built exactly as unstreamed
@@ -270,7 +302,23 @@ class HyMtTranslator(Translator):
             out = zh_script_guard(text, out)
         if not draft:
             self.history.append((text.strip(), out))
-        return Translation(None, out)
+            return Translation(None, out)
+        return Translation(None, out, raw=raw)
+
+    def draft(self, text: str, src: str, tgt: str, prefix: str | None = None) -> Translation:
+        return self.translate(text, src, tgt, draft=True, prefix=prefix)
+
+    def _continue(self, msgs, prefix: str, max_tokens: int) -> str | None:
+        """#2127: the chat prompt with `prefix` already in the answer; returns prefix + the generated tail, or None
+        (no usable chat template) so the caller runs the normal full translation."""
+        built = chat_prompt(self.llm, msgs)
+        if built is None:
+            return None
+        prompt, eos = built
+        inner = getattr(self.llm, "llm", self.llm)
+        toks = inner.tokenize((prompt + prefix).encode("utf-8"), add_bos=False, special=True)
+        r = self.llm.create_completion(toks, max_tokens=max_tokens, stop=[eos] if eos else None, **sampling())
+        return prefix + (r["choices"][0]["text"] or "")
 
     def _stream(self, msgs, max_tokens: int, tgt: str, cb) -> str:
         """#1771: run the completion streamed; cb(partial) after each token that changes the shown text."""
@@ -424,12 +472,17 @@ class JaRouter(Translator):
 
     takes_context = True  # #1750: context reaches Hy-MT2 only; the pivot / no-fallback base ignores it
 
-    def translate(self, text: str, src: str, tgt: str, draft: bool = False, context: str | None = None) -> Translation:
+    @property
+    def takes_prefix(self) -> bool:  # #2127: only the Hy-MT2 route continues a forced prefix
+        return self.hy is not None
+
+    def translate(self, text: str, src: str, tgt: str, draft: bool = False, context: str | None = None,
+                  prefix: str | None = None) -> Translation:
         self._guard(src, tgt)
         if self._use_hy(src, tgt):
             try:
                 if draft:
-                    return self.hy.translate(text, src, tgt, draft=True)
+                    return self.hy.translate(text, src, tgt, draft=True, prefix=prefix)
                 return self.hy.translate(text, src, tgt, context=context) if context else self.hy.translate(text, src, tgt)
             except Exception as e:  # noqa: BLE001
                 if tgt == "ja":
@@ -437,8 +490,8 @@ class JaRouter(Translator):
                 self._fallback(e)
         return self.base.translate(text, src, tgt)
 
-    def draft(self, text: str, src: str, tgt: str) -> Translation:
-        return self.translate(text, src, tgt, draft=True)
+    def draft(self, text: str, src: str, tgt: str, prefix: str | None = None) -> Translation:
+        return self.translate(text, src, tgt, draft=True, prefix=prefix)
 
 
 class _NoFallback(Translator):
