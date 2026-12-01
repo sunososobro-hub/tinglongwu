@@ -156,6 +156,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--whisper", default=None, help="default: large-v3-turbo on CUDA, small on CPU")
     ap.add_argument("--compute", default="auto", choices=["auto", "cpu", "cuda"],
                     help="where ASR/MT/TTS run; auto = CUDA if usable, else CPU")
+    ap.add_argument("--no-leak-guard", action="store_true",
+                    help="meeting mode (--listen): turn off the guards that drop the other side's speech leaking "
+                         "into your mic (#2118: Whisper language check + far-end level gate; on by default)")
     ap.add_argument("--speak-device", default=None, choices=["auto", "cpu", "vulkan", "cuda", "shared"],
                     help="#2103: backend of this side's speech recognition only (MT stays shared): auto = cuda > "
                          "Vulkan (whisper.cpp, when its model is downloaded) > cpu; vulkan = Vulkan when usable, else "

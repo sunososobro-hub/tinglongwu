@@ -215,7 +215,7 @@ def is_source_zh(text: str) -> bool:
 
 def recognize_utterances(segments: Iterable, asr, silence_rms: float | None = None,
                          gate: PlaybackGate | None = None, src: str = "zh", sr: int = 16000,
-                         report=None, zh_variant: str | None = None, hold=None) -> Iterator[str]:
+                         report=None, zh_variant: str | None = None, hold=None, leak=None) -> Iterator[str]:
     """Each finished segment -> text in `src` (zh | en). Dropped: segments heard while our own TTS plays (`gate`),
     anything the speak-side input gate rejects (#249: too short, quiet, no_speech / low logprob, too few characters,
     compression loop, Whisper repeat hallucinations) and the other side's speech leaking in. Gate drops are counted
@@ -225,7 +225,9 @@ def recognize_utterances(segments: Iterable, asr, silence_rms: float | None = No
     Items may be (segment, forced) pairs and fragments.Quiet (capture_segments(meta=True)). hold (#2083,
     fragments.FragmentHold): the unfinished tail of a forced cut is held and merged with the next segment; that
     continuation is judged by gate.py together with the held text (a short tail alone must not be dropped as
-    too_short / low_logprob / repeat), and the tail is sent anyway after hold.hold_s of silence or a dropped segment."""
+    too_short / low_logprob / repeat), and the tail is sent anyway after hold.hold_s of silence or a dropped segment.
+    leak (#2118, leakguard.LeakGuard, meeting mode): the other side's speech leaking into the mic is dropped before
+    the decode (far_end / other_language=<code>), one `speak gate: dropped 1 segment(s) (<why>)` line each."""
     from .gate import DropReport, SegmentStats, gate_audio
     from .gate import gate as input_gate
 
@@ -263,6 +265,11 @@ def recognize_utterances(segments: Iterable, asr, silence_rms: float | None = No
         if not ok:
             if why != "quiet":  # silence between phrases is normal, not worth a count
                 report.add(why)
+            yield from dropped(forced)
+            continue
+        why = leak.check(seg, rms, asr) if leak is not None else ""
+        if why:
+            report.out(f"speak gate: dropped 1 segment(s) ({why})")
             yield from dropped(forced)
             continue
         tr = asr.transcribe(seg)

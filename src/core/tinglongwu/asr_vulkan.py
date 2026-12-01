@@ -77,6 +77,33 @@ class WhisperCppBackend:
             return None
         return out, lang.value.decode("ascii", "replace"), float(no_speech.value), float(logprob.value)
 
+    def detect_language(self, audio: np.ndarray):
+        """#2118: (most probable language, its probability) from whisper.cpp's language detection, or None when the
+        pack's library predates tlwu_whisper_lang_detect (the leak check is then skipped, never an error)."""
+        fn = getattr(self, "_detect", None)
+        if fn is None:
+            try:
+                fn = self._lib.tlwu_whisper_lang_detect
+            except AttributeError:
+                fn = False
+            else:
+                f = ctypes.POINTER(ctypes.c_float)
+                fn.restype = ctypes.c_int
+                fn.argtypes = [ctypes.c_void_p, f, ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_int, f]
+            self._detect = fn
+        if not fn:
+            return None
+        pcm = np.ascontiguousarray(audio, dtype=np.float32)
+        lang = ctypes.create_string_buffer(16)
+        prob = ctypes.c_float(0.0)
+        with self._lock:
+            if not self._ctx:
+                raise RuntimeError("whisper.cpp context is closed")
+            rc = fn(self._ctx, pcm.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), int(pcm.size), self._threads,
+                    lang, 16, ctypes.byref(prob))
+        code = lang.value.decode("ascii", "replace")
+        return (code, float(prob.value)) if rc == 0 and code else None
+
     def close(self):
         lock = getattr(self, "_lock", None)
         if lock is None:
@@ -142,6 +169,11 @@ class WhisperCppVulkanRecognizer(Recognizer):
     def warm_up(self) -> None:
         audio = (np.random.default_rng(0).standard_normal(int(WARMUP_S * SAMPLE_RATE)) * 1e-3).astype(np.float32)
         self._load().transcribe(audio, self.lang or "en")
+
+    def detect_language(self, audio: np.ndarray):
+        """#2118: (language, probability) from the backend's language detection; None when it has none."""
+        fn = getattr(self._load(), "detect_language", None)
+        return fn(audio) if fn is not None else None
 
     def _post(self, text: str) -> str:
         text = filter_hallucination(str(text).strip())
