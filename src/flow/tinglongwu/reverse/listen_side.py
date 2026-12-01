@@ -18,7 +18,7 @@ class ListenSide:
     def __init__(self, argv, run=None, parse=None, bar_q=None, bar_sink=None):
         from .. import cli
 
-        bad = [x for x in argv if x in ("--stream", "--gui", "--report", "--probe", "--overlay")]
+        bad = [x for x in argv if x in ("--gui", "--report", "--probe", "--overlay")]
         if bad:
             hint = " (put --overlay before --listen: one bar shows both sides)" if bad[0] == "--overlay" else ""
             raise ValueError(f"--listen: {bad[0]} is not available next to the speak side{hint}")
@@ -40,6 +40,7 @@ class ListenSide:
             from .. import topics
 
             self.notes = topics.attach(self.saver, self.args.topics)
+        self._unguard = None  # #2123 --stream: restores sys.stdout / sys.stderr (drafts share the terminal)
         self.stop = threading.Event()
         self.error: BaseException | None = None
         self.thread = threading.Thread(target=self._body, name="tlwu-listen", daemon=True)
@@ -64,6 +65,10 @@ class ListenSide:
                 print(f"tlwu: listen side stopped: {describe_error(e)}", file=sys.stderr, flush=True)
 
     def start(self) -> ListenSide:
+        if getattr(self.args, "stream", False) and self._unguard is None:  # #2123: ▶ lines step around ◀ drafts
+            from ..stream import guard_console
+
+            self._unguard = guard_console()
         self.thread.start()
         return self
 
@@ -71,6 +76,9 @@ class ListenSide:
         self.stop.set()
         if self.thread.is_alive():
             self.thread.join(timeout)
+        if self._unguard is not None:
+            self._unguard()
+            self._unguard = None
         if self.notes is not None:  # #609: meeting over, finish the last topic and the backlog
             self.notes.close()
             self.notes = None
