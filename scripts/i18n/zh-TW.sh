@@ -80,3 +80,7 @@ M_HEAD_ASR='    開會語音辨識：%s'
 M_OPT_ASR='  D) 開會語音辨識：切換（A/B：比較 ▶ 行的 stt / total）'
 M_ASR_SET='開會語音辨識：%s'
 M_ASR_auto='都用內顯 (auto)'; M_ASR_speak_cpu='說=CPU 聽=內顯'; M_ASR_listen_cpu='說=內顯 聽=CPU'
+# #2107 俄語第一人稱的性別
+M_HEAD_GENDER='    俄語的我是（я понял / я поняла）：%s    （按 S 修改）'
+M_GENDER_MALE='男'; M_GENDER_FEMALE='女'; M_GENDER_UNSET='未設定（翻譯自己猜）'
+M_ASK_GENDER='俄語過去式會依說話人性別變化（я понял 男／я поняла 女）。你是：[m 男 / f 女 / Enter 不設定] '

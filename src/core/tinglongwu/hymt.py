@@ -76,14 +76,32 @@ def setup_flag(size: str = "1.8b") -> str:
     return HYMT_SIZES[size][2]
 
 
+# #2107: Chinese has no grammatical gender, so Hy-MT2 guesses the speaker's gender in first-person past tense
+# (owner field test zh -> ru: "я поняла" for a male speaker). The speak side's --my-gender puts one line about the
+# speaker into the card's contextual form, only for targets whose first-person verbs carry gender. Text only.
+GENDER_HINTS = {"male": "说话的人（我）是男性，第一人称用阳性形式。",
+                "female": "说话的人（我）是女性，第一人称用阴性形式。"}
+GENDERED_FIRST_PERSON = frozenset({"ru", "uk", "be", "pl", "cs", "hi", "ar", "he"})
+
+
+def gender_hint(gender: str | None, tgt: str) -> str | None:
+    """The #2107 speaker line for `tgt`, or None (unset gender, or a target without gendered first-person forms)."""
+    return GENDER_HINTS.get(gender or "") if tgt in GENDERED_FIRST_PERSON else None
+
+
 def build_prompt(text: str, src: str, tgt: str, terms: list[tuple[str, str]] | None = None,
-                 context: str | None = None) -> str:
+                 context: str | None = None, speaker: str | None = None) -> str:
     """Model-card template; the Chinese one when Chinese is on either side, else the English one.
     `terms` (source, translation) pairs are prepended in the card's terminology-reference form; none = unchanged.
-    `context` (previous source sentence) uses the card's contextual-translation form (#1258 eval); none = unchanged."""
+    `context` (previous source sentence) uses the card's contextual-translation form (#1258 eval); none = unchanged.
+    `speaker` (#2107 --my-gender: male / female) adds the gender line in that contextual form when `tgt` has gendered
+    first-person forms (GENDERED_FIRST_PERSON); none / unset / another target = unchanged."""
     if terms:
         ref = "\n".join(_fill(_TPL["term_line"], source=a, translation=b) for a, b in terms)
-        return _fill(_TPL["terms"], terms=ref) + build_prompt(text, src, tgt, context=context)
+        return _fill(_TPL["terms"], terms=ref) + build_prompt(text, src, tgt, context=context, speaker=speaker)
+    hint = gender_hint(speaker, tgt)
+    if hint:
+        context = hint + ("\n" + context.strip() if context and context.strip() else "")
     if context and context.strip():
         return _fill(_TPL["context"], context=context.strip(), target=ZH_NAMES.get(tgt, tgt), text=text)
     if _CHINESE_SIDE & {src, tgt}:
@@ -179,6 +197,7 @@ class HyMtTranslator(Translator):
         self.glossary = None  # tinglongwu.glossary.Glossary (set by the CLI): `~` fixes on the zh output (#174)
         self._zh_words: dict[str, str] = {}
         self.on_partial = None  # #1771: callback(text) for a finished line's translation so far (see streaming())
+        self.speaker_gender: str | None = None  # #2107 --my-gender (speak side only): male / female / None
 
     def _zh_word(self, w: str) -> str:
         if w not in self._zh_words:
@@ -221,7 +240,8 @@ class HyMtTranslator(Translator):
                 self._pair = (src, tgt)
         else:
             ctx = [a for a, _ in self.history]
-        msgs = [{"role": "user", "content": build_prompt(text, src, tgt, self._terms(text, tgt, ctx), context)}]
+        msgs = [{"role": "user", "content": build_prompt(text, src, tgt, self._terms(text, tgt, ctx), context,
+                                                            self.speaker_gender)}]
         cb = None if draft else self.on_partial
         if cb is None:
             r = self.llm.create_chat_completion(msgs, max_tokens=max_tokens_for(text), **sampling())

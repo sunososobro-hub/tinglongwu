@@ -325,7 +325,7 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
         res["load_s"] = {"whisper": round(time.perf_counter() - t, 2)}
         res["vram_mib"]["after_whisper"] = vram_used_mib()
         t = time.perf_counter()
-        mt = build_translator(a.mt, dev, mdir, a.to, a.follow_set, a.src)
+        mt = build_translator(a.mt, dev, mdir, a.to, a.follow_set, a.src, my_gender=getattr(a, "my_gender", None))
         if getattr(a, "clean_disfluency", None):  # #2079: off = no wrapper, today's path unchanged
             from ..disfluency import DisfluencyTranslator
 

@@ -76,10 +76,12 @@ def _router_warn(m: str, warn) -> None:
 
 
 def build_translator(kind: str, device: str, mdir, to: str = "ru", follow_langs=("en", "ru"),
-                     src: str = "zh", free_mib=None, hy_factory=None, warn=None):
+                     src: str = "zh", free_mib=None, hy_factory=None, warn=None, my_gender: str | None = None):
     """zh->ru|en|ja (or en->zh with src en, #134) translator plus the reverse pair for the back-translation shown
     while confirming. Hy-MT2 direct for every pair (#331: no pivot, no other engine). Not installed -> ModelNotFound
-    with `tlwu-setup --hymt`; installed but not loadable (llama-cpp-python missing/broken) -> SystemExit, one line."""
+    with `tlwu-setup --hymt`; installed but not loadable (llama-cpp-python missing/broken) -> SystemExit, one line.
+    `my_gender` (#2107 --my-gender male / female; None or "unset" = today's prompt) tells Hy-MT2 the speaker's gender
+    for targets with gendered first-person forms (ru)."""
     from ..hymt import JaRouter
 
     kind, mt_dev, why = choose_speak_mt(kind, device, mdir, free_mib)
@@ -92,6 +94,9 @@ def build_translator(kind: str, device: str, mdir, to: str = "ru", follow_langs=
     mt = JaRouter(base, mdir, "tw", mt_dev, all_pairs=True, warn=lambda m: _router_warn(m, warn),
                   **({"factory": hy_factory} if hy_factory else {}))
     base.router = mt
+    if mt.hy is not None and my_gender in ("male", "female"):
+        mt.hy.speaker_gender = my_gender
+        print(f"translation: speaker is {my_gender} (first-person forms, --my-gender)", flush=True)
     targets = tuple(follow_langs) if to == "follow" else (to,)
     try:
         for t in targets:  # follow: every spoken language

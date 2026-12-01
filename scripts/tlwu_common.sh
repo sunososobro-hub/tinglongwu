@@ -93,6 +93,25 @@ tlwu_original_voice_label() {  # menu value: off / 25%
   local v; v="$(tlwu_original_voice)"
   if [ "$v" -gt 0 ]; then printf '%s%%' "$v"; else mp M_OFF; fi
 }
+# #2107 your grammatical gender for Russian first-person forms (я понял / я поняла): my_gender=male|female|unset in the
+# config; empty = not asked yet. Asked once when speak / meeting mode starts with Russian; S in the menu changes it.
+tlwu_my_gender() {
+  local v; v="$(tlwu_cfg_get my_gender)"
+  case "$v" in male|female|unset) echo "$v" ;; *) echo "" ;; esac
+}
+tlwu_ask_my_gender() {
+  local a
+  read -rp "$(mp M_ASK_GENDER)" a || { echo; return 0; }
+  case "$a" in m|M|male|1) a=male ;; f|F|female|2) a=female ;; *) a=unset ;; esac
+  tlwu_cfg_set my_gender "$a"
+}
+tlwu_my_gender_label() {
+  case "$(tlwu_my_gender)" in male) mp M_GENDER_MALE ;; female) mp M_GENDER_FEMALE ;; *) mp M_GENDER_UNSET ;; esac
+}
+tlwu_my_gender_args() {  # one argument per line, nothing when unset
+  local g; g="$(tlwu_my_gender)"
+  case "$g" in male|female) printf '%s\n' --my-gender "$g" ;; esac
+}
 tlwu_pick_ui_lang() {
   local c
   read -rp "$(mp M_ASK_UILANG)" c || return 0

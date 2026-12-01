@@ -82,3 +82,7 @@ M_HEAD_ASR='    meeting speech recognition: %s'
 M_OPT_ASR='  D) Meeting speech recognition: switch (A/B: compare the stt / total of the ▶ lines)'
 M_ASR_SET='Meeting speech recognition: %s'
 M_ASR_auto='both on iGPU (auto)'; M_ASR_speak_cpu='speak=CPU listen=iGPU'; M_ASR_listen_cpu='speak=iGPU listen=CPU'
+# #2107 your grammatical gender for Russian first-person forms
+M_HEAD_GENDER='    your gender for Russian (я понял / я поняла): %s    (press S to change)'
+M_GENDER_MALE='male'; M_GENDER_FEMALE='female'; M_GENDER_UNSET='not set (the translator guesses)'
+M_ASK_GENDER='Russian past tense depends on your gender (я понял = male, я поняла = female). You are: [m male / f female / Enter = not set] '
