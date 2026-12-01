@@ -136,16 +136,16 @@ def _split_args(split, cfg):
 def test_menu_default_is_todays_split_and_cycles(tmp_path):
     assert _menu("tlwu_asr_split", tmp_path) == "speak_cpu"
     seen = []
-    for _ in range(3):
+    for _ in range(4):
         _menu("tlwu_toggle_asr_split", tmp_path)
         seen.append(_menu("tlwu_asr_split", tmp_path))
-    assert seen == ["auto", "listen_cpu", "speak_cpu"]
+    assert seen == ["shared", "auto", "listen_cpu", "speak_cpu"]  # #2116: C -> D -> A -> B -> C
     assert "meet_asr=speak_cpu" in (tmp_path / "config").read_text()
 
 
 def test_menu_labels_zh_tw(tmp_path):
-    got = [_menu(f'tlwu_asr_label {s}', tmp_path, "zh-TW") for s in ("auto", "speak_cpu", "listen_cpu")]
-    assert got == ["都用內顯 (auto)", "說=CPU 聽=內顯", "說=內顯 聽=CPU"]
+    got = [_menu(f'tlwu_asr_label {s}', tmp_path, "zh-TW") for s in ("auto", "listen_cpu", "speak_cpu", "shared")]
+    assert got == ["A: 都用內顯 (auto)", "B: 說=內顯 聽=CPU", "C: 說=CPU 聽=內顯", "D: 共用內顯（排隊）"]  # #2116
     assert "speak=CPU listen=iGPU" in _menu("tlwu_asr_label speak_cpu", tmp_path, "en")
 
 

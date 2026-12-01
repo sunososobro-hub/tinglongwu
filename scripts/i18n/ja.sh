@@ -79,7 +79,7 @@ M_OFFLINE_MISSING='見つかりません。オフラインモードではダウ�
 M_HEAD_ASR='    会議の音声認識：%s'
 M_OPT_ASR='  D) 会議の音声認識：切り替え（A/B：▶ 行の stt / total を比較）'
 M_ASR_SET='会議の音声認識：%s'
-M_ASR_auto='両方 内蔵GPU (auto)'; M_ASR_speak_cpu='話す=CPU 聞く=内蔵GPU'; M_ASR_listen_cpu='話す=内蔵GPU 聞く=CPU'
+M_ASR_auto='両方 内蔵GPU (auto)'; M_ASR_speak_cpu='話す=CPU 聞く=内蔵GPU'; M_ASR_listen_cpu='話す=内蔵GPU 聞く=CPU'; M_ASR_shared='内蔵GPUを共有（順番待ち）'
 # #2107 ロシア語の一人称の性別
 M_HEAD_GENDER='    ロシア語でのあなたの性別（я понял / я поняла）：%s    （S で変更）'
 M_GENDER_MALE='男性'; M_GENDER_FEMALE='女性'; M_GENDER_UNSET='未設定（翻訳が推測）'
