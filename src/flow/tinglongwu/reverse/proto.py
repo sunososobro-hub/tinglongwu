@@ -143,6 +143,38 @@ def main(argv=None) -> int:
                 pass
 
 
+def _mic_source_id(mic_name: str, allow_monitor: bool) -> str:
+    """PulseAudio source name of the --mic device (soundcard's .id), for module-loopback; default source if unknown."""
+    try:
+        import soundcard as sc
+
+        for m in sc.all_microphones(include_loopback=allow_monitor):
+            if m.name == mic_name:
+                return str(m.id)
+    except Exception:  # noqa: BLE001 - no device list: the default source is what --mic used anyway
+        pass
+    return "@DEFAULT_SOURCE@"
+
+
+def _start_original_voice(a, vm: list, vmic_on: bool, live: bool, source_id=_mic_source_id, factory=None) -> bool:
+    """#2104 --original-voice N: loopback of the real mic into tlwu_sink at N%. True = loaded; otherwise one line says
+    why (skipped, or pactl failed) and the session goes on without it (the translation still works)."""
+    from .vmic import OriginalVoice, is_linux, original_voice_skip_reason
+
+    why = original_voice_skip_reason(a.original_voice, is_linux(), vmic_on, live and a.mic is not None)
+    if why:
+        print(f"note: {why}", flush=True)
+        return False
+    try:  # first in `vm`: main() closes in order, so the loopback goes before the tlwu_sink it feeds
+        vm.insert(0, (factory or OriginalVoice)(source_id(a.mic_name, a.allow_monitor), a.original_voice).open())
+    except RuntimeError as e:
+        print(f"warning: original voice not mixed in: {e}", file=sys.stderr, flush=True)
+        return False
+    print(f"original voice: your microphone also goes to tlwu_mic at {a.original_voice}% "
+          f"(removed when this program exits)", flush=True)
+    return True
+
+
 def _main(argv, vm, bar_q=None, stop=None) -> int:
     ap = build_parser()
     a = ap.parse_args(argv)
@@ -185,13 +217,14 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
         return 0
     from .vmic import SINK, VirtualMic, is_linux, is_macos, loop_prone_output, pick_mac_vmic, pick_win_cable
 
+    vmic_on = False
     if is_linux() and not a.no_vmic and not (a.no_play or a.no_tts) and a.device is None:
         try:
             vm.append(VirtualMic().open())
         except RuntimeError as e:
             print(f"error: could not create the virtual microphone: {e}", file=sys.stderr)
             return 2
-        a.device = SINK
+        a.device, vmic_on = SINK, True
         print("virtual microphone created: select 'tlwu_mic' as the microphone in Meet/Zoom "
               "(removed when this program exits)", flush=True)
     elif is_macos() and not a.no_vmic and not (a.no_play or a.no_tts) and a.device is None:
@@ -252,6 +285,8 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
             print(f"error: {e}", file=sys.stderr)
             return 2
         print(f"microphone: {a.mic_name}", flush=True)
+    if a.original_voice:
+        _start_original_voice(a, vm, vmic_on, live)
 
     import soundfile as sf
 
