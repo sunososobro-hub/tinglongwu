@@ -81,6 +81,18 @@ tlwu_toggle_autoupdate() {
   if tlwu_autoupdate_on; then tlwu_cfg_set auto_update 0; m M_AUTOUPD_SET_OFF
   else tlwu_cfg_set auto_update 1; m M_AUTOUPD_SET_ON; fi
 }
+# #2104 voice-over (Linux virtual mic only): original_voice=<percent> in the config, 0/unset = off; V toggles off <-> 25.
+tlwu_original_voice() {
+  local v; v="$(tlwu_cfg_get original_voice)"
+  case "$v" in ''|*[!0-9]*) echo 0 ;; *) if [ "$v" -gt 100 ]; then echo 100; else echo "$v"; fi ;; esac
+}
+tlwu_toggle_original_voice() {
+  if [ "$(tlwu_original_voice)" -gt 0 ]; then tlwu_cfg_set original_voice 0; else tlwu_cfg_set original_voice 25; fi
+}
+tlwu_original_voice_label() {  # menu value: off / 25%
+  local v; v="$(tlwu_original_voice)"
+  if [ "$v" -gt 0 ]; then printf '%s%%' "$v"; else mp M_OFF; fi
+}
 tlwu_pick_ui_lang() {
   local c
   read -rp "$(mp M_ASK_UILANG)" c || return 0

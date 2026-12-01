@@ -112,6 +112,7 @@ while :; do
   m M_OPT_AUTOUPD "$AU"
   m M_OPT_UILANG "$(mp M_LANGNAME)"
   [ "$IS_MAC" = "1" ] || m M_OPT_ASR
+  [ "$IS_MAC" = "1" ] || m M_OPT_ORIGVOICE "$(tlwu_original_voice_label)"   # #2104
   m M_OPT_GUI
   read -rp "> " pick || exit 0
   case "$pick" in
@@ -123,6 +124,7 @@ while :; do
     a|A) tlwu_toggle_autoupdate; continue ;;
     i|I) tlwu_pick_ui_lang; continue ;;
     d|D) [ "$IS_MAC" = "1" ] && { m M_BAD_OPTION; continue; }; tlwu_toggle_asr_split; continue ;;   # #2103
+    v|V) if [ "$IS_MAC" = "1" ]; then m M_BAD_OPTION; else tlwu_toggle_original_voice; fi; continue ;;
     g|G) exec tlwu-gui ;;   # #1677: the window version
     l|L) python -m tinglongwu.langs   # ja/en/ru first, the rest marked experimental (#58)
          read -rp "$(mp M_ASK_LANG)" L; L="${L:-auto}"
@@ -252,6 +254,8 @@ else
   [ "$VOSK_OFF" = "1" ] && [ "$BOTH" != "1" ] && exec "${TXT[@]}"   # no Russian voice: subtitles only
 fi
 
+OV=()   # #2104: original voice under the translation (Linux tlwu_mic only)
+[ "$IS_MAC" = "1" ] || [ "$(tlwu_original_voice)" -eq 0 ] || OV=(--original-voice "$(tlwu_original_voice)")
 if [ "$BOTH" = "1" ]; then
   if ! have_hymt_file; then   # #562: Hy-MT2 is the only translation model (listen and speak side)
     m M_NO_MODEL_FOR "$L"
@@ -272,7 +276,7 @@ if [ "$BOTH" = "1" ]; then
     while IFS= read -r x; do LA+=("$x"); done < <(tlwu_asr_listen_args "$SPLIT")
   fi
   tlwu_meeting_banner "$MM" "$CF"
-  exec "${REV[@]}" "${AUTO[@]}" "${SA[@]}" --listen "${LISTEN_LANG[@]}" "${LF[@]}" "${W_LISTEN[@]}" "${SAVE[@]}" "${XL[@]}" "${LA[@]}"
+  exec "${REV[@]}" "${AUTO[@]}" "${OV[@]}" "${SA[@]}" --listen "${LISTEN_LANG[@]}" "${LF[@]}" "${W_LISTEN[@]}" "${SAVE[@]}" "${XL[@]}" "${LA[@]}"
 fi
 if [ "$IS_MAC" = "1" ]; then MEETMIC="BlackHole 16ch"; else MEETMIC="tlwu_mic"; fi
 m M_CONFIRM_HELP
@@ -299,8 +303,8 @@ if [ "$IS_MAC" = "1" ]; then
   esac
 fi
 case "$out" in
-  1) exec "${REV[@]}" "${AUTO[@]}" ;;
-  2) exec "${REV[@]}" "${AUTO[@]}" --preview-device "$HP" ;;
+  1) exec "${REV[@]}" "${AUTO[@]}" "${OV[@]}" ;;
+  2) exec "${REV[@]}" "${AUTO[@]}" "${OV[@]}" --preview-device "$HP" ;;
   3) exec "${REV[@]}" "${AUTO[@]}" --device "$HP" ;;
   4) exec "${TXT[@]}" ;;
   *) m M_BAD_OPTION; exit 1 ;;
