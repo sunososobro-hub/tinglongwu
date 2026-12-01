@@ -156,6 +156,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--whisper", default=None, help="default: large-v3-turbo on CUDA, small on CPU")
     ap.add_argument("--compute", default="auto", choices=["auto", "cpu", "cuda"],
                     help="where ASR/MT/TTS run; auto = CUDA if usable, else CPU")
+    ap.add_argument("--speak-device", default=None, choices=["auto", "cpu", "vulkan", "cuda"],
+                    help="#2103: backend of this side's speech recognition only (MT stays shared): auto = cuda > "
+                         "Vulkan (whisper.cpp, when its model is downloaded) > cpu; vulkan = Vulkan when usable, else "
+                         "the CPU. Not given = on the --compute device, as before. The listen side takes its own "
+                         "--device after --listen")
     ap.add_argument("--from", dest="src", default="zh", choices=["zh", "en"],
                     help="language you speak (default zh); en = speak English, the other side hears Chinese "
                          "(--to zh implied; Kokoro Chinese voices; MT Hy-MT2 en->zh)")

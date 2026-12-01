@@ -102,6 +102,7 @@ while :; do
   if tlwu_autoupdate_on; then AU="$(mp M_ON)"; else AU="$(mp M_OFF)"; fi
   echo
   m M_HEAD "$N"
+  [ "$IS_MAC" = "1" ] || m M_HEAD_ASR "$(tlwu_asr_label "$(tlwu_asr_split)")"   # #2103
   m M_OPT_MEET "$NS"
   if [ "$L" = "auto" ]; then m M_OPT_SPEAK_AUTO; else m M_OPT_SPEAK "$N" "$NS"; fi
   m M_OPT_LISTEN "$N"
@@ -110,6 +111,7 @@ while :; do
   m M_OPT_GUI
   m M_OPT_AUTOUPD "$AU"
   m M_OPT_UILANG "$(mp M_LANGNAME)"
+  [ "$IS_MAC" = "1" ] || m M_OPT_ASR
   [ "$IS_MAC" = "1" ] || m M_OPT_ORIGVOICE "$(tlwu_original_voice_label)"   # #2104
   m M_OPT_GUI
   read -rp "> " pick || exit 0
@@ -121,6 +123,7 @@ while :; do
     u|U) tlwu_manual_update || true; continue ;;
     a|A) tlwu_toggle_autoupdate; continue ;;
     i|I) tlwu_pick_ui_lang; continue ;;
+    d|D) [ "$IS_MAC" = "1" ] && { m M_BAD_OPTION; continue; }; tlwu_toggle_asr_split; continue ;;   # #2103
     v|V) if [ "$IS_MAC" = "1" ]; then m M_BAD_OPTION; else tlwu_toggle_original_voice; fi; continue ;;
     g|G) exec tlwu-gui ;;   # #1677: the window version
     l|L) python -m tinglongwu.langs   # ja/en/ru first, the rest marked experimental (#58)
@@ -266,8 +269,14 @@ if [ "$BOTH" = "1" ]; then
   LF=(); [ "$L" = "auto" ] && LF=(--lang-file "$FOLLOW_FILE")
   if [ "$IS_MAC" = "1" ]; then MM="BlackHole 16ch"; else MM="tlwu_mic"; fi
   CF=0; [ "${#AUTO[@]}" -eq 0 ] && CF=1
+  SA=(); LA=()   # #2103: each side's ASR backend (key D); the shared Hy-MT2 is unchanged
+  if [ "$IS_MAC" != "1" ]; then
+    SPLIT="$(tlwu_asr_split)"
+    while IFS= read -r x; do SA+=("$x"); done < <(tlwu_asr_speak_args "$SPLIT")
+    while IFS= read -r x; do LA+=("$x"); done < <(tlwu_asr_listen_args "$SPLIT")
+  fi
   tlwu_meeting_banner "$MM" "$CF"
-  exec "${REV[@]}" "${AUTO[@]}" "${OV[@]}" --listen "${LISTEN_LANG[@]}" "${LF[@]}" "${W_LISTEN[@]}" "${SAVE[@]}" "${XL[@]}"
+  exec "${REV[@]}" "${AUTO[@]}" "${OV[@]}" "${SA[@]}" --listen "${LISTEN_LANG[@]}" "${LF[@]}" "${W_LISTEN[@]}" "${SAVE[@]}" "${XL[@]}" "${LA[@]}"
 fi
 if [ "$IS_MAC" = "1" ]; then MEETMIC="BlackHole 16ch"; else MEETMIC="tlwu_mic"; fi
 m M_CONFIRM_HELP

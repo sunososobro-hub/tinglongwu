@@ -292,8 +292,6 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
 
     from .. import offline  # noqa: F401  (applies offline env + network guard)
     from .. import threads as thread_budget
-    from ..asr import FasterWhisperRecognizer
-
     thread_budget.set_role("speak")  # #250: one `tlwu: threads ...` line before any model loads
     if listen is not None:  # loads while the speak side loads; Hy-MT2 is loaded once (engines.shared_llama)
         vm.append(listen.start())
@@ -317,8 +315,13 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
                  "vram_mib": {"baseline": vram_used_mib()}}
     with VramSampler() as vs:
         t = time.perf_counter()
-        asr = FasterWhisperRecognizer(mdir, a.whisper, a.src, dev,
-                                      fast=live and os.environ.get("TLWU_CPU_FAST", "1") != "0", live=live)
+        from .speak_asr import speak_recognizer
+
+        asr, asr_backend = speak_recognizer(a, mdir, dev, live)  # #2103: --speak-device (unset = faster-whisper on dev)
+        if listen is not None or a.speak_device is not None:
+            print(f"tlwu: speak ASR = {asr_backend}", flush=True)
+        if asr_backend == "vulkan" and live:  # whisper.cpp loads lazily: not on the first spoken sentence
+            asr.warm_up()
         res["load_s"] = {"whisper": round(time.perf_counter() - t, 2)}
         res["vram_mib"]["after_whisper"] = vram_used_mib()
         t = time.perf_counter()

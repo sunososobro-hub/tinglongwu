@@ -76,3 +76,7 @@ M_VOSK_OPTIN='尚未安裝俄文語音模型（選用，需主動啟用）：俄
 M_UPD_PKG_ASK='相依套件有變動。現在執行 "python -m pip install -e ."？[y/N] '
 M_OFFLINE_BANNER='[離線模式] TLWU_OFFLINE=1：不更新、不下載。'
 M_OFFLINE_MISSING='缺少項目，離線模式不會下載。請在有網路時自行執行：%s'
+M_HEAD_ASR='    開會語音辨識：%s'
+M_OPT_ASR='  D) 開會語音辨識：切換（A/B：比較 ▶ 行的 stt / total）'
+M_ASR_SET='開會語音辨識：%s'
+M_ASR_auto='都用內顯 (auto)'; M_ASR_speak_cpu='說=CPU 聽=內顯'; M_ASR_listen_cpu='說=內顯 聽=CPU'

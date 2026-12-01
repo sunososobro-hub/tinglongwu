@@ -77,3 +77,7 @@ M_VOSK_OPTIN='ロシア語の音声モデルは未インストールです（任
 M_UPD_PKG_ASK='依存関係が変わりました。今すぐ "python -m pip install -e ." を実行しますか？ [y/N] '
 M_OFFLINE_BANNER='[オフラインモード] TLWU_OFFLINE=1：更新もダウンロードも行いません。'
 M_OFFLINE_MISSING='見つかりません。オフラインモードではダウンロードしません。オンラインのときに自分で実行してください：%s'
+M_HEAD_ASR='    会議の音声認識：%s'
+M_OPT_ASR='  D) 会議の音声認識：切り替え（A/B：▶ 行の stt / total を比較）'
+M_ASR_SET='会議の音声認識：%s'
+M_ASR_auto='両方 内蔵GPU (auto)'; M_ASR_speak_cpu='話す=CPU 聞く=内蔵GPU'; M_ASR_listen_cpu='話す=内蔵GPU 聞く=CPU'
