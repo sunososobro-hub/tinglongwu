@@ -10,6 +10,10 @@ and a release without it stays a draft.
 - Subtitles appear faster on laptops without an NVIDIA card.
 -->
 
+## v0.5.14
+- Meeting mode no longer translates the other side's voice when it leaks from your headset into your mic (turn off with --no-leak-guard).
+- Meeting mode can now show live draft subtitles for the other side with --stream.
+
 ## v0.5.13
 - Meeting mode lets you pick the speech-recognition engine for each side, and both sides can share one GPU model.
 - On Linux, --original-voice keeps your own voice quietly under the translation on the virtual mic.
