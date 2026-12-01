@@ -100,7 +100,7 @@ class _TwoSegments(AudioSource):
     def frames(self):
         rng = np.random.default_rng(0)
         f = SAMPLE_RATE // 20
-        for burst in range(2):
+        for _burst in range(2):
             for _ in range(8):
                 yield rng.uniform(-0.2, 0.2, f).astype(np.float32)
             for _ in range(20):
