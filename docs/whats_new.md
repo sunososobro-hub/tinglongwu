@@ -10,6 +10,9 @@ and a release without it stays a draft.
 - Subtitles appear faster on laptops without an NVIDIA card.
 -->
 
+## v0.5.12
+- Russian-to-English translation quality is now checked automatically before each release.
+
 ## v0.5.11
 - Speak mode can now clean up filler words (um, uh, repeats) before translating, with --clean-disfluency (off by default).
 - Auto mode no longer stalls later lines while waiting for you to confirm a low-confidence line.
