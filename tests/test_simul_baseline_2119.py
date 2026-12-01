@@ -4,6 +4,7 @@ import json
 import shlex
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -87,3 +88,28 @@ def test_build_joins_one_language_with_gaps(tmp_path):
     assert sr == 16000 and len(audio) == 2 * (16000 + int(sb.GAP_S * 16000))
     with pytest.raises(SystemExit):
         sb.build(tmp_path, "ja", tmp_path / "ja.wav")
+
+
+def test_ab_arm_passes_clause_cut_and_max_wait_through():
+    """#2124: the A/B arm reaches the CLI; unset keeps the plain meeting preset."""
+    base = sb.tlwu_cmd("clip.wav", "ru", "r.jsonl")
+    assert "--clause-cut" not in base and "--max-wait" not in base
+    cmd = sb.tlwu_cmd("clip.wav", "ru", "r.jsonl", clause_cut=12, max_wait=3.0)
+    assert cmd[cmd.index("--clause-cut") + 1] == "12"
+    assert cmd[cmd.index("--max-wait") + 1] == "3"
+    assert cmd[cmd.index("--preset") + 1] == "meeting"
+
+
+def test_run_cli_forwards_ab_flags(tmp_path, monkeypatch):
+    seen = []
+
+    def fake_run(cmd, **kw):
+        seen.append(cmd)
+        return types.SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(sb.subprocess, "run", fake_run)
+    rc = sb.main(["run", "--audio", "a.wav", "--lang", "ru", "--runs", "2", "--out-dir", str(tmp_path),
+                  "--clause-cut", "12", "--max-wait", "3.5"])
+    assert rc == 0 and len(seen) == 2
+    for cmd in seen:
+        assert cmd[cmd.index("--clause-cut") + 1] == "12" and cmd[cmd.index("--max-wait") + 1] == "3.5"
