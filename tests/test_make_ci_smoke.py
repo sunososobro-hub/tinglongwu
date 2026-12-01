@@ -273,3 +273,26 @@ def test_finish_leaves_no_manifest_when_a_row_is_not_serializable(tmp_path):
     with pytest.raises(TypeError):
         _load().finish(tmp_path, [{"id": "a"}, {"id": "b", "x": object()}], "rev")
     assert not (tmp_path / "manifest.jsonl").exists()
+
+
+def test_2098_ru_clips_get_ref_en_so_ru_to_en_scores(tmp_path):
+    """#2098: a set that reads en_us anyway gives ja/ru rows a ref_en (same FLoRes id) next to ref_zh, so the
+    eval/languages.json ru->en pair has English references on the pinned ru clips; en/zh rows are unchanged."""
+    out = tmp_path / "smoke"
+    assert mcs.main(["--out", str(out), "--pins", _write_pin(tmp_path, _pin())], fetch=FakeHub()) == 0
+    rows = load_manifest(out)
+    ru = [r for r in rows if r["lang"] == "ru"]
+    assert len(ru) == 5
+    for r in ru:
+        assert r["ref_en"] == f"en sentence {r['flores_id'] - 100}."
+        assert r["ref_zh"] == f"這個國家的軟體發展很快{r['flores_id'] - 100}。"
+    assert all("ref_en" not in r for r in rows if r["lang"] == "en")
+    assert all("ref_zh" not in r for r in rows if r["lang"] == "zh")
+
+
+def test_2098_ref_en_is_optional_when_the_en_side_lacks_the_id():
+    refs = {"en": {100: "en sentence 0."}, "zh": {100: "x", 101: "y"}}
+    assert mcs.extra_refs("ru", 100, refs) == {"ref_en": "en sentence 0."}
+    assert mcs.extra_refs("ru", 101, refs) == {}
+    assert mcs.extra_refs("vi", 100, {"zh": {100: "x"}}) == {}  # tier-2 sets never read en_us: no new download
+    assert mcs.extra_refs("en", 100, refs) == {} and mcs.extra_refs("zh", 100, refs) == {}

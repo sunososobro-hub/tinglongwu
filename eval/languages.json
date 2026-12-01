@@ -12,6 +12,7 @@
     {"pair": "es->zh", "pins": "eval/tier2_pins.json", "clips": 20},
     {"pair": "de->zh", "pins": "eval/tier2_pins.json", "clips": 20},
     {"pair": "fr->zh", "pins": "eval/tier2_pins.json", "clips": 20},
-    {"pair": "zh->en", "pins": "eval/matrix_pins.json", "clips": 20}
+    {"pair": "zh->en", "pins": "eval/matrix_pins.json", "clips": 20},
+    {"pair": "ru->en", "pins": "eval/matrix_pins.json", "clips": 20}
   ]
 }
