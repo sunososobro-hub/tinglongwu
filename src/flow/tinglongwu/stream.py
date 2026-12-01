@@ -315,7 +315,11 @@ class DraftEngine:
         self.asr, self.translator, self.renderer, self.live, self.tgt = asr, translator, renderer, live, tgt
         self.interval, self.clock, self.show_src = interval, clock, show_src
         self.min_chars, self.min_gap, self.log = min_chars, min_gap, log  # log(str) = --debug-latency sink
-        self.lock = threading.Lock()  # serialises model use: the final path blocks, drafts skip when busy
+        # one lock per model (#2123): final ASR and final MT run in parallel as without --stream; a final only ever
+        # waits for a draft pass of its own model, and drafts skip while that model is busy
+        self.asr_lock = threading.Lock()
+        self.mt_lock = threading.Lock()
+        self.lock = self.asr_lock  # older name (ASR model)
         self.final_waiting = 0  # finals queued on the lock: drafts step aside so they cannot starve a final
         self._fw_lock = threading.Lock()
         self.agree = LocalAgreement()
@@ -349,12 +353,14 @@ class DraftEngine:
         return cur[0] if cur else None
 
     @contextlib.contextmanager
-    def final_section(self):
-        """Final ASR/MT path: wait for the models, and make drafts yield meanwhile."""
+    def final_section(self, kind: str = "asr"):
+        """Final ASR (`kind` "asr") or MT ("mt") path: wait for that model, and make drafts yield meanwhile. Final ASR
+        and final MT hold different locks, so the ASR of the next segment never queues behind the MT of the last
+        one (#2123: one shared lock made ru finals 15 % slower at p50 with --stream on CPU)."""
         with self._fw_lock:
             self.final_waiting += 1
         try:
-            with self.lock:
+            with (self.mt_lock if kind == "mt" else self.asr_lock):
                 yield
         finally:
             with self._fw_lock:
@@ -375,8 +381,8 @@ class DraftEngine:
         rms = float(np.sqrt(np.mean(np.square(audio))))
         if rms < SILENCE_RMS:
             return False
-        if not self.lock.acquire(blocking=False):
-            return False  # final ASR/MT is busy: skip, never delay it
+        if not self.asr_lock.acquire(blocking=False):
+            return False  # final ASR is busy: skip, never delay it
         try:
             self._next = now + self.interval
             self._seen = (epoch, len(audio))
@@ -388,7 +394,7 @@ class DraftEngine:
             self.starts.setdefault(epoch, now - len(audio) / SAMPLE_RATE)
             t = self.asr.partial(np.asarray(audio))
         finally:
-            self.lock.release()
+            self.asr_lock.release()
         if t is not None and is_hallucination(t.text, rms, t.no_speech):
             t = None  # stock subtitle-credit line on music/silence: never draft it
         if t is None or not t.text.strip() or self.current_epoch() != epoch:
@@ -465,8 +471,8 @@ class DraftEngine:
         if self.current_epoch() != epoch:
             self.dropped += 1
             return True
-        if not self.lock.acquire(blocking=False):
-            with self._slot_lock:  # final is busy: put it back (unless a newer one arrived), try later
+        if not self.mt_lock.acquire(blocking=False):
+            with self._slot_lock:  # final MT is busy: put it back (unless a newer one arrived), try later
                 if self._slot is None:
                     self._slot = req
             return False
@@ -483,7 +489,7 @@ class DraftEngine:
                 return True  # untranslated Japanese left in the draft (#86): keep the previous draft line
             out = tr.text
         finally:
-            self.lock.release()
+            self.mt_lock.release()
         if self.current_epoch() != epoch or epoch != self.epoch:
             self.dropped += 1
             return True
