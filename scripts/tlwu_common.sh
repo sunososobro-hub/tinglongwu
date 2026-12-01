@@ -123,23 +123,30 @@ tlwu_pick_ui_lang() {
 }
 
 # #2103: meeting mode's ASR backend per side (config meet_asr, key D in the Linux menu) for a direct A/B.
-# speak_cpu (default, = the menu before #2103) -> auto (both on the iGPU) -> listen_cpu (speak iGPU, listen CPU).
+# #2116: key D cycles A auto (both on the iGPU) -> B listen_cpu (speak iGPU, listen CPU) -> C speak_cpu (default, = the
+# menu before #2103) -> D shared (one iGPU model, both sides queued) -> A. The label carries the letter for the owner.
 # The shared Hy-MT2 is not touched. Args: tlwu_asr_speak_args / tlwu_asr_listen_args SPLIT, one per line.
 tlwu_asr_split() {
   local s; s="$(tlwu_cfg_get meet_asr)"
-  case "$s" in auto|speak_cpu|listen_cpu) printf '%s' "$s" ;; *) printf 'speak_cpu' ;; esac
+  case "$s" in auto|speak_cpu|listen_cpu|shared) printf '%s' "$s" ;; *) printf 'speak_cpu' ;; esac
 }
 tlwu_asr_split_next() {
-  case "$(tlwu_asr_split)" in speak_cpu) echo auto ;; auto) echo listen_cpu ;; *) echo speak_cpu ;; esac
+  case "$(tlwu_asr_split)" in auto) echo listen_cpu ;; listen_cpu) echo speak_cpu ;; speak_cpu) echo shared ;;
+    *) echo auto ;; esac
 }
 tlwu_toggle_asr_split() { local n; n="$(tlwu_asr_split_next)"; tlwu_cfg_set meet_asr "$n"; m M_ASR_SET "$(tlwu_asr_label "$n")"; }
-tlwu_asr_label() { local k="M_ASR_$1"; printf '%s' "${!k:-$1}"; }
+tlwu_asr_label() {
+  local k="M_ASR_$1" l
+  case "$1" in auto) l=A ;; listen_cpu) l=B ;; speak_cpu) l=C ;; shared) l=D ;; *) l="" ;; esac
+  printf '%s%s' "${l:+$l: }" "${!k:-$1}"
+}
 tlwu_asr_speak_args() {
   case "$1" in auto) printf '%s\n' --speak-device auto ;; listen_cpu) printf '%s\n' --speak-device vulkan ;;
-    *) printf '%s\n' --speak-device cpu ;; esac
+    shared) printf '%s\n' --speak-device shared ;; *) printf '%s\n' --speak-device cpu ;; esac
 }
 tlwu_asr_listen_args() {
-  case "$1" in listen_cpu) printf '%s\n' --device cpu ;; *) printf '%s\n' --device auto ;; esac
+  case "$1" in listen_cpu) printf '%s\n' --device cpu ;; shared) printf '%s\n' --device shared ;;
+    *) printf '%s\n' --device auto ;; esac
 }
 
 # Network-guard report (opt-in): count + hosts, ask, y = open a prefilled GitHub issue after showing it, either answer marks them handled.

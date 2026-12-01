@@ -78,7 +78,7 @@ M_OFFLINE_MISSING='Не хватает, а офлайн-режим ничего 
 M_HEAD_ASR='    распознавание речи на встрече: %s'
 M_OPT_ASR='  D) Распознавание речи на встрече: переключить (A/B: сравните stt / total строк ▶)'
 M_ASR_SET='Распознавание речи на встрече: %s'
-M_ASR_auto='обе стороны на iGPU (auto)'; M_ASR_speak_cpu='речь=CPU слух=iGPU'; M_ASR_listen_cpu='речь=iGPU слух=CPU'
+M_ASR_auto='обе стороны на iGPU (auto)'; M_ASR_speak_cpu='речь=CPU слух=iGPU'; M_ASR_listen_cpu='речь=iGPU слух=CPU'; M_ASR_shared='общий iGPU (очередь)'
 # #2107 ваш род для русских форм первого лица
 M_HEAD_GENDER='    ваш род в русском (я понял / я поняла): %s    (S — изменить)'
 M_GENDER_MALE='мужской'; M_GENDER_FEMALE='женский'; M_GENDER_UNSET='не задан (переводчик угадывает)'

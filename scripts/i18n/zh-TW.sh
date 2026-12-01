@@ -78,7 +78,7 @@ M_OFFLINE_MISSING='缺少項目，離線模式不會下載。請在有網路時�
 M_HEAD_ASR='    開會語音辨識：%s'
 M_OPT_ASR='  D) 開會語音辨識：切換（A/B：比較 ▶ 行的 stt / total）'
 M_ASR_SET='開會語音辨識：%s'
-M_ASR_auto='都用內顯 (auto)'; M_ASR_speak_cpu='說=CPU 聽=內顯'; M_ASR_listen_cpu='說=內顯 聽=CPU'
+M_ASR_auto='都用內顯 (auto)'; M_ASR_speak_cpu='說=CPU 聽=內顯'; M_ASR_listen_cpu='說=內顯 聽=CPU'; M_ASR_shared='共用內顯（排隊）'
 # #2107 俄語第一人稱的性別
 M_HEAD_GENDER='    俄語的我是（я понял / я поняла）：%s    （按 S 修改）'
 M_GENDER_MALE='男'; M_GENDER_FEMALE='女'; M_GENDER_UNSET='未設定（翻譯自己猜）'

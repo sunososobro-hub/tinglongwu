@@ -113,6 +113,7 @@ class WhisperCppVulkanRecognizer(Recognizer):
     - lang "auto" without candidates locks onto the first detected language, as faster-whisper does."""
 
     device = "vulkan"
+    _draft_kw: dict = {}  # #2116: extra backend args for partial() drafts (asr_shared queues them behind finals)
 
     def __init__(self, models_dir: Path, size: str = "small", lang: str = "auto", pack_dir: Path | None = None,
                  backend_loader=None, glossary=None, candidates=None, lang_file=None, beam=None, threads=None,
@@ -150,7 +151,7 @@ class WhisperCppVulkanRecognizer(Recognizer):
         """Streaming draft: decodes in the locked / current language and never commits language state (no lock,
         no _cur, no lang_file), like faster-whisper's partial()."""
         lang = self.lang or (self._cur if self.candidates else None)
-        r = self._load().transcribe(audio, lang)
+        r = self._load().transcribe(audio, lang, **self._draft_kw)
         if not r or not str(r[0]).strip():
             return None
         text = self._post(r[0])

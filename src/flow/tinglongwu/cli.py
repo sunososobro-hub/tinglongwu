@@ -42,9 +42,10 @@ def parse_args(argv=None):
                         "balanced = recommended for the detected hardware (see --probe); fast = smaller model, "
                         "lowest delay; quality = larger model, more accurate, slower. A model that is not "
                         "downloaded is replaced by the best downloaded one")
-    p.add_argument("--device", default="auto", choices=["auto", "cpu", "vulkan", "cuda"], dest="compute",
+    p.add_argument("--device", default="auto", choices=["auto", "cpu", "vulkan", "cuda", "shared"], dest="compute",
                    help="compute device for ASR+MT: auto = cuda if usable, else cpu (default); vulkan = speech "
-                        "recognition on Vulkan (whisper.cpp) when usable, else the normal order (#2103; MT unchanged)")
+                        "recognition on Vulkan (whisper.cpp) when usable, else the normal order (#2103; MT unchanged); shared = "
+                        "meeting mode's one Vulkan model for both sides behind one queue (#2116)")
     p.add_argument("--lang", default="auto", help="source language code or 'auto'")
     p.add_argument("--lang-candidates", default=None, metavar="LIST",
                    help="with --lang auto: re-detect the language of EVERY segment among these comma-separated "
@@ -413,8 +414,19 @@ def apply_glossary(translator, glossary) -> None:
         translator.glossary = glossary
 
 
+def asr_shared_recognizer(a, mdir, kw, *, say, load=None):
+    """#2116: the listen side's handle on the shared model (asr_shared); CPU faster-whisper when it cannot load."""
+    from . import asr_shared
+    from .asr import FasterWhisperRecognizer
+
+    return asr_shared.side_recognizer("listen", mdir, a.model, a.lang, say=say, load=load,
+                                      cpu_factory=lambda device: FasterWhisperRecognizer(mdir, a.model, a.lang, device,
+                                                                                         **kw),
+                                      glossary=kw["glossary"], candidates=kw["candidates"], lang_file=kw["lang_file"])
+
+
 def live_recognizer(a, mdir, dev: str, glossary=None, cands=None, *, select=None, ready=None, vulkan=None,
-                    env=None, say=None, allowed=None):
+                    env=None, say=None, allowed=None, shared_load=None):
     """#1759: the live session's speech engine. CUDA (dev "cuda") -> faster-whisper on the GPU, unchanged. No CUDA:
     whisper.cpp on Vulkan when TLWU_DEVICE=vulkan, or on auto when the Vulkan pack has the whisper.cpp build and the
     ggml model for a.model is downloaded; any Vulkan init failure -> faster-whisper on the CPU plus one stderr line
@@ -428,6 +440,10 @@ def live_recognizer(a, mdir, dev: str, glossary=None, cands=None, *, select=None
     say = say or (lambda m: print(m, file=sys.stderr, flush=True))
     kw = dict(glossary=glossary, candidates=cands, lang_file=getattr(a, "lang_file", None),
               beam=getattr(a, "cpu_beam", None), threads=getattr(a, "cpu_threads", None))
+    if a.compute == "shared":  # #2116: meeting mode's one Vulkan model, shared with the speak side
+        rec, backend = asr_shared_recognizer(a, mdir, kw, say=say, load=shared_load)
+        say(f"tlwu: speech model {a.model} on {'vulkan (whisper.cpp, shared)' if backend == 'vulkan' else 'CPU'}")
+        return rec, backend
     if a.compute == "vulkan":  # #2103: --device vulkan = TLWU_DEVICE=vulkan for this recognizer only
         env = dict(env, TLWU_DEVICE="vulkan")
     forced = (env.get("TLWU_DEVICE") or "").strip().lower() == "vulkan"
@@ -456,6 +472,8 @@ def vulkan_ladder(a, mdir, glossary, cands, backend: str) -> dict:
     """#1759: make_adaptive keyword args so a Vulkan session steps down to smaller whisper.cpp models only."""
     if backend != "vulkan":
         return {}
+    if a.compute == "shared":  # #2116: no step-down: never swap the shared model out from under the other side
+        return {"installed": []}
     from . import asr_vulkan
 
     def make_asr(size):
@@ -723,7 +741,7 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
         print(m, file=sys.stderr)
         warned.append(m)
 
-    dev = resolve_device("auto" if a.compute == "vulkan" else a.compute, warn=warn)  # #2103: vulkan = ASR only
+    dev = resolve_device("auto" if a.compute in ("vulkan", "shared") else a.compute, warn=warn)  # #2103/#2116: ASR only
     from . import threads as thread_budget
 
     thread_budget.set_role("listen")  # #250: one `tlwu: threads ...` line before any model loads

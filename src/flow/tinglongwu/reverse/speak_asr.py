@@ -5,17 +5,19 @@ cpu / cuda: faster-whisper there (cuda that cannot load -> CPU with the usual wa
 auto: the listen side's order (cli.live_recognizer): cuda > whisper.cpp Vulkan when the pack has the whisper.cpp build
 and the ggml model for --whisper is downloaded (and the speed check did not pick the CPU) > cpu.
 vulkan: whisper.cpp Vulkan when the Vulkan pack and loader are there, like TLWU_DEVICE=vulkan; a Vulkan init failure or a
-missing ggml model falls back to the CPU with one line (asr_vulkan.select_recognizer), never an error."""
+missing ggml model falls back to the CPU with one line (asr_vulkan.select_recognizer), never an error.
+shared (#2116): one whisper.cpp Vulkan model for both meeting sides behind one priority queue (asr_shared); a failed
+load -> the CPU for both sides with one line."""
 from __future__ import annotations
 
 import os
 import sys
 
-CHOICES = ("auto", "cpu", "vulkan", "cuda")
+CHOICES = ("auto", "cpu", "vulkan", "cuda", "shared")
 
 
 def speak_recognizer(a, mdir, dev: str, live: bool, *, env=None, cuda=None, vulkan=None, ready=None, allowed=None,
-                     select=None, cpu_factory=None, vulkan_factory=None, say=None):
+                     select=None, cpu_factory=None, vulkan_factory=None, say=None, shared_load=None):
     """Build the speak side's recognizer. Returns (recognizer, backend used: "cpu" | "cuda" | "vulkan")."""
     env = os.environ if env is None else env
     say = say or (lambda m: print(m, file=sys.stderr, flush=True))
@@ -31,6 +33,11 @@ def speak_recognizer(a, mdir, dev: str, live: bool, *, env=None, cuda=None, vulk
         return rec, getattr(rec, "device", dev)
     if choice == "cpu":
         return cpu_factory("cpu"), "cpu"
+    if choice == "shared":  # #2116: the listen side (--device shared) gets the same model
+        from .. import asr_shared
+
+        return asr_shared.side_recognizer("speak", mdir, a.whisper, a.src, cpu_factory=cpu_factory, say=say,
+                                          load=shared_load)
     from .. import asr_vulkan, mt_backend, vulkan_probe
 
     if cuda is None:
