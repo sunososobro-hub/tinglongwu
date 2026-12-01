@@ -177,7 +177,7 @@ def test_cli_flag_installs_into_vulkan_pack_next_to_the_app(tmp_path, monkeypatc
     seen = []
     monkeypatch.delenv("TLWU_VULKAN_PACK", raising=False)
     monkeypatch.delenv("TLWU_OFFLINE", raising=False)
-    monkeypatch.setattr(vulkan_pack, "run", lambda dest, version: seen.append((dest, version)) or 0)
+    monkeypatch.setattr(vulkan_pack, "run", lambda dest, version, abi=None: seen.append((dest, version)) or 0)
     assert cli.main(["--vulkan-pack"]) == 0  # source checkout: the version is read from src/core/tinglongwu/__init__.py
     import tinglongwu
 
@@ -188,7 +188,7 @@ def test_cli_flag_installs_into_vulkan_pack_next_to_the_app(tmp_path, monkeypatc
 
 def test_offline_mode_refuses_the_download(monkeypatch):
     monkeypatch.setenv("TLWU_OFFLINE", "1")
-    monkeypatch.setattr(vulkan_pack, "run", lambda dest, version: pytest.fail("network call with TLWU_OFFLINE=1"))
+    monkeypatch.setattr(vulkan_pack, "run", lambda dest, version, abi=None: pytest.fail("network call with TLWU_OFFLINE=1"))
     assert cli.main(["--vulkan-pack"]) == 2
 
 

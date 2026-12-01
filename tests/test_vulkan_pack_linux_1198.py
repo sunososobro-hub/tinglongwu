@@ -48,7 +48,7 @@ def test_linux_build_is_packed_as_the_linux_zip_and_the_app_accepts_it(tmp_path,
     z = mvp.build(linux_lib(tmp_path), tmp_path / "dist", VERSION)
     assert z.name == LINUX_ZIP
     names = mvp.layout(z)
-    assert names == sorted([*LINUX_LIBS, mvp.MANIFEST_NAME, mvp.VERSION_FILE])
+    assert names == sorted([*LINUX_LIBS, mvp.MANIFEST_NAME, mvp.VERSION_FILE, mvp.ABI_FILE])
     with zipfile.ZipFile(z) as zz:
         manifest = json.loads(zz.read(mvp.MANIFEST_NAME))
     assert manifest["platform"] == "linux" and manifest["version"] == VERSION

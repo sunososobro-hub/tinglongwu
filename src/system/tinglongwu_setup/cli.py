@@ -218,7 +218,8 @@ def main(argv=None) -> int:
     if a.vulkan_pack:
         from . import vulkan_pack
 
-        return vulkan_pack.run(vulkan_pack.default_dest(ROOT), a.app_version or source_version(ROOT))
+        return vulkan_pack.run(vulkan_pack.default_dest(ROOT), a.app_version or source_version(ROOT),
+                               abi=vulkan_pack.app_abi())
     if a.deps:
         _pip("install", "-r", a.requirements)
     if a.gpu:
