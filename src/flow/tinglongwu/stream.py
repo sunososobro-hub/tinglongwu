@@ -433,6 +433,10 @@ class DraftEngine:
         rms = float(np.sqrt(np.mean(np.square(audio))))
         if rms < SILENCE_RMS:
             return False
+        if self._only_silence_since_last(epoch, audio):
+            # #2123: nothing was said since the last pass (the speaker paused; the VAD cut is near), so a decode
+            # would add no words and would hold the ASR model just when the final ASR of this segment arrives
+            return False
         if not self.asr_lock.acquire(blocking=False):
             return False  # final ASR is busy: skip, never delay it
         try:
@@ -463,6 +467,14 @@ class DraftEngine:
                 self._slot = (epoch, text, t.lang, committed)
         self._render((epoch, conf, tail, t.lang))
         return True
+
+    def _only_silence_since_last(self, epoch, audio) -> bool:
+        """True when the same segment only grew by silence (RMS < SILENCE_RMS) since the last partial pass."""
+        seen_epoch, seen_len = self._seen
+        if seen_epoch != epoch or not 0 < seen_len < len(audio):
+            return False
+        new = np.asarray(audio[seen_len:], dtype=np.float32)
+        return float(np.sqrt(np.mean(np.square(new)))) < SILENCE_RMS
 
     def _with_held(self, text: str, lang: str, cjk: bool) -> str:
         """Prefix the merger's held text (same language), minus the words the new segment repeats (VAD overlap)."""
