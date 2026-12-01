@@ -1,5 +1,7 @@
 """#2127 r2: incremental draft prefix policies (agree / clause / prev + rollback) and the env switch."""
 import importlib.util
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -80,12 +82,34 @@ def test_chat_template_is_compiled_once(monkeypatch):
         def detokenize(self, toks, special=False):
             return {1: b"<s>", 2: b"</s>"}[toks[0]]
 
+    # CI's `.[dev]` install has no jinja2 (llama-cpp-python brings it in the app): a fake sandbox keeps this test
+    # about compile-once, not about which packages the runner has.
+    compiled = []
+
+    class Env:
+        def __init__(self, **kw):
+            pass
+
+        def from_string(self, tpl):
+            compiled.append(tpl)
+
+            class T:
+                def render(self, messages, **kw):
+                    return "".join(f"<u>{m['content']}" for m in messages) + "<a>"
+            return T()
+
+    sandbox = types.ModuleType("jinja2.sandbox")
+    sandbox.ImmutableSandboxedEnvironment = Env
+    monkeypatch.setitem(sys.modules, "jinja2", types.ModuleType("jinja2"))
+    monkeypatch.setitem(sys.modules, "jinja2.sandbox", sandbox)
     hymt._template.cache_clear()
     llm = Llm()
     assert hymt.chat_prompt(llm, [{"role": "user", "content": "x"}])[0] == "<u>x<a>"
     assert hymt.chat_prompt(llm, [{"role": "user", "content": "y"}])[0] == "<u>y<a>"
     info = hymt._template.cache_info()
     assert (info.misses, info.hits) == (1, 1)
+    assert compiled == [Llm.metadata["tokenizer.chat_template"]]
+    hymt._template.cache_clear()
 
 
 def _bench():
