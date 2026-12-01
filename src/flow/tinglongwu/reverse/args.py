@@ -126,6 +126,16 @@ def default_whisper(wanted: str | None, dev: str, mdir: Path) -> str:
     return got
 
 
+def _percent(v: str) -> int:
+    try:
+        n = int(v)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{v!r} is not a whole number 0-100") from None
+    if not 0 <= n <= 100:
+        raise argparse.ArgumentTypeError(f"{n} is outside 0-100")
+    return n
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="tinglongwu.reverse.proto")
     ap.add_argument("--input", default=None, help="dir of zh wavs (16 kHz mono) or one wav (not needed with --mic)")
@@ -146,6 +156,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--whisper", default=None, help="default: large-v3-turbo on CUDA, small on CPU")
     ap.add_argument("--compute", default="auto", choices=["auto", "cpu", "cuda"],
                     help="where ASR/MT/TTS run; auto = CUDA if usable, else CPU")
+    ap.add_argument("--speak-device", default=None, choices=["auto", "cpu", "vulkan", "cuda", "shared"],
+                    help="#2103: backend of this side's speech recognition only (MT stays shared): auto = cuda > "
+                         "Vulkan (whisper.cpp, when its model is downloaded) > cpu; vulkan = Vulkan when usable, else "
+                         "the CPU; shared = one Vulkan model for both meeting sides behind one queue (#2116, give "
+                         "--device shared after --listen too; CPU for both if it cannot load). Not given = on the "
+                         "--compute device, as before. The listen side takes its own --device after --listen")
     ap.add_argument("--from", dest="src", default="zh", choices=["zh", "en"],
                     help="language you speak (default zh); en = speak English, the other side hears Chinese "
                          "(--to zh implied; Kokoro Chinese voices; MT Hy-MT2 en->zh)")
@@ -163,6 +179,13 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--clean-disfluency", **CLEAN_ARG)  # #2079: same flag, same cleaner as listen mode (#2062)
     ap.add_argument("--no-vmic", action="store_true",
                     help="Linux/macOS: do not create/select the virtual microphone (tlwu_mic / BlackHole 16ch); use --device yourself")
+    ap.add_argument("--original-voice", type=_percent, default=0, metavar="N",
+                    help="Linux virtual mic only (#2104): also send your real microphone into tlwu_mic at N%% volume "
+                         "(0-100, default 0 = off), so the other side hears your own voice quietly under the "
+                         "translation (voice-over); ignored with one line on Windows/macOS or with --no-vmic")
+    ap.add_argument("--my-gender", choices=("male", "female", "unset"), default="unset",
+                    help="#2107: your grammatical gender, so Russian lines use matching first-person forms "
+                         "(male: я понял, female: я поняла); unset (default) = the translator guesses, as before")
     ap.add_argument("--list-speakers", action="store_true", help="print output device names and exit")
     # #283: Qwen is gone; still accepted (ignored) because installed tlwu-talk launchers pass --qwen qwen3-4b
     ap.add_argument("--qwen", default="qwen3-4b", choices=["qwen3-4b", "qwen3-8b"], help=argparse.SUPPRESS)

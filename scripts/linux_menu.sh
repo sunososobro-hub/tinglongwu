@@ -102,6 +102,8 @@ while :; do
   if tlwu_autoupdate_on; then AU="$(mp M_ON)"; else AU="$(mp M_OFF)"; fi
   echo
   m M_HEAD "$N"
+  [ "$IS_MAC" = "1" ] || m M_HEAD_ASR "$(tlwu_asr_label "$(tlwu_asr_split)")"   # #2103
+  m M_HEAD_GENDER "$(tlwu_my_gender_label)"   # #2107
   m M_OPT_MEET "$NS"
   if [ "$L" = "auto" ]; then m M_OPT_SPEAK_AUTO; else m M_OPT_SPEAK "$N" "$NS"; fi
   m M_OPT_LISTEN "$N"
@@ -110,7 +112,8 @@ while :; do
   m M_OPT_GUI
   m M_OPT_AUTOUPD "$AU"
   m M_OPT_UILANG "$(mp M_LANGNAME)"
-  m M_OPT_GUI
+  [ "$IS_MAC" = "1" ] || m M_OPT_ASR
+  [ "$IS_MAC" = "1" ] || m M_OPT_ORIGVOICE "$(tlwu_original_voice_label)"   # #2104
   read -rp "> " pick || exit 0
   case "$pick" in
     ""|1) mode=2; BOTH=1 ;;
@@ -120,6 +123,9 @@ while :; do
     u|U) tlwu_manual_update || true; continue ;;
     a|A) tlwu_toggle_autoupdate; continue ;;
     i|I) tlwu_pick_ui_lang; continue ;;
+    d|D) [ "$IS_MAC" = "1" ] && { m M_BAD_OPTION; continue; }; tlwu_toggle_asr_split; continue ;;   # #2103
+    v|V) if [ "$IS_MAC" = "1" ]; then m M_BAD_OPTION; else tlwu_toggle_original_voice; fi; continue ;;
+    s|S) tlwu_ask_my_gender; continue ;;   # #2107
     g|G) exec tlwu-gui ;;   # #1677: the window version
     l|L) python -m tinglongwu.langs   # ja/en/ru first, the rest marked experimental (#58)
          read -rp "$(mp M_ASK_LANG)" L; L="${L:-auto}"
@@ -223,6 +229,11 @@ if [ "$mode" = "1" ]; then
 fi
 
 ensure_hymt
+MG=()   # #2107: Russian first-person forms follow your gender (asked once, S in the menu changes it)
+if [ "$SPEAK" = "ru" ] || [ "$SPEAK" = "follow" ]; then
+  [ -n "$(tlwu_my_gender)" ] || tlwu_ask_my_gender
+  while IFS= read -r x; do MG+=("$x"); done < <(tlwu_my_gender_args)
+fi
 if [ "$SPEAK" = "follow" ]; then
   # meeting + auto: both directions; Kokoro (en, and ja on its first Japanese sentence) loads now, Vosk ru on first Russian sentence
   REV=(python -m tinglongwu.reverse.proto --mic --compute cpu --mt "$SMT" --to follow --follow-file "$FOLLOW_FILE"
@@ -246,9 +257,12 @@ else
   REV=(python -m tinglongwu.reverse.proto --mic --compute cpu --mt "$SMT"
        --tts-engine vosk --tts-python "$VOSK_PY" --tts-model "$VOSK_MODEL" --speaker "$VOICE" "${W_SPEAK[@]}")
   TXT=(python -m tinglongwu.reverse.proto --mic --no-tts --no-vmic --compute cpu --mt "$SMT" --to ru "${W_SPEAK[@]}")
-  [ "$VOSK_OFF" = "1" ] && [ "$BOTH" != "1" ] && exec "${TXT[@]}"   # no Russian voice: subtitles only
+  [ "$VOSK_OFF" = "1" ] && [ "$BOTH" != "1" ] && exec "${TXT[@]}" "${MG[@]}"   # no Russian voice: subtitles only
 fi
 
+REV+=("${MG[@]}"); [ "${#TXT[@]}" -eq 0 ] || TXT+=("${MG[@]}")   # #2107
+OV=()   # #2104: original voice under the translation (Linux tlwu_mic only)
+[ "$IS_MAC" = "1" ] || [ "$(tlwu_original_voice)" -eq 0 ] || OV=(--original-voice "$(tlwu_original_voice)")
 if [ "$BOTH" = "1" ]; then
   if ! have_hymt_file; then   # #562: Hy-MT2 is the only translation model (listen and speak side)
     m M_NO_MODEL_FOR "$L"
@@ -262,8 +276,21 @@ if [ "$BOTH" = "1" ]; then
   LF=(); [ "$L" = "auto" ] && LF=(--lang-file "$FOLLOW_FILE")
   if [ "$IS_MAC" = "1" ]; then MM="BlackHole 16ch"; else MM="tlwu_mic"; fi
   CF=0; [ "${#AUTO[@]}" -eq 0 ] && CF=1
+  SA=(); LA=()   # #2103: each side's ASR backend (key D); the shared Hy-MT2 is unchanged
+  if [ "$IS_MAC" != "1" ]; then
+    SPLIT="$(tlwu_asr_split)"
+    while IFS= read -r x; do SA+=("$x"); done < <(tlwu_asr_speak_args "$SPLIT")
+    while IFS= read -r x; do LA+=("$x"); done < <(tlwu_asr_listen_args "$SPLIT")
+  fi
+  # #2114: listen-side latency (numbers + backend split, no text) next to the transcript: transcripts/<session>-latency.jsonl
+  SESS="$(date +%Y%m%d-%H%M%S)"; mkdir -p transcripts
+  [ "${SAVE[0]:-}" = "--save" ] && SAVE=(--save "transcripts/$SESS.jsonl" "${SAVE[@]:1}")
+  if [ "$IS_MAC" != "1" ]; then   # Mac menu keeps its exact listen args (tests/test_mac_e2e.py)
+    LA+=(--latency-jsonl "transcripts/$SESS-latency.jsonl")
+    export TLWU_ASR_SPLIT="$SPLIT"
+  fi
   tlwu_meeting_banner "$MM" "$CF"
-  exec "${REV[@]}" "${AUTO[@]}" --listen "${LISTEN_LANG[@]}" "${LF[@]}" "${W_LISTEN[@]}" "${SAVE[@]}" "${XL[@]}"
+  exec "${REV[@]}" "${AUTO[@]}" "${OV[@]}" "${SA[@]}" --listen "${LISTEN_LANG[@]}" "${LF[@]}" "${W_LISTEN[@]}" "${SAVE[@]}" "${XL[@]}" "${LA[@]}"
 fi
 if [ "$IS_MAC" = "1" ]; then MEETMIC="BlackHole 16ch"; else MEETMIC="tlwu_mic"; fi
 m M_CONFIRM_HELP
@@ -290,8 +317,8 @@ if [ "$IS_MAC" = "1" ]; then
   esac
 fi
 case "$out" in
-  1) exec "${REV[@]}" "${AUTO[@]}" ;;
-  2) exec "${REV[@]}" "${AUTO[@]}" --preview-device "$HP" ;;
+  1) exec "${REV[@]}" "${AUTO[@]}" "${OV[@]}" ;;
+  2) exec "${REV[@]}" "${AUTO[@]}" "${OV[@]}" --preview-device "$HP" ;;
   3) exec "${REV[@]}" "${AUTO[@]}" --device "$HP" ;;
   4) exec "${TXT[@]}" ;;
   *) m M_BAD_OPTION; exit 1 ;;

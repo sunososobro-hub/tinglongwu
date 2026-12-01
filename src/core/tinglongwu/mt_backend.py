@@ -16,27 +16,50 @@ from .vulkan_hint import fallback_line
 
 BACKENDS = ("cuda", "vulkan", "cpu")
 VULKAN_PACK_NAME = "vulkan-pack"
-VERSION_FILE = "version.txt"  # written into the pack by the installer (#797); must equal the app's __version__
+VERSION_FILE = "version.txt"  # written into the pack by the installer (#797): the release the pack was built for
+ABI_FILE = "abi.txt"  # #2110: written by scripts/make_vulkan_pack.py; the compatibility key of the pack
+ABI = "llama-cpp-python-0.3.36"  # = the llama-cpp-python pin in requirements/requirements-llama-cpu.txt (a test checks)
 last_backend = ""  # backend the last MT model load chose (selftest reports it)
 last_threads = 0  # llama.cpp decode threads of the last MT model load (#1198: GUI path line)
 _LOADER = {"win32": "vulkan-1.dll", "darwin": "libvulkan.1.dylib"}
 
 
+def _major_minor(v: str) -> tuple[str, str] | None:
+    parts = (v or "").strip().split(".")
+    return (parts[0], parts[1]) if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit() else None
+
+
+def pack_compatible(d: Path, version: str, abi: str = ABI) -> tuple[bool, str, str]:
+    """(ok, have, want) of the pack in `d` (#2110). A pack with abi.txt is compatible when it equals `abi`, whatever
+    its version. A pack built before abi.txt existed is compatible when version.txt has the app's major.minor.
+    have / want are the keys the refusal line names."""
+    try:
+        have_abi = (d / ABI_FILE).read_text("utf-8").strip()
+    except OSError:
+        have_abi = ""
+    if have_abi:
+        return have_abi == abi, have_abi, abi
+    try:
+        have = (d / VERSION_FILE).read_text("utf-8").strip()
+    except OSError:
+        have = ""
+    mm = _major_minor(version)
+    return mm is not None and _major_minor(have) == mm, have, version
+
+
 def vulkan_pack_dir(base: Path | None = None, warn=None) -> Path | None:
     """Installed Vulkan llama.cpp pack folder (has a llama library), else None. Env TLWU_VULKAN_PACK moves it.
-    A pack whose version.txt is missing or differs from the app version is stale (#909): None, one warning line."""
+    A pack whose ABI key differs from the app's (or, without abi.txt, whose major.minor differs) is refused (#909,
+    #2110): None, one warning line naming both keys."""
     d = base or (Path(os.environ["TLWU_VULKAN_PACK"]) if os.environ.get("TLWU_VULKAN_PACK")
                  else APP_ROOT / VULKAN_PACK_NAME)
     try:
         if d.is_dir() and (any(d.glob("llama.*")) or any(d.glob("libllama.*"))):
             from . import __version__
 
-            try:
-                have = (d / VERSION_FILE).read_text("utf-8").strip()
-            except OSError:
-                have = ""
-            if have != __version__:
-                (warn or print)(fallback_line("pack_version", have=have, want=__version__))
+            ok, have, want = pack_compatible(d, __version__)
+            if not ok:
+                (warn or print)(fallback_line("pack_version", have=have, want=want))
                 return None
             return d.resolve()
     except OSError:

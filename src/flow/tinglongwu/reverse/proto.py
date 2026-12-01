@@ -143,6 +143,38 @@ def main(argv=None) -> int:
                 pass
 
 
+def _mic_source_id(mic_name: str, allow_monitor: bool) -> str:
+    """PulseAudio source name of the --mic device (soundcard's .id), for module-loopback; default source if unknown."""
+    try:
+        import soundcard as sc
+
+        for m in sc.all_microphones(include_loopback=allow_monitor):
+            if m.name == mic_name:
+                return str(m.id)
+    except Exception:  # noqa: BLE001 - no device list: the default source is what --mic used anyway
+        pass
+    return "@DEFAULT_SOURCE@"
+
+
+def _start_original_voice(a, vm: list, vmic_on: bool, live: bool, source_id=_mic_source_id, factory=None) -> bool:
+    """#2104 --original-voice N: loopback of the real mic into tlwu_sink at N%. True = loaded; otherwise one line says
+    why (skipped, or pactl failed) and the session goes on without it (the translation still works)."""
+    from .vmic import OriginalVoice, is_linux, original_voice_skip_reason
+
+    why = original_voice_skip_reason(a.original_voice, is_linux(), vmic_on, live and a.mic is not None)
+    if why:
+        print(f"note: {why}", flush=True)
+        return False
+    try:  # first in `vm`: main() closes in order, so the loopback goes before the tlwu_sink it feeds
+        vm.insert(0, (factory or OriginalVoice)(source_id(a.mic_name, a.allow_monitor), a.original_voice).open())
+    except RuntimeError as e:
+        print(f"warning: original voice not mixed in: {e}", file=sys.stderr, flush=True)
+        return False
+    print(f"original voice: your microphone also goes to tlwu_mic at {a.original_voice}% "
+          f"(removed when this program exits)", flush=True)
+    return True
+
+
 def _main(argv, vm, bar_q=None, stop=None) -> int:
     ap = build_parser()
     a = ap.parse_args(argv)
@@ -185,13 +217,14 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
         return 0
     from .vmic import SINK, VirtualMic, is_linux, is_macos, loop_prone_output, pick_mac_vmic, pick_win_cable
 
+    vmic_on = False
     if is_linux() and not a.no_vmic and not (a.no_play or a.no_tts) and a.device is None:
         try:
             vm.append(VirtualMic().open())
         except RuntimeError as e:
             print(f"error: could not create the virtual microphone: {e}", file=sys.stderr)
             return 2
-        a.device = SINK
+        a.device, vmic_on = SINK, True
         print("virtual microphone created: select 'tlwu_mic' as the microphone in Meet/Zoom "
               "(removed when this program exits)", flush=True)
     elif is_macos() and not a.no_vmic and not (a.no_play or a.no_tts) and a.device is None:
@@ -252,13 +285,13 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
             print(f"error: {e}", file=sys.stderr)
             return 2
         print(f"microphone: {a.mic_name}", flush=True)
+    if a.original_voice:
+        _start_original_voice(a, vm, vmic_on, live)
 
     import soundfile as sf
 
     from .. import offline  # noqa: F401  (applies offline env + network guard)
     from .. import threads as thread_budget
-    from ..asr import FasterWhisperRecognizer
-
     thread_budget.set_role("speak")  # #250: one `tlwu: threads ...` line before any model loads
     if listen is not None:  # loads while the speak side loads; Hy-MT2 is loaded once (engines.shared_llama)
         vm.append(listen.start())
@@ -282,12 +315,17 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
                  "vram_mib": {"baseline": vram_used_mib()}}
     with VramSampler() as vs:
         t = time.perf_counter()
-        asr = FasterWhisperRecognizer(mdir, a.whisper, a.src, dev,
-                                      fast=live and os.environ.get("TLWU_CPU_FAST", "1") != "0", live=live)
+        from .speak_asr import speak_recognizer
+
+        asr, asr_backend = speak_recognizer(a, mdir, dev, live)  # #2103: --speak-device (unset = faster-whisper on dev)
+        if listen is not None or a.speak_device is not None:
+            print(f"tlwu: speak ASR = {asr_backend}", flush=True)
+        if asr_backend == "vulkan" and live:  # whisper.cpp loads lazily: not on the first spoken sentence
+            asr.warm_up()
         res["load_s"] = {"whisper": round(time.perf_counter() - t, 2)}
         res["vram_mib"]["after_whisper"] = vram_used_mib()
         t = time.perf_counter()
-        mt = build_translator(a.mt, dev, mdir, a.to, a.follow_set, a.src)
+        mt = build_translator(a.mt, dev, mdir, a.to, a.follow_set, a.src, my_gender=getattr(a, "my_gender", None))
         if getattr(a, "clean_disfluency", None):  # #2079: off = no wrapper, today's path unchanged
             from ..disfluency import DisfluencyTranslator
 

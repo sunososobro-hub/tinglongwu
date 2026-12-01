@@ -81,6 +81,37 @@ tlwu_toggle_autoupdate() {
   if tlwu_autoupdate_on; then tlwu_cfg_set auto_update 0; m M_AUTOUPD_SET_OFF
   else tlwu_cfg_set auto_update 1; m M_AUTOUPD_SET_ON; fi
 }
+# #2104 voice-over (Linux virtual mic only): original_voice=<percent> in the config, 0/unset = off; V toggles off <-> 25.
+tlwu_original_voice() {
+  local v; v="$(tlwu_cfg_get original_voice)"
+  case "$v" in ''|*[!0-9]*) echo 0 ;; *) if [ "$v" -gt 100 ]; then echo 100; else echo "$v"; fi ;; esac
+}
+tlwu_toggle_original_voice() {
+  if [ "$(tlwu_original_voice)" -gt 0 ]; then tlwu_cfg_set original_voice 0; else tlwu_cfg_set original_voice 25; fi
+}
+tlwu_original_voice_label() {  # menu value: off / 25%
+  local v; v="$(tlwu_original_voice)"
+  if [ "$v" -gt 0 ]; then printf '%s%%' "$v"; else mp M_OFF; fi
+}
+# #2107 your grammatical gender for Russian first-person forms (я понял / я поняла): my_gender=male|female|unset in the
+# config; empty = not asked yet. Asked once when speak / meeting mode starts with Russian; S in the menu changes it.
+tlwu_my_gender() {
+  local v; v="$(tlwu_cfg_get my_gender)"
+  case "$v" in male|female|unset) echo "$v" ;; *) echo "" ;; esac
+}
+tlwu_ask_my_gender() {
+  local a
+  read -rp "$(mp M_ASK_GENDER)" a || { echo; return 0; }
+  case "$a" in m|M|male|1) a=male ;; f|F|female|2) a=female ;; *) a=unset ;; esac
+  tlwu_cfg_set my_gender "$a"
+}
+tlwu_my_gender_label() {
+  case "$(tlwu_my_gender)" in male) mp M_GENDER_MALE ;; female) mp M_GENDER_FEMALE ;; *) mp M_GENDER_UNSET ;; esac
+}
+tlwu_my_gender_args() {  # one argument per line, nothing when unset
+  local g; g="$(tlwu_my_gender)"
+  case "$g" in male|female) printf '%s\n' --my-gender "$g" ;; esac
+}
 tlwu_pick_ui_lang() {
   local c
   read -rp "$(mp M_ASK_UILANG)" c || return 0
@@ -89,6 +120,33 @@ tlwu_pick_ui_lang() {
   tlwu_cfg_set ui_lang "$c"
   unset TLWU_UI_LANG   # let the saved choice win over an earlier export
   tlwu_load_i18n
+}
+
+# #2103: meeting mode's ASR backend per side (config meet_asr, key D in the Linux menu) for a direct A/B.
+# #2116: key D cycles A auto (both on the iGPU) -> B listen_cpu (speak iGPU, listen CPU) -> C speak_cpu (default, = the
+# menu before #2103) -> D shared (one iGPU model, both sides queued) -> A. The label carries the letter for the owner.
+# The shared Hy-MT2 is not touched. Args: tlwu_asr_speak_args / tlwu_asr_listen_args SPLIT, one per line.
+tlwu_asr_split() {
+  local s; s="$(tlwu_cfg_get meet_asr)"
+  case "$s" in auto|speak_cpu|listen_cpu|shared) printf '%s' "$s" ;; *) printf 'speak_cpu' ;; esac
+}
+tlwu_asr_split_next() {
+  case "$(tlwu_asr_split)" in auto) echo listen_cpu ;; listen_cpu) echo speak_cpu ;; speak_cpu) echo shared ;;
+    *) echo auto ;; esac
+}
+tlwu_toggle_asr_split() { local n; n="$(tlwu_asr_split_next)"; tlwu_cfg_set meet_asr "$n"; m M_ASR_SET "$(tlwu_asr_label "$n")"; }
+tlwu_asr_label() {
+  local k="M_ASR_$1" l
+  case "$1" in auto) l=A ;; listen_cpu) l=B ;; speak_cpu) l=C ;; shared) l=D ;; *) l="" ;; esac
+  printf '%s%s' "${l:+$l: }" "${!k:-$1}"
+}
+tlwu_asr_speak_args() {
+  case "$1" in auto) printf '%s\n' --speak-device auto ;; listen_cpu) printf '%s\n' --speak-device vulkan ;;
+    shared) printf '%s\n' --speak-device shared ;; *) printf '%s\n' --speak-device cpu ;; esac
+}
+tlwu_asr_listen_args() {
+  case "$1" in listen_cpu) printf '%s\n' --device cpu ;; shared) printf '%s\n' --device shared ;;
+    *) printf '%s\n' --device auto ;; esac
 }
 
 # Network-guard report (opt-in): count + hosts, ask, y = open a prefilled GitHub issue after showing it, either answer marks them handled.

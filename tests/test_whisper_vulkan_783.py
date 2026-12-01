@@ -132,7 +132,7 @@ def test_add_whisper_puts_the_build_under_whisper_and_keeps_the_llama_pack(tmp_p
     assert added == ["whisper/LICENSE-whisper.cpp.txt", f"whisper/{lib}", "whisper/whisper-cpp-commit.txt"]
     assert mvp.add_whisper(z, tmp_path / "w") == added  # idempotent: no duplicate members
     with zipfile.ZipFile(z) as zf:
-        assert sorted(zf.namelist()) == sorted([*names, mvp.MANIFEST_NAME, mvp.VERSION_FILE, *added])
+        assert sorted(zf.namelist()) == sorted([*names, mvp.MANIFEST_NAME, mvp.VERSION_FILE, mvp.ABI_FILE, *added])
         m = json.loads(zf.read(mvp.MANIFEST_NAME))
     assert m["whisper_cpp"] == _script("build_whisper_vulkan").WHISPER_COMMIT and f"whisper/{lib}" in m["files"]
     assert mvp.accepted(z)  # still a pack mt_backend.vulkan_pack_dir() takes

@@ -47,3 +47,4 @@ Speak mode (`python -m tinglongwu.reverse.proto`) turns your Chinese speech into
 | --- | --- |
 | `--overlay` | With `--mic`: also show the subtitles in an always-on-top, draggable bar. |
 | `--listen` | Listen and speak in one window; everything after it goes to the listen side. Must be the last option. |
+| `--speak-device auto\|cpu\|vulkan\|cuda` | Speech recognition backend of the speak side only (#2103; translation stays shared). Not given = the `--compute` device, as before. With `--listen`, the listen side takes its own `--device auto\|cpu\|vulkan\|cuda`; each side's choice is logged as `tlwu: speak ASR = ...` / `tlwu: listen ASR = ...`. Linux menu key D cycles the meeting split. |

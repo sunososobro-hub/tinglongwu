@@ -31,6 +31,8 @@ LLAMA_LIB = {"win32": "llama.dll", "linux": "libllama.so"}  # what llama-cpp-pyt
 HOST = sys.platform  # the platform whose pack is installed (tests set it)
 NO_PACK_NOTE = ("vulkan pack: this release has no Vulkan pack for this platform (tlwu-vulkan-pack[-linux]-<version>.zip); "
                 "skipped, MT keeps running on the CPU build.")
+ABI_FILE = "abi.txt"  # == tinglongwu.mt_backend.ABI_FILE (#2110)
+API_RELEASES = f"https://api.github.com/repos/{selfupdate.REPO}/releases?per_page=10"
 VERSION_FILE = "version.txt"  # the app version the pack was built for (a later runtime check can refuse a mismatch)
 NO_VERSION = "the installed app version is unknown; refusing to guess (the pack must match the app's llama bindings)"
 
@@ -87,6 +89,46 @@ def _has_llama_library(folder: Path) -> bool:
     return any(folder.glob("llama.*")) or any(folder.glob("libllama.*"))
 
 
+def app_abi() -> str | None:
+    """The ABI key of this app = `llama-cpp-python-<installed binding version>` (== tinglongwu.mt_backend.ABI); None when
+    the binding is not installed (then the pack of the app's own release is the only choice)."""
+    try:
+        from importlib.metadata import version
+
+        return f"llama-cpp-python-{version('llama-cpp-python')}"
+    except Exception:
+        return None
+
+
+def _zip_compatible(archive: Path, abi: str, app_version: str) -> bool:
+    """#2110: the zip's abi.txt equals `abi`; a zip without one (built before #2110) needs the app's major.minor."""
+    try:
+        with zipfile.ZipFile(archive) as z:
+            names = z.namelist()
+            have = z.read(ABI_FILE).decode("utf-8").strip() if ABI_FILE in names else ""
+            ver = z.read(VERSION_FILE).decode("utf-8").strip() if VERSION_FILE in names else ""
+    except (zipfile.BadZipFile, KeyError, OSError):
+        return False
+    if have:
+        return have == abi
+    return (selfupdate.parse_version(ver) or (0, 0))[:2] == (selfupdate.parse_version(app_version) or (-1, -1))[:2]
+
+
+def _newest_release_assets(get) -> list[dict]:
+    """Published releases (newest first) that attach this platform's pack zip: [{'version', 'name', 'zip_url', 'sums_url'}]."""
+    fmt = asset_format()
+    out = []
+    for rel in json.loads(get(API_RELEASES).decode("utf-8")) if fmt else []:
+        if rel.get("prerelease") or rel.get("draft") or selfupdate.parse_version(rel.get("tag_name")) is None:
+            continue
+        version = rel["tag_name"].lstrip("v")
+        assets = {a.get("name"): a.get("browser_download_url") for a in rel.get("assets") or []}
+        name = fmt.format(version=version)
+        if assets.get(name) and assets.get(selfupdate.SUMS_NAME):
+            out.append({"version": version, "name": name, "zip_url": assets[name], "sums_url": assets[selfupdate.SUMS_NAME]})
+    return out
+
+
 def install_zip(archive: Path, sha256: str, dest: Path, version: str | None = None) -> Path:
     """Verify, unpack into `dest` (replacing an older pack), and write `version` to dest/version.txt.
     A bad archive leaves `dest` and its neighbours untouched."""
@@ -128,8 +170,31 @@ def install_zip(archive: Path, sha256: str, dest: Path, version: str | None = No
     return dest
 
 
-def run(dest: Path, version: str | None, get=selfupdate._get, fetch=resume.fetch, out=print, env=None) -> int:
-    """Install the pack of release v<version> (the installed app's version).
+def _install_release(rel: dict, dest: Path, get, fetch, out, abi: str | None = None, app_version: str = "") -> bool:
+    """Download and install one release's pack; with `abi`, only when the zip's ABI key fits (#2110). False = skipped."""
+    sha = selfupdate.parse_sums(get(rel["sums_url"], timeout=selfupdate.SUMS_TIMEOUT_S).decode("utf-8", "replace"),
+                                rel["name"])
+    if not sha:
+        raise ValueError(f"{rel['name']} is not listed in {selfupdate.SUMS_NAME}")
+    out(f"vulkan pack {rel['version']}: downloading {rel['name']}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=".vulkan-pack-dl-", dir=dest.parent))
+    try:
+        archive = fetch(rel["zip_url"], work / rel["name"], sha)
+        if abi and not _zip_compatible(archive, abi, app_version):
+            out(f"vulkan pack {rel['version']}: ABI does not match this app ({abi}); trying an older release")
+            return False
+        install_zip(archive, sha, dest, rel["version"])
+    finally:
+        shutil.rmtree(work, ignore_errors=True)  # also removes a .part left by a failed download
+    out(f"vulkan pack {rel['version']}: installed in {dest}")
+    return True
+
+
+def run(dest: Path, version: str | None, get=selfupdate._get, fetch=resume.fetch, out=print, env=None,
+        abi: str | None = None) -> int:
+    """Install the pack of release v<version> (the installed app's version). With `abi` (the app's ABI key, #2110) and
+    no release for that version (a dev build one patch ahead), install the newest release pack whose ABI key matches.
     0 = installed, or that release has no Vulkan pack (one note); 1 = failed (offline, unknown version, network,
     checksum, bad archive)."""
     env = os.environ if env is None else env
@@ -141,23 +206,18 @@ def run(dest: Path, version: str | None, get=selfupdate._get, fetch=resume.fetch
         return 1
     try:
         rel = release_assets(version, get)
+        if rel is None and abi:  # #2110: no release for this version: the newest release whose pack ABI fits
+            for cand in _newest_release_assets(get)[:3]:
+                if _install_release(cand, dest, get, fetch, out, abi, version):
+                    return 0
+            out(NO_PACK_NOTE)
+            return 0
         if rel is None or not rel["name"] or not rel["zip_url"]:
             out(NO_PACK_NOTE)
             return 0
         if not rel["sums_url"]:
             raise ValueError(f"{selfupdate.SUMS_NAME} is missing from the release: refusing an unchecked download")
-        sha = selfupdate.parse_sums(get(rel["sums_url"], timeout=selfupdate.SUMS_TIMEOUT_S).decode("utf-8", "replace"),
-                                    rel["name"])
-        if not sha:
-            raise ValueError(f"{rel['name']} is not listed in {selfupdate.SUMS_NAME}")
-        out(f"vulkan pack {rel['version']}: downloading {rel['name']}")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        work = Path(tempfile.mkdtemp(prefix=".vulkan-pack-dl-", dir=dest.parent))
-        try:
-            install_zip(fetch(rel["zip_url"], work / rel["name"], sha), sha, dest, rel["version"])
-        finally:
-            shutil.rmtree(work, ignore_errors=True)  # also removes a .part left by a failed download
-        out(f"vulkan pack {rel['version']}: installed in {dest}")
+        _install_release(rel, dest, get, fetch, out)
         return 0
     except (ValueError, PackError, OSError) as e:  # URLError / timeouts are OSError
         out(f"vulkan pack: FAIL {type(e).__name__}: {e}"[:300])
