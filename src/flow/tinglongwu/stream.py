@@ -125,11 +125,18 @@ class DraftRenderer:
     Lines are truncated to the terminal width so one draft line is exactly one row."""
 
     def __init__(self, stream=None, columns=None, enabled: bool = True):
-        self.stream = stream or sys.stdout
+        out = stream or sys.stdout
+        con = getattr(out, "draft_console", None)  # #2123: stdout is guarded (meeting mode): draw on the real one
+        self.stream = out if con is None else con.raw
         self.columns = columns or (lambda: shutil.get_terminal_size((100, 24)).columns)
         self.enabled = enabled
         self.rows = 0  # rows drawn; the cursor sits at the end of the last one
         self.lock = threading.RLock()
+        self.lines: list[str] = []  # the rows on screen now
+        self.parked: list[str] | None = None  # #2123: draft hidden by another writer; redrawn when its line ends
+        self.line_open = False  # #2123: another writer left the cursor mid-line: drafts wait for its newline
+        if con is not None:
+            con.renderer = self
 
     def _erase(self) -> str:
         if not self.rows:
@@ -139,6 +146,7 @@ class DraftRenderer:
 
     def clear(self) -> None:
         with self.lock:
+            self.parked = None
             if self.enabled and self.rows:
                 self.stream.write(self._erase())
                 self.stream.flush()
@@ -165,9 +173,82 @@ class DraftRenderer:
         if not lines:
             return  # translation-only mode and nothing translated yet: show nothing
         with self.lock:
+            if self.line_open:
+                self.parked = lines
+                return
             self.stream.write(self._erase() + "\n".join(lines))
             self.stream.flush()
-            self.rows = len(lines)
+            self.rows, self.lines = len(lines), lines
+
+    def foreign_write(self, out, s: str) -> int:
+        """#2123: another thread writes `s` to `out` (the same terminal): the draft block steps aside first, so the
+        text never lands inside it and the next redraw never erases it; the draft comes back below once that
+        writer's line is complete."""
+        with self.lock:
+            if not self.enabled:
+                return out.write(s)
+            if self.rows:
+                self.stream.write(self._erase())
+                self.stream.flush()
+                self.parked, self.rows = self.lines, 0
+            n = out.write(s)
+            if s:
+                self.line_open = not s.endswith("\n")
+            if not self.line_open and self.parked:
+                out.flush()
+                lines, self.parked = self.parked, None
+                self.stream.write("\n".join(lines))
+                self.stream.flush()
+                self.rows, self.lines = len(lines), lines
+            return n
+
+
+class DraftConsole:
+    """#2123: the process's terminal while the meeting listen side draws drafts. raw = the real stdout; renderer =
+    the DraftRenderer built on it (set by DraftRenderer itself, None until --stream starts drawing)."""
+
+    def __init__(self, raw):
+        self.raw = raw
+        self.renderer: DraftRenderer | None = None
+
+
+class GuardedStream:
+    """#2123: sys.stdout / sys.stderr in meeting mode with listen drafts: every write by the speak side (▶ lines,
+    prompts, stderr notes) goes through DraftRenderer.foreign_write. Everything else is the wrapped stream's."""
+
+    def __init__(self, raw, console: DraftConsole):
+        self._raw, self.draft_console = raw, console
+
+    def write(self, s: str) -> int:
+        r = self.draft_console.renderer
+        return self._raw.write(s) if r is None else r.foreign_write(self._raw, s)
+
+    def flush(self) -> None:
+        self._raw.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._raw, name)
+
+
+def guard_console():
+    """#2123: wrap sys.stdout and sys.stderr in GuardedStream (a DraftRenderer created afterwards draws on the real
+    stdout and registers itself). Returns restore(), which puts the original streams back."""
+    out, err = sys.stdout, sys.stderr
+    if out is None:  # pythonw: no console, nothing to guard
+        return lambda: None
+    con = DraftConsole(out)
+    g_out = sys.stdout = GuardedStream(out, con)
+    g_err = None
+    if err is not None:
+        g_err = sys.stderr = GuardedStream(err, con)
+
+    def restore() -> None:
+        if sys.stdout is g_out:
+            sys.stdout = out
+        if g_err is not None and sys.stderr is g_err:
+            sys.stderr = err
+
+    return restore
 
 
 class DraftEngine:

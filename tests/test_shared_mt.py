@@ -122,9 +122,9 @@ def test_both_mode_listen_args_go_to_the_tlwu_parser():
 
 def test_both_mode_rejects_listen_options_that_redraw_the_terminal(capsys):
     with pytest.raises(SystemExit) as e:
-        proto._main(["--mic", "--listen", "--lang", "ru", "--stream"], [])
+        proto._main(["--mic", "--listen", "--lang", "ru", "--gui"], [])
     assert e.value.code == 2
-    assert "--stream is not available next to the speak side" in capsys.readouterr().err
+    assert "--gui is not available next to the speak side" in capsys.readouterr().err  # #2123: --stream is allowed
 
 
 def test_both_mode_listen_error_is_reported_and_close_stops_the_thread(capsys):
