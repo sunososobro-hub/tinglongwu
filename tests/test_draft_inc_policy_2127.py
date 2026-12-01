@@ -82,10 +82,12 @@ def test_chat_template_is_compiled_once(monkeypatch):
 
     hymt._template.cache_clear()
     llm = Llm()
-    assert hymt.chat_prompt(llm, [{"role": "user", "content": "x"}])[0] == "<u>x<a>"
-    assert hymt.chat_prompt(llm, [{"role": "user", "content": "y"}])[0] == "<u>y<a>"
+    x, y = (hymt.chat_prompt(llm, [{"role": "user", "content": c}]) for c in "xy")
     info = hymt._template.cache_info()
-    assert (info.misses, info.hits) == (1, 1)
+    if importlib.util.find_spec("jinja2") is None:  # CI's base install: no jinja2, the caller translates in full
+        assert (x, y, info.hits) == (None, None, 0)
+    else:
+        assert (x[0], y[0], info.misses, info.hits) == ("<u>x<a>", "<u>y<a>", 1, 1)
 
 
 def _bench():
