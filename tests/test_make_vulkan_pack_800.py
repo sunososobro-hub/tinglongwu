@@ -45,9 +45,10 @@ def test_zip_unpacks_into_a_folder_vulkan_pack_dir_accepts(tmp_path):
     assert (folder / "version.txt").read_text("utf-8").strip() == APP_VERSION  # #915: what #909 checks
 
 
-def test_check_rejects_a_pack_built_for_another_version(tmp_path, capsys):
+def test_check_rejects_a_pack_built_for_another_abi(tmp_path, capsys, monkeypatch):
     m = _mod()
-    other = m.build(_lib(tmp_path), tmp_path / "out", APP_VERSION + ".0")  # #909: stale pack -> CPU build
+    monkeypatch.setattr(m, "llama_pin", lambda *a: "0.0.1")  # #909 / #2110: a pack for another llama.cpp build -> CPU
+    other = m.build(_lib(tmp_path), tmp_path / "out", APP_VERSION)
     assert m.main(["--check", str(other)]) == 1
 
 
@@ -57,7 +58,7 @@ def test_layout_is_flat_dlls_plus_manifest_version_and_nothing_else(tmp_path):
     names = m.layout(zpath)
     assert names == sorted(names)
     assert set(names) == {"llama.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "ggml-vulkan.dll", m.MANIFEST_NAME,
-                          m.VERSION_FILE}
+                          m.VERSION_FILE, m.ABI_FILE}
     assert all("/" not in n for n in names)  # nothing in a subfolder: vulkan_pack_dir looks at the top level
 
 
