@@ -204,6 +204,33 @@ class LocalAgreement:
         return join_tokens(self.confirmed, cjk), join_tokens(cur[len(self.confirmed):], cjk)
 
 
+class AgreementCommit:
+    """#2126 LocalAgreement-2 commit (spike, TLWU_LA_COMMIT=1): after the committed prefix, the words two consecutive
+    partial decodes agree on are committed. The committed prefix never shrinks: a hypothesis that contradicts it
+    commits nothing (and the next one is compared with that hypothesis)."""
+
+    def __init__(self):
+        self.prev: list[str] = []
+        self.committed: list[str] = []
+
+    def update(self, text: str, cjk: bool = False) -> str:
+        """Feed the next partial hypothesis; returns the committed text."""
+        cur, c = tokens(text, cjk), self.committed
+        if self.prev[:len(c)] == c and cur[:len(c)] == c:
+            n = len(c)
+            for a, b in zip(self.prev[n:], cur[n:]):
+                if a != b:
+                    break
+                n += 1
+            self.committed = cur[:n]
+        self.prev = cur
+        return join_tokens(self.committed, cjk)
+
+
+def la_commit_default() -> bool:
+    return os.environ.get("TLWU_LA_COMMIT", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def display_width(s: str) -> int:
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
 
@@ -363,7 +390,7 @@ class DraftEngine:
     def __init__(self, asr, translator, renderer: DraftRenderer, live, tgt: str,
                  interval: float = DRAFT_INTERVAL, clock=time.monotonic, show_src: bool = False,
                  min_chars: int = TRANSLATE_MIN_CHARS, min_gap: float = TRANSLATE_MIN_GAP, log=None,
-                 mask_k: int = MASK_K, incremental: bool | None = None):
+                 mask_k: int = MASK_K, incremental: bool | None = None, la_commit: bool | None = None):
         self.asr, self.translator, self.renderer, self.live, self.tgt = asr, translator, renderer, live, tgt
         self.interval, self.clock, self.show_src = interval, clock, show_src
         self.min_chars, self.min_gap, self.log = min_chars, min_gap, log  # log(str) = --debug-latency sink
@@ -394,6 +421,9 @@ class DraftEngine:
         self.mask_k = mask_k
         # #2127: forced-prefix drafts (flag, default off); finals are never affected
         self.inc = incremental_from_env() if (incremental_default() if incremental is None else incremental) else None
+        # #2126: LocalAgreement-2 committed source per segment epoch, forced into its final ASR (flag, default off)
+        self.commit = AgreementCommit() if (la_commit_default() if la_commit is None else la_commit) else None
+        self.commits: dict[int, tuple[str, str]] = {}  # epoch -> (committed text, lang)
         # held() -> (text, lang): ASR text the sentence merger still holds (set by pipeline.run). The draft translates
         # it together with the live partial, so it stays on screen until the whole-sentence final replaces it (#273)
         self.held = None
@@ -443,6 +473,8 @@ class DraftEngine:
                 self._t_translated = -1e9
                 if getattr(self, "inc", None) is not None:
                     self.inc.reset()
+                if getattr(self, "commit", None) is not None:
+                    self.commit = AgreementCommit()
             self.starts.setdefault(epoch, now - len(audio) / SAMPLE_RATE)
             t = self.asr.partial(np.asarray(audio))
         finally:
@@ -454,6 +486,10 @@ class DraftEngine:
         t.lang = script_lang(t.text, t.lang)  # kana labelled zh is Japanese (#86)
         cjk = is_cjk_text(t.text, t.lang)
         conf, tail = self.agree.update(t.text, cjk)
+        if getattr(self, "commit", None) is not None:
+            done = self.commit.update(t.text, cjk)
+            if done:
+                self.commits[epoch] = (done, t.lang)
         text = self._with_held(mask_tail(conf, tail, cjk, self.mask_k), t.lang, cjk)
         if self.can_translate(t.lang) and text != self._translated and self._due(text):
             with self._slot_lock:
@@ -463,6 +499,16 @@ class DraftEngine:
                 self._slot = (epoch, text, t.lang, committed)
         self._render((epoch, conf, tail, t.lang))
         return True
+
+    def committed_for(self, epoch: int | None) -> tuple[str, str] | None:
+        """#2126: (committed text, lang) of segment `epoch` for its final ASR, or None. Taken once; older epochs
+        are dropped with it."""
+        if epoch is None or getattr(self, "commit", None) is None:
+            return None
+        got = self.commits.pop(epoch, None)
+        for e in [e for e in self.commits if e < epoch]:
+            del self.commits[e]
+        return got
 
     def _with_held(self, text: str, lang: str, cjk: bool) -> str:
         """Prefix the merger's held text (same language), minus the words the new segment repeats (VAD overlap)."""
