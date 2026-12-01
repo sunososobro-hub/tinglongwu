@@ -8,6 +8,7 @@ builds the same router with its own no-fallback base (#331).
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import os
 import re
@@ -199,6 +200,14 @@ def _special_text(llm, tok: int) -> str:
         return llm.detokenize([tok], special=True).decode("utf-8", "ignore")
 
 
+@functools.lru_cache(maxsize=4)
+def _template(tpl: str):
+    """#2127 r2: the GGUF chat template compiled once (a draft pass used to recompile it every time)."""
+    from jinja2.sandbox import ImmutableSandboxedEnvironment
+
+    return ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True).from_string(tpl)
+
+
 def chat_prompt(llm, msgs) -> tuple[str, str] | None:
     """#2127: (prompt text, eos text) exactly as llama-cpp-python's Jinja chat handler builds it from the GGUF's
     chat template (add_generation_prompt), so a forced answer prefix can be appended; None when it cannot be built."""
@@ -207,11 +216,8 @@ def chat_prompt(llm, msgs) -> tuple[str, str] | None:
         tpl = (inner.metadata or {}).get("tokenizer.chat_template")
         if not tpl:
             return None
-        from jinja2.sandbox import ImmutableSandboxedEnvironment
-
         eos, bos = _special_text(inner, inner.token_eos()), _special_text(inner, inner.token_bos())
-        env = ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True)
-        prompt = env.from_string(tpl).render(messages=msgs, eos_token=eos, bos_token=bos, add_generation_prompt=True)
+        prompt = _template(tpl).render(messages=msgs, eos_token=eos, bos_token=bos, add_generation_prompt=True)
         return prompt, eos
     except Exception:  # noqa: BLE001 - no jinja2 / odd template: the caller translates in full
         return None

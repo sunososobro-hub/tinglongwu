@@ -19,7 +19,7 @@ concurrency:
 jobs:
   baseline:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       WHISPER: small
       TLWU_CPU_THREADS: "4"
@@ -46,7 +46,9 @@ jobs:
           pip install -r requirements/requirements-llama-cpu.txt --only-binary=:all:
           pip install "sacrebleu==2.6.0"
       - name: Paths
-        run: echo "TLWU_MODELS=$HOME/tlwu-models" >> "$GITHUB_ENV"
+        run: |
+          echo "TLWU_MODELS=$HOME/tlwu-models" >> "$GITHUB_ENV"
+          echo "BENCH=$HOME/bench" >> "$GITHUB_ENV"
       - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
@@ -58,13 +60,21 @@ jobs:
       - name: Smoke clips (FLEURS, pinned by sha256 in eval/ci_smoke.json)
         run: |
           if [ -f eval_data/smoke/manifest.jsonl ]; then echo "cached"; else python scripts/bench/make_ci_smoke.py --out eval_data/smoke; fi
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/bench/flores200_dataset
+          key: draft-inc-flores-v1-${{ hashFiles('scripts/bench/fetch_data.py') }}
+      - name: FLORES-200 devtest (r2, 20 more sentences per language)
+        run: |
+          if [ -d "$BENCH/flores200_dataset/devtest" ]; then echo "cached"; else python scripts/bench/fetch_data.py --out "$BENCH" --fleurs ""; fi
       - name: Incremental vs full drafts
         run: |
           mkdir -p out
           {
             echo "## draft-inc-bench (#2127) $(git rev-parse --short HEAD), CPU ${TLWU_CPU_THREADS} threads, $(nproc) cores"
             echo
-            python scripts/bench/draft_inc_bench.py --data eval_data/smoke --models-dir "$TLWU_MODELS" --langs ru,en --out out/draft_inc.json
+            python scripts/bench/draft_inc_bench.py --data eval_data/smoke --models-dir "$TLWU_MODELS" --langs ru,en \
+              --flores "$BENCH/flores200_dataset" --limit 20 --out out/draft_inc.json
           } > out/summary.md
           cat out/summary.md | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Post the table on #2127
