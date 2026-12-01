@@ -113,7 +113,6 @@ while :; do
   m M_OPT_UILANG "$(mp M_LANGNAME)"
   [ "$IS_MAC" = "1" ] || m M_OPT_ASR
   [ "$IS_MAC" = "1" ] || m M_OPT_ORIGVOICE "$(tlwu_original_voice_label)"   # #2104
-  m M_OPT_GUI
   read -rp "> " pick || exit 0
   case "$pick" in
     ""|1) mode=2; BOTH=1 ;;
