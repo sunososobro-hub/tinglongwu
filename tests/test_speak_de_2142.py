@@ -99,7 +99,7 @@ def test_de_piper_uses_tts_python_not_vosk_python(monkeypatch):  # #2148
 def test_de_voice_failure_hint_names_de_not_ru(monkeypatch, tmp_path):  # #2148
     from types import SimpleNamespace
 
-    from tinglongwu import reverse, voice
+    from tinglongwu import voice
     from tinglongwu.reverse import proto, tts_client
 
     class P:
