@@ -432,7 +432,7 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
             tts_done = t_mt
             for k, sent in enumerate([] if tts is None else split_sentences(ru), 1):
                 pcm, sr_out, done = [], 24000, None
-                for ev, data in tts.speak(sent):
+                for ev, data in (tts.speak(sent, lang="de") if tgt == "de" and isinstance(tts, FollowTTS) else tts.speak(sent)):
                     if ev["t"] == "chunk":
                         if first_audio is None:
                             first_audio = time.perf_counter() - t0

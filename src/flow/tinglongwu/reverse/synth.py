@@ -22,7 +22,8 @@ def _file_items(wavs, sf, asr):
 VOICE_ENGINES = ("vosk", "kokoro")  # engines with built-in voices (v0-v4 switch)
 
 
-def _synth_sentences(tts, ru: str, stats: list | None = None, clock=None, on_first=None, info: dict | None = None):
+def _synth_sentences(tts, ru: str, stats: list | None = None, clock=None, on_first=None, info: dict | None = None,
+                     lang: str | None = None):
     """Yield (audio, sr) one piece at a time, so the first piece can play while the rest is synthesized. #207: the
     first piece is a short clause (PiecePlanner), so the first audio does not wait for a long first sentence; each
     later piece is sized from this worker's measured speed (chars/s) so it is ready before the audio queued ahead
@@ -45,7 +46,8 @@ def _synth_sentences(tts, ru: str, stats: list | None = None, clock=None, on_fir
         pcm, sr_out = [], 24000
         if info is not None:
             info["pieces"] += 1
-        for ev, data in tts.speak(tts_text(sent)):
+        for ev, data in (tts.speak(tts_text(sent), lang=lang) if lang == "de" and isinstance(tts, FollowTTS)
+                         else tts.speak(tts_text(sent))):
             if ev["t"] == "chunk":
                 if data:
                     pcm.append(np.frombuffer(data, dtype=np.float32))
@@ -91,9 +93,9 @@ def _make_synth(tts):
     sent as soon as it exists, so sentence 1 plays while the rest is still synthesized (#139)."""
     infos: dict = {}  # ru text -> info of its latest synthesis (#368: why no audio)
 
-    def synth(ru: str):
+    def synth(ru: str, lang: str | None = None):
         info = infos[ru] = {}
-        return _synth_sentences(tts, ru, info=info)
+        return _synth_sentences(tts, ru, info=info, lang=lang)
 
     synth.no_audio_reason = lambda ru: no_audio_reason(infos.get(ru) or {})  # type: ignore[attr-defined]
     return synth
