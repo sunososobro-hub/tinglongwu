@@ -180,3 +180,28 @@ def format_report(rep: dict) -> str:
     d = rep["detector"]
     lines += ["", f"detector: cut-off lines marked {d['cut_marked']}, complete lines marked {d['complete_marked']}"]
     return "\n".join(lines)
+
+
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def format_case_diff(off: dict, on: dict, prefix: str = "") -> str:
+    """#2072: per-case MT output with the built-in term tables off and on (two `run` reports of the same set), for
+    the cases whose id starts with `prefix`, so a PR can show the measured before / after of a glossary change.
+    `invented` = a `bad` word (or invented content) in the output."""
+    off_rows = {r["id"]: r for r in off["cases"]}
+    lines = ["case | condition | tables off | tables on | invented off -> on", "---|---|---|---|---"]
+    n = 0
+    for r in on["cases"]:
+        if not r["id"].startswith(prefix) or r["id"] not in off_rows:
+            continue
+        n += 1
+        o = off_rows[r["id"]]
+        for cond in ("baseline", "context"):
+            lines.append(f"{r['id']} | {cond} | {_cell(o['out'][cond])} | {_cell(r['out'][cond])} | "
+                         f"{'yes' if o[cond]['invented'] else 'no'} -> {'yes' if r[cond]['invented'] else 'no'}")
+    if not n:
+        raise ValueError(f"no case id starts with {prefix!r} in both reports")
+    return "\n".join(lines)
+

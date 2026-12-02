@@ -61,6 +61,9 @@ jobs:
             python -m tlwu_eval --fragment-cases eval/fragment_cases.jsonl --term-scenario "$scen" --device cpu --models-dir "$TLWU_MODELS" --out "out/fragments_$scen.json" | tee "out/report_$scen.md"
             { echo "### $label"; echo; cat "out/report_$scen.md"; echo; } >> "$GITHUB_STEP_SUMMARY"
           done
+          # #2072: the zh->en debugging verbs case by case, so a glossary PR shows the measured MT before / after.
+          python -m tlwu_eval --fragments-diff out/fragments_none.json out/fragments_default.json --case-prefix polysemy-zh | tee out/diff_polysemy_zh.md
+          { echo "### zh->en polysemy, term tables off -> on"; echo; cat out/diff_polysemy_zh.md; echo; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
