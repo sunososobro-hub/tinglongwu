@@ -348,6 +348,9 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
                 factories["ru"] = lambda: TTSClient(a.vosk_python or a.tts_python, a.vosk_model,
                                                     getattr(a, "ru_engine", "vosk"),
                                                     4 if a.speaker is None else a.speaker)
+            if getattr(a, "de_model", None):  # #2145: German Piper voice installed
+                factories["de"] = lambda: TTSClient(a.vosk_python or a.tts_python, a.de_model, "piper",
+                                                    0 if a.speaker is None else a.speaker, "de")
             tts = FollowTTS(factories)
             tts.client("en")  # default language up front; ru loads when the other side first speaks it
             if a.speaker is not None:
