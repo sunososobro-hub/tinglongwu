@@ -35,6 +35,22 @@ from .translator import (HYMT_CPU_NOTE, _mt_kind, _NoFallback, _router_warn, _Un
                          build_translator, choose_speak_mt)
 
 
+def follow_tts_factories(a) -> dict:
+    """Per-language TTSClient factories for `--to follow` (#2148: de Piper runs in the TTS venv, like en)."""
+    from .tts_client import TTSClient
+
+    factories = {"en": lambda: TTSClient(a.tts_python, a.tts_model, "kokoro",
+                                         0 if a.speaker is None else a.speaker)}
+    if getattr(a, "ru_voice", True):
+        factories["ru"] = lambda: TTSClient(a.vosk_python or a.tts_python, a.vosk_model,
+                                            getattr(a, "ru_engine", "vosk"),
+                                            4 if a.speaker is None else a.speaker)
+    if getattr(a, "de_model", None):  # #2145: German Piper voice installed
+        factories["de"] = lambda: TTSClient(a.tts_python, a.de_model, "piper",
+                                            0 if a.speaker is None else a.speaker, "de")
+    return factories
+
+
 def _live_main(a, asr, mt, tts, player, previewer, confirm, res) -> None:
     """Mic (or #434: --input X --paced, a file in real time) -> VAD segments -> Whisper(zh) -> same pipeline.
     Ctrl+C stops capture and kills the TTS subprocess. a.on_record (#434 --latency-jsonl): one record per line."""
@@ -342,12 +358,7 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
         res["vram_mib"]["after_mt"] = vram_used_mib()
         t = time.perf_counter()
         if a.to == "follow" and not a.no_tts:
-            factories = {"en": lambda: TTSClient(a.tts_python, a.tts_model, "kokoro",
-                                                 0 if a.speaker is None else a.speaker)}
-            if getattr(a, "ru_voice", True):
-                factories["ru"] = lambda: TTSClient(a.vosk_python or a.tts_python, a.vosk_model,
-                                                    getattr(a, "ru_engine", "vosk"),
-                                                    4 if a.speaker is None else a.speaker)
+            factories = follow_tts_factories(a)
             tts = FollowTTS(factories)
             tts.client("en")  # default language up front; ru loads when the other side first speaks it
             if a.speaker is not None:
@@ -432,7 +443,7 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
             tts_done = t_mt
             for k, sent in enumerate([] if tts is None else split_sentences(ru), 1):
                 pcm, sr_out, done = [], 24000, None
-                for ev, data in tts.speak(sent):
+                for ev, data in (tts.speak(sent, lang="de") if tgt == "de" and isinstance(tts, FollowTTS) else tts.speak(sent)):
                     if ev["t"] == "chunk":
                         if first_audio is None:
                             first_audio = time.perf_counter() - t0

@@ -167,7 +167,7 @@ def _run_auto_live(items, mt, tts, player, res, lang="ru", lat=None, show_lat=Fa
         shown, first_audio = stamp(), None
         t0, sent = lat.clock(), 0
         gaps, stats, info = GapMeter(lat.clock), [], {}
-        for audio, sr in _synth_sentences(tts, ru, stats, info=info):
+        for audio, sr in _synth_sentences(tts, ru, stats, info=info, lang=lg):
             if not sent:
                 lat.set("tts", lat.clock() - t0)
                 print(timing_line(lat.t), flush=True)  # #186: first audio is out; one line under the translation

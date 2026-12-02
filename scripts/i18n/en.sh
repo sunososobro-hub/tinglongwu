@@ -6,6 +6,7 @@ M_LN_auto='Auto (JA/EN/RU)'; M_LN_en='English'; M_LN_ru='Russian'; M_LN_ja='Japa
 M_LN_ko='Korean'; M_LN_de='German'; M_LN_fr='French'; M_LN_es='Spanish'
 M_ON='on'; M_OFF='off'
 M_NO_WHISPER='No speech model %s yet.'
+M_NO_PIPER_DE='(German voice missing: run  tlwu-setup --piper-de  to hear German; subtitles only for now)'
 M_UNSUPPORTED='(%s not supported yet)'
 M_HEAD='tinglongWu    other side speaks: %s    (press L to change)'
 M_OPT_MEET='  1) Meeting  listen + speak, into Meet (wear a headset)%s'

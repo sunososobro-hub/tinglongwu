@@ -27,10 +27,12 @@ def resolve_tts_engine(a) -> None:
     stated model license): an explicit --tts-model that holds a Piper voice, or with no --tts-model the installed
     `tlwu-setup --piper-ru` voice; otherwise Vosk, as before (other targets still need --tts-engine kokoro).
     --to follow: the Russian worker is Piper when --vosk-model is a Piper voice (or is empty and one is installed)."""
-    from ..models import default_piper_ru, default_vosk_ru, piper_onnx
+    from ..models import default_piper_de, default_piper_ru, default_vosk_ru, piper_onnx
 
     mdir = getattr(a, "models_dir", None)
     if a.to == "follow":
+        d_de = default_piper_de(mdir)  # #2145: opt-in German voice; absent = German stays subtitles-only
+        a.de_model = str(d_de) if d_de else None
         if not a.vosk_model and (d := default_piper_ru(mdir) or default_vosk_ru(mdir)):
             a.vosk_model = str(d)
         a.ru_engine = "piper" if piper_onnx(a.vosk_model) else "vosk"
@@ -59,9 +61,9 @@ def check_args(a) -> str | None:
         return f"--pause/--end-silence takes {PAUSE_MIN}-{PAUSE_MAX} seconds, got {pause}"
     resolve_tts_engine(a)
     langs = tuple(x.strip() for x in getattr(a, "follow_langs", "en,ru").split(",") if x.strip())
-    bad = [x for x in langs if x not in ("en", "ru", "ja")]
+    bad = [x for x in langs if x not in ("en", "ru", "ja", "de")]
     if bad or not langs:
-        return f"--follow-langs takes en, ru, ja (comma separated), got {a.follow_langs!r}"
+        return f"--follow-langs takes en, ru, ja, de (comma separated), got {a.follow_langs!r}"
     a.follow_set = langs
     a.ru_voice = getattr(a, "ru_voice", True)  # check_args may run twice; never re-enable
     src = getattr(a, "src", "zh")

@@ -10,6 +10,11 @@ and a release without it stays a draft.
 - Subtitles appear faster on laptops without an NVIDIA card.
 -->
 
+## v0.5.15
+- Speak mode can now translate into German, with a German voice (install it with tlwu-setup --piper-de).
+- Coughs are no longer picked up and translated in speak mode.
+- Live draft subtitles (--stream) no longer slow down the final subtitle lines.
+
 ## v0.5.14
 - Meeting mode no longer translates the other side's voice when it leaks from your headset into your mic (turn off with --no-leak-guard).
 - Meeting mode can now show live draft subtitles for the other side with --stream.

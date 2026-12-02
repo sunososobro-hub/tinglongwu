@@ -4,6 +4,7 @@ M_LN_auto='自動（日/英/俄）'; M_LN_en='英文'; M_LN_ru='俄文'; M_LN_ja
 M_LN_ko='韓文'; M_LN_de='德文'; M_LN_fr='法文'; M_LN_es='西文'
 M_ON='開'; M_OFF='關'
 M_NO_WHISPER='還沒有語音模型 %s。'
+M_NO_PIPER_DE='（尚未安裝德語語音：請執行  tlwu-setup --piper-de  才能說德語，目前只有字幕）'
 M_UNSUPPORTED='（%s暫不支援）'
 M_HEAD='tinglongWu    對方語言：%s    （按 L 可改語言）'
 M_OPT_MEET='  1) 開會  聽＋說，送進 Meet（要戴耳機麥克風）%s'

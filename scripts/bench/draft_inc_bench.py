@@ -2,11 +2,14 @@
 
 Each reference sentence is replayed as growing partial hypotheses (+STEP words per pass, like a Whisper partial
 about every 0.6 s); the draft source per pass is built exactly as stream.DraftEngine does (LocalAgreement +
-mask_tail). Mode "full" translates every draft from scratch; mode "inc" forces the agreed target prefix
-(stream.IncrementalDraft). Reported: draft MT ms per pass (p50 / p95) and chrF of the last draft vs. the final
-line (the normal full translation of the whole sentence).
+mask_tail). Mode "full" translates every draft from scratch; every other mode is a stream.IncrementalDraft
+policy (`agree`, `clause`, `prev`, optionally `:<rollback>`, e.g. `prev:2`) that forces a target prefix.
+Reported per mode: draft MT ms per pass (p50 / p95) and chrF of the last draft vs. the final line (the normal full
+translation of the whole sentence). r2: --flores adds the first --limit FLORES-200 devtest sentences per language
+(the 5 smoke sentences alone are too few for a chrF difference).
 
-  python scripts/bench/draft_inc_bench.py --data eval_data/smoke --models-dir ~/tlwu-models --langs ru,en
+  python scripts/bench/draft_inc_bench.py --data eval_data/smoke --models-dir ~/tlwu-models --langs ru,en \
+      [--flores DATA/flores200_dataset --limit 20] [--modes full,agree,clause,prev:2,prev:4]
 """
 from __future__ import annotations
 
@@ -33,10 +36,28 @@ def passes(sentence: str, lang: str):
         yield mask_tail(conf, tail, cjk), conf
 
 
-def run_mode(hy, sentences, lang: str, tgt: str, incremental: bool):
+FLORES = {"ru": "rus_Cyrl", "en": "eng_Latn"}
+
+
+def make_inc(mode: str) -> IncrementalDraft | None:
+    """None for "full", else the IncrementalDraft for "<policy>[:<rollback>]"."""
+    if mode == "full":
+        return None
+    policy, _, n = mode.partition(":")
+    return IncrementalDraft(policy, int(n or 0))
+
+
+def flores_sentences(root: str | None, lang: str, limit: int) -> list[str]:
+    if not root or lang not in FLORES:
+        return []
+    path = Path(root) / "devtest" / f"{FLORES[lang]}.devtest"
+    return [x for x in path.read_text(encoding="utf-8").splitlines() if x.strip()][:limit]
+
+
+def run_mode(hy, sentences, lang: str, tgt: str, mode: str):
     ms, last = [], []
     for s in sentences:
-        inc = IncrementalDraft() if incremental else None
+        inc = make_inc(mode)
         out, prev = "", None
         for text, conf in passes(s, lang):
             if text == prev:
@@ -67,7 +88,15 @@ def main() -> int:
     ap.add_argument("--langs", default="ru,en")
     ap.add_argument("--tgt", default="zh")
     ap.add_argument("--out", default="draft_inc.json")
+    ap.add_argument("--flores", help="FLORES-200 dataset dir (fetch_data.py --fleurs '')")
+    ap.add_argument("--limit", type=int, default=20, help="FLORES sentences per language")
+    ap.add_argument("--modes", default="full,agree,clause,prev:2,prev:4", help="full first, then IncrementalDraft policies")
     a = ap.parse_args()
+    modes = [m.strip() for m in a.modes.split(",") if m.strip()]
+    if modes[0] != "full":
+        modes.insert(0, "full")
+    for m in modes:
+        make_inc(m)  # a bad policy fails here, before the model loads
     from sacrebleu.metrics import CHRF
 
     rows = [json.loads(x) for x in (Path(a.data) / "manifest.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
@@ -75,18 +104,22 @@ def main() -> int:
     lines = ["| src | mode | passes | MT ms/pass p50 | p95 | chrF last draft vs final |", "|---|---|---|---|---|---|"]
     result = {}
     for lang in a.langs.split(","):
-        sents = [r["ref_text"] for r in rows if r["lang"] == lang]
+        sents = [r["ref_text"] for r in rows if r["lang"] == lang] + flores_sentences(a.flores, lang, a.limit)
         finals = [hy.translate(s, lang, a.tgt).text for s in sents]
         hy.history.clear()
         res = {}
-        for mode in ("full", "inc"):
-            ms, last = run_mode(hy, sents, lang, a.tgt, mode == "inc")
+        for mode in modes:
+            ms, last = run_mode(hy, sents, lang, a.tgt, mode)
             chrf = CHRF().corpus_score(last, [finals]).score
             res[mode] = {"passes": len(ms), "p50": pct(ms, 0.5), "p95": pct(ms, 0.95), "chrf": round(chrf, 2)}
-            lines.append(f"| {lang} | {mode} | {len(ms)} | {res[mode]['p50']:.0f} | {res[mode]['p95']:.0f} | {chrf:.2f} |")
-        drop = 1 - res["inc"]["p50"] / res["full"]["p50"] if res["full"]["p50"] else 0.0
-        res["p50_drop"], res["chrf_drop"] = round(drop, 3), round(res["full"]["chrf"] - res["inc"]["chrf"], 2)
-        lines.append(f"| {lang} | **inc vs full** | | **{drop:.0%} faster** | | **{-res['chrf_drop']:+.2f}** |")
+            if mode != "full":
+                full = res["full"]
+                drop = 1 - res[mode]["p50"] / full["p50"] if full["p50"] else 0.0
+                res[mode]["p50_drop"], res[mode]["chrf_drop"] = round(drop, 3), round(full["chrf"] - chrf, 2)
+            vs = (f" ({res[mode]['p50_drop']:.0%} faster, chrF {-res[mode]['chrf_drop']:+.2f})"
+                  if mode != "full" else "")
+            lines.append(f"| {lang} ({len(sents)}) | {mode}{vs} | {len(ms)} | {res[mode]['p50']:.0f} "
+                         f"| {res[mode]['p95']:.0f} | {chrf:.2f} |")
         result[lang] = res
     Path(a.out).write_text(json.dumps(result, indent=1), encoding="utf-8")
     print("\n".join(lines))

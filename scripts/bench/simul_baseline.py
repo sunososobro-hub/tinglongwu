@@ -72,13 +72,18 @@ def markdown(s: dict, label: str) -> str:
 
 
 def tlwu_cmd(audio, lang: str, jsonl, to: str = "zh", device: str = "cpu", engine=None, model=None,
-             models_dir=None, stream: bool = False) -> list[str]:
-    """The paced replay command; with `stream` it is wrapped in `script` (util-linux) to get a pseudo terminal."""
+             models_dir=None, stream: bool = False, clause_cut=None, max_wait=None) -> list[str]:
+    """The paced replay command; with `stream` it is wrapped in `script` (util-linux) to get a pseudo terminal.
+
+    `clause_cut` / `max_wait` pass through to the CLI for the #2124 A/B (unset = the meeting preset as is)."""
     cmd = [sys.executable, "-m", "tinglongwu", "--file", str(audio), "--lang", lang, "--to", to,
            "--device", device, "--preset", "meeting", "--paced", "--latency-jsonl", str(jsonl)]
     for flag, val in (("--engine", engine), ("--model", model), ("--models-dir", models_dir)):
         if val:
             cmd += [flag, str(val)]
+    for flag, val in (("--clause-cut", clause_cut), ("--max-wait", max_wait)):
+        if val is not None:
+            cmd += [flag, f"{val:g}"]
     if stream:
         cmd.append("--stream")
         return ["script", "-qefc", shlex.join(cmd), "/dev/null"]
@@ -118,6 +123,8 @@ def main(argv=None) -> int:
     r.add_argument("--model")
     r.add_argument("--models-dir")
     r.add_argument("--stream", action="store_true")
+    r.add_argument("--clause-cut", type=int, help="pass --clause-cut N to tinglongwu (A/B arm of #2124)")
+    r.add_argument("--max-wait", type=float, help="pass --max-wait S to tinglongwu (overrides the meeting preset)")
     s = sub.add_parser("summary")
     s.add_argument("jsonl", nargs="+")
     s.add_argument("--label", default="baseline")
@@ -136,7 +143,7 @@ def main(argv=None) -> int:
     for i in range(1, a.runs + 1):
         jsonl = out / f"run{i:02d}.jsonl"
         cmd = tlwu_cmd(Path(a.audio).resolve(), a.lang, jsonl.resolve(), a.to, a.device, a.engine, a.model,
-                       Path(a.models_dir).resolve() if a.models_dir else None, a.stream)
+                       Path(a.models_dir).resolve() if a.models_dir else None, a.stream, a.clause_cut, a.max_wait)
         rc = subprocess.run(cmd, stdout=subprocess.DEVNULL, check=False).returncode
         print(f"run {i}/{a.runs}: rc={rc} lines={len(load([jsonl])[0]) if jsonl.exists() else 0}", flush=True)
         failed += rc != 0

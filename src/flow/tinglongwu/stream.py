@@ -53,24 +53,56 @@ def _agreed_prefix(a: str, b: str, cjk: bool) -> str:
     out = a[:n]
     if not cjk and out[-1:].isalnum() and any(x[n:n + 1].isalnum() for x in (a, b)):
         out = out[:max(out.rfind(" "), 0)]  # a word was cut in the middle: drop it
-    while out and (out[-1].isspace() or unicodedata.category(out[-1]).startswith("P")):
-        out = out[:-1]
-    return out
+    return _strip_tail(out)
+
+
+CLAUSE_MARKS = "，、；：,;:"  # #2127 policy "clause": a forced prefix ends only after one of these
+
+
+def _strip_tail(s: str) -> str:
+    while s and (s[-1].isspace() or unicodedata.category(s[-1]).startswith("P")):
+        s = s[:-1]
+    return s
+
+
+def _roll_back(s: str, n: int, cjk: bool) -> str:
+    """`s` without trailing punctuation / spaces, then without its last `n` characters (CJK target) or words."""
+    s = _strip_tail(s)
+    if n > 0:
+        s = s[:-n] if cjk else " ".join(s.split(" ")[:-n])
+    return _strip_tail(s)
+
+
+def _to_clause(s: str) -> str:
+    """`s` cut back to just after its last clause mark (comma, semicolon, colon); "" when it has none."""
+    i = max(s.rfind(c) for c in CLAUSE_MARKS)
+    return s[:i + 1] if i >= 0 else ""
+
+
+INC_POLICIES = ("agree", "clause", "prev")
 
 
 class IncrementalDraft:
     """#2127 incremental draft MT (default off: --draft-incremental or TLWU_DRAFT_INCREMENTAL=1). Wait-k style on
-    the committed source prefix: while the committed source only grows, the target prefix two consecutive drafts
-    agree on is forced as the start of the next answer, so the engine only generates the new tail. When the
-    committed source changed (not an extension) or nothing is committed, the next draft is a full translation."""
+    the committed source prefix: while the committed source only grows, a target prefix is forced as the start of
+    the next answer, so the engine only generates the new tail. When the committed source changed (not an
+    extension) or nothing is committed, the next draft is a full translation.
+    Policies (TLWU_DRAFT_INC_POLICY, #2127 r2, picked by scripts/bench/draft_inc_bench.py data):
+      agree  - the target prefix two consecutive drafts agree on (from the 3rd committed draft on);
+      clause - the common prefix of the last two drafts cut back to its last clause mark (fewer locked-in guesses);
+      prev   - the previous draft minus its last `rollback` characters / words (from the 2nd committed draft on).
+    `rollback` also trims the agree prefix (not clause)."""
 
-    def __init__(self):
+    def __init__(self, policy: str = "agree", rollback: int = 0):
+        if policy not in INC_POLICIES:
+            raise ValueError(f"draft-incremental policy {policy!r}: one of {', '.join(INC_POLICIES)}")
+        self.policy, self.rollback = policy, max(0, int(rollback))
         self.reset()
 
     def reset(self) -> None:
         self.src = ""  # committed source the last draft was made with
         self.raw = ""  # that draft's raw answer
-        self.prefix = ""  # agreed raw target prefix forced into the next draft
+        self.prefix = ""  # raw target prefix forced into the next draft
 
     def prefix_for(self, committed: str) -> str:
         if not committed or (self.src and not committed.startswith(self.src)):
@@ -78,18 +110,38 @@ class IncrementalDraft:
             return ""
         return self.prefix
 
+    def _candidate(self, raw: str, cjk_tgt: bool) -> str | None:
+        if self.policy == "prev":
+            return _roll_back(raw, self.rollback, cjk_tgt)
+        if not self.raw:
+            return None  # agreement needs two drafts
+        if self.policy == "clause":  # on the raw common prefix: a clause mark at its end counts
+            return _to_clause(os.path.commonprefix([self.raw, raw]))
+        return _roll_back(_agreed_prefix(self.raw, raw, cjk_tgt), self.rollback, cjk_tgt)
+
     def done(self, committed: str, raw: str | None, cjk_tgt: bool) -> None:
         if raw is None or not committed:
             self.reset()  # engine cannot continue a prefix, or nothing committed: stay on full translations
             return
-        if self.raw:
-            agreed = _agreed_prefix(self.raw, raw, cjk_tgt)
-            self.prefix = agreed if len(agreed) >= len(self.prefix) or not raw.startswith(self.prefix) else self.prefix
+        cand = self._candidate(raw, cjk_tgt)
+        if cand is not None:
+            self.prefix = cand if len(cand) >= len(self.prefix) or not raw.startswith(self.prefix) else self.prefix
         self.src, self.raw = committed, raw
 
 
 def incremental_default() -> bool:
     return os.environ.get("TLWU_DRAFT_INCREMENTAL", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def incremental_from_env() -> IncrementalDraft:
+    """TLWU_DRAFT_INC_POLICY = agree (default) | clause | prev, optionally `:<rollback>` (e.g. prev:2); a bad
+    value falls back to agree."""
+    spec = os.environ.get("TLWU_DRAFT_INC_POLICY", "").strip().lower() or "agree"
+    policy, _, n = spec.partition(":")
+    try:
+        return IncrementalDraft(policy, int(n or 0))
+    except ValueError:
+        return IncrementalDraft()
 
 
 def enable_vt() -> bool:
@@ -150,6 +202,33 @@ class LocalAgreement:
         self.confirmed = cur[:max(n, len(c))] if cur[:len(c)] == c else cur[:n]
         self.prev = cur
         return join_tokens(self.confirmed, cjk), join_tokens(cur[len(self.confirmed):], cjk)
+
+
+class AgreementCommit:
+    """#2126 LocalAgreement-2 commit (spike, TLWU_LA_COMMIT=1): after the committed prefix, the words two consecutive
+    partial decodes agree on are committed. The committed prefix never shrinks: a hypothesis that contradicts it
+    commits nothing (and the next one is compared with that hypothesis)."""
+
+    def __init__(self):
+        self.prev: list[str] = []
+        self.committed: list[str] = []
+
+    def update(self, text: str, cjk: bool = False) -> str:
+        """Feed the next partial hypothesis; returns the committed text."""
+        cur, c = tokens(text, cjk), self.committed
+        if self.prev[:len(c)] == c and cur[:len(c)] == c:
+            n = len(c)
+            for a, b in zip(self.prev[n:], cur[n:]):
+                if a != b:
+                    break
+                n += 1
+            self.committed = cur[:n]
+        self.prev = cur
+        return join_tokens(self.committed, cjk)
+
+
+def la_commit_default() -> bool:
+    return os.environ.get("TLWU_LA_COMMIT", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def display_width(s: str) -> int:
@@ -311,11 +390,15 @@ class DraftEngine:
     def __init__(self, asr, translator, renderer: DraftRenderer, live, tgt: str,
                  interval: float = DRAFT_INTERVAL, clock=time.monotonic, show_src: bool = False,
                  min_chars: int = TRANSLATE_MIN_CHARS, min_gap: float = TRANSLATE_MIN_GAP, log=None,
-                 mask_k: int = MASK_K, incremental: bool | None = None):
+                 mask_k: int = MASK_K, incremental: bool | None = None, la_commit: bool | None = None):
         self.asr, self.translator, self.renderer, self.live, self.tgt = asr, translator, renderer, live, tgt
         self.interval, self.clock, self.show_src = interval, clock, show_src
         self.min_chars, self.min_gap, self.log = min_chars, min_gap, log  # log(str) = --debug-latency sink
-        self.lock = threading.Lock()  # serialises model use: the final path blocks, drafts skip when busy
+        # one lock per model (#2123): final ASR and final MT run in parallel as without --stream; a final only ever
+        # waits for a draft pass of its own model, and drafts skip while that model is busy
+        self.asr_lock = threading.Lock()
+        self.mt_lock = threading.Lock()
+        self.lock = self.asr_lock  # older name (ASR model)
         self.final_waiting = 0  # finals queued on the lock: drafts step aside so they cannot starve a final
         self._fw_lock = threading.Lock()
         self.agree = LocalAgreement()
@@ -337,7 +420,10 @@ class DraftEngine:
         self._t_translated = -1e9
         self.mask_k = mask_k
         # #2127: forced-prefix drafts (flag, default off); finals are never affected
-        self.inc = IncrementalDraft() if (incremental_default() if incremental is None else incremental) else None
+        self.inc = incremental_from_env() if (incremental_default() if incremental is None else incremental) else None
+        # #2126: LocalAgreement-2 committed source per segment epoch, forced into its final ASR (flag, default off)
+        self.commit = AgreementCommit() if (la_commit_default() if la_commit is None else la_commit) else None
+        self.commits: dict[int, tuple[str, str]] = {}  # epoch -> (committed text, lang)
         # held() -> (text, lang): ASR text the sentence merger still holds (set by pipeline.run). The draft translates
         # it together with the live partial, so it stays on screen until the whole-sentence final replaces it (#273)
         self.held = None
@@ -349,12 +435,14 @@ class DraftEngine:
         return cur[0] if cur else None
 
     @contextlib.contextmanager
-    def final_section(self):
-        """Final ASR/MT path: wait for the models, and make drafts yield meanwhile."""
+    def final_section(self, kind: str = "asr"):
+        """Final ASR (`kind` "asr") or MT ("mt") path: wait for that model, and make drafts yield meanwhile. Final ASR
+        and final MT hold different locks, so the ASR of the next segment never queues behind the MT of the last
+        one (#2123: one shared lock made ru finals 15 % slower at p50 with --stream on CPU)."""
         with self._fw_lock:
             self.final_waiting += 1
         try:
-            with self.lock:
+            with (self.mt_lock if kind == "mt" else self.asr_lock):
                 yield
         finally:
             with self._fw_lock:
@@ -375,8 +463,8 @@ class DraftEngine:
         rms = float(np.sqrt(np.mean(np.square(audio))))
         if rms < SILENCE_RMS:
             return False
-        if not self.lock.acquire(blocking=False):
-            return False  # final ASR/MT is busy: skip, never delay it
+        if not self.asr_lock.acquire(blocking=False):
+            return False  # final ASR is busy: skip, never delay it
         try:
             self._next = now + self.interval
             self._seen = (epoch, len(audio))
@@ -385,10 +473,12 @@ class DraftEngine:
                 self._t_translated = -1e9
                 if getattr(self, "inc", None) is not None:
                     self.inc.reset()
+                if getattr(self, "commit", None) is not None:
+                    self.commit = AgreementCommit()
             self.starts.setdefault(epoch, now - len(audio) / SAMPLE_RATE)
             t = self.asr.partial(np.asarray(audio))
         finally:
-            self.lock.release()
+            self.asr_lock.release()
         if t is not None and is_hallucination(t.text, rms, t.no_speech):
             t = None  # stock subtitle-credit line on music/silence: never draft it
         if t is None or not t.text.strip() or self.current_epoch() != epoch:
@@ -396,6 +486,10 @@ class DraftEngine:
         t.lang = script_lang(t.text, t.lang)  # kana labelled zh is Japanese (#86)
         cjk = is_cjk_text(t.text, t.lang)
         conf, tail = self.agree.update(t.text, cjk)
+        if getattr(self, "commit", None) is not None:
+            done = self.commit.update(t.text, cjk)
+            if done:
+                self.commits[epoch] = (done, t.lang)
         text = self._with_held(mask_tail(conf, tail, cjk, self.mask_k), t.lang, cjk)
         if self.can_translate(t.lang) and text != self._translated and self._due(text):
             with self._slot_lock:
@@ -405,6 +499,16 @@ class DraftEngine:
                 self._slot = (epoch, text, t.lang, committed)
         self._render((epoch, conf, tail, t.lang))
         return True
+
+    def committed_for(self, epoch: int | None) -> tuple[str, str] | None:
+        """#2126: (committed text, lang) of segment `epoch` for its final ASR, or None. Taken once; older epochs
+        are dropped with it."""
+        if epoch is None or getattr(self, "commit", None) is None:
+            return None
+        got = self.commits.pop(epoch, None)
+        for e in [e for e in self.commits if e < epoch]:
+            del self.commits[e]
+        return got
 
     def _with_held(self, text: str, lang: str, cjk: bool) -> str:
         """Prefix the merger's held text (same language), minus the words the new segment repeats (VAD overlap)."""
@@ -465,8 +569,8 @@ class DraftEngine:
         if self.current_epoch() != epoch:
             self.dropped += 1
             return True
-        if not self.lock.acquire(blocking=False):
-            with self._slot_lock:  # final is busy: put it back (unless a newer one arrived), try later
+        if not self.mt_lock.acquire(blocking=False):
+            with self._slot_lock:  # final MT is busy: put it back (unless a newer one arrived), try later
                 if self._slot is None:
                     self._slot = req
             return False
@@ -483,7 +587,7 @@ class DraftEngine:
                 return True  # untranslated Japanese left in the draft (#86): keep the previous draft line
             out = tr.text
         finally:
-            self.lock.release()
+            self.mt_lock.release()
         if self.current_epoch() != epoch or epoch != self.epoch:
             self.dropped += 1
             return True

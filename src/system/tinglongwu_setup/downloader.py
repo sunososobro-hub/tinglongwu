@@ -11,6 +11,7 @@ Part of tinglongwu_setup, the only networked package. Does NOT import `tinglongw
   tlwu-setup --kokoro          # Kokoro TTS model files for talk mode (pinned SHA256, models/kokoro/)
   tlwu-setup --vosk-tts-ru     # OPT-IN Russian voice model (upstream states NO license; never part of a default setup)
   tlwu-setup --piper-ru        # Piper Russian voice dmitri (or: --piper-ru denis), CC0 data, ~60 MB
+  tlwu-setup --piper-de        # Piper German voice thorsten (optional, #2144), ~60 MB
   tlwu-setup --verify          # offline integrity check
 """
 from __future__ import annotations
@@ -432,7 +433,25 @@ def get_piper_ru(man, mdir, voice="dmitri"):
     """Piper Russian voice -> models/piper-ru_RU-<voice>-medium/ (HF commit sha + SHA256 of both files; a committed
     pin from scripts/make_model_pins.py wins, else pin-on-first-download). The piper-tts engine itself (GPL-3) is
     NOT installed here: it goes into its own TTS venv (see tinglongwu/reverse/tts_worker.py)."""
-    name, files = piper_ru_dir(voice), PIPER_RU[voice]
+    _get_piper(man, mdir, piper_ru_dir(voice), PIPER_RU[voice])
+
+
+# #2144: German voice (thorsten: CC0 dataset per its MODEL_CARD). Optional, never part of the core install. Dir name
+# keep in sync with any future tinglongwu.models.piper_de_dir (setup does not import tinglongwu).
+PIPER_DE = {v: [f"de/de_DE/{v}/medium/de_DE-{v}-medium.onnx", f"de/de_DE/{v}/medium/de_DE-{v}-medium.onnx.json"]
+            for v in ("thorsten",)}
+
+
+def piper_de_dir(voice: str) -> str:
+    return f"piper-de_DE-{voice}-medium"
+
+
+def get_piper_de(man, mdir, voice="thorsten"):
+    """Piper German voice -> models/piper-de_DE-<voice>-medium/ (same pin / verify path as get_piper_ru)."""
+    _get_piper(man, mdir, piper_de_dir(voice), PIPER_DE[voice])
+
+
+def _get_piper(man, mdir, name, files):
     dest = mdir / name
     if not (dest.exists() and name in man):
         repo, rev, pf = resolve_hf(man, name, PIPER_REPO)
@@ -626,6 +645,9 @@ def main(argv=None) -> int:
     p.add_argument("--piper-ru", nargs="?", const="dmitri", default=None, choices=sorted(PIPER_RU),
                    help="Piper Russian voice for speak mode (CC0 dataset; default voice dmitri, or denis). The GPL "
                         "piper-tts engine goes in its own TTS venv: pip install piper-tts")
+    p.add_argument("--piper-de", nargs="?", const="thorsten", default=None, choices=sorted(PIPER_DE),
+                   help="Piper German voice for speak mode (default voice thorsten, ~60 MB). Optional, not part of "
+                        "the core install; the GPL piper-tts engine goes in its own TTS venv (--piper-engine)")
     p.add_argument("--topics", action="store_true",
                    help="offline meeting-notes model (Qwen3-4B-Instruct-2507 Q4_K_M GGUF, Apache-2.0, ~2.5 GB), "
                         "pinned by SHA256; used by the GUI's meeting notes switch (#1379)")
@@ -701,6 +723,9 @@ def main(argv=None) -> int:
         ensure_vosk_tts()
     if a.piper_ru:
         get_piper_ru(man, mdir, a.piper_ru)
+        mf.write_text(json.dumps(man, indent=1), "utf-8")
+    if a.piper_de:
+        get_piper_de(man, mdir, a.piper_de)
         mf.write_text(json.dumps(man, indent=1), "utf-8")
     # #562: no OPUS pair is downloaded any more; --langs/--to are accepted for old callers and ignored (Hy-MT2 is direct)
     return 0

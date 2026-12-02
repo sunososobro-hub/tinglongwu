@@ -9,6 +9,7 @@ means upstream changed (or was tampered with).
     python scripts/make_model_pins.py            # refresh everything
     python scripts/make_model_pins.py --only whisper-cpp-   # refresh only the keys with this prefix (#1401);
                                                             # every other committed pin is kept byte-for-byte
+    python scripts/make_model_pins.py --only piper-de        # the German Piper voice (#2144)
 """
 import argparse
 import json
@@ -50,6 +51,8 @@ def refresh_only(api, prefix):
     wanted = {f"whisper-cpp-{s}": (lambda s=s: hf_pin(api, dl.WHISPER_CPP_REPO, only={dl.whisper_cpp_file(s)}))
               for s in dl.WHISPER_CPP_SIZES}
     wanted.update({f"whisper-{s}": (lambda s=s: hf_pin(api, dl.whisper_repo(s))) for s in WHISPER})
+    for d, voices in ((dl.piper_ru_dir, dl.PIPER_RU), (dl.piper_de_dir, dl.PIPER_DE)):  # #2144: `--only piper-de`
+        wanted.update({d(v): (lambda f=f: hf_pin(api, dl.PIPER_REPO, only=set(f))) for v, f in voices.items()})
     keys = sorted(k for k in wanted if k.startswith(prefix))
     if not keys:
         sys.exit(f"--only {prefix!r} matches no refreshable model key")
@@ -85,6 +88,8 @@ def main(argv=None):
     models[dl.HYMT_DIR] = hf_pin(api, dl.HYMT_GGUF[0], only={dl.HYMT_GGUF[1]})
     for voice, files in dl.PIPER_RU.items():
         models[dl.piper_ru_dir(voice)] = hf_pin(api, dl.PIPER_REPO, only=set(files))
+    for voice, files in dl.PIPER_DE.items():  # #2144
+        models[dl.piper_de_dir(voice)] = hf_pin(api, dl.PIPER_REPO, only=set(files))
     argos = {}
     for key, url in ARGOS.items():
         with tempfile.TemporaryDirectory() as t:
