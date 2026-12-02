@@ -59,9 +59,9 @@ def check_args(a) -> str | None:
         return f"--pause/--end-silence takes {PAUSE_MIN}-{PAUSE_MAX} seconds, got {pause}"
     resolve_tts_engine(a)
     langs = tuple(x.strip() for x in getattr(a, "follow_langs", "en,ru").split(",") if x.strip())
-    bad = [x for x in langs if x not in ("en", "ru", "ja")]
+    bad = [x for x in langs if x not in ("en", "ru", "ja", "de")]
     if bad or not langs:
-        return f"--follow-langs takes en, ru, ja (comma separated), got {a.follow_langs!r}"
+        return f"--follow-langs takes en, ru, ja, de (comma separated), got {a.follow_langs!r}"
     a.follow_set = langs
     a.ru_voice = getattr(a, "ru_voice", True)  # check_args may run twice; never re-enable
     src = getattr(a, "src", "zh")

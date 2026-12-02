@@ -143,7 +143,11 @@ class FollowTTS:
         for c in self.clients.values():
             c.speaker = n
 
-    def speak(self, text: str):
+    def speak(self, text: str, lang: str | None = None):
+        if lang == "de":  # #2142: German is Latin script, so the caller names it; voice pack is opt-in: subtitles only if absent
+            if "de" not in self.factories:
+                return iter(())
+            return self.client("de").speak(text)
         if _CYR.search(text):
             if "ru" not in self.factories:  # Russian voice model not installed (opt-in): subtitles only
                 return iter(())
