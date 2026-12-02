@@ -39,6 +39,15 @@ def _has_banner(r: subprocess.CompletedProcess) -> bool:
     return False
 
 
+def _abort(r: subprocess.CompletedProcess) -> str:
+    """pwsh was killed by a signal (negative return code) or died with 'Stack overflow.' and no stdout (#2169)."""
+    if r.returncode < 0:
+        return f"signal {-r.returncode}"
+    if "Stack overflow." in _text(r.stderr) and not _text(r.stdout).strip():
+        return "stack overflow"
+    return ""
+
+
 def run_pwsh(args, *, env=None, pwsh=None, timeout=120, expect_output=False, **kwargs) -> subprocess.CompletedProcess:
     """Run pwsh with `-NoProfile -NonInteractive` plus `args` (list); capture_output is always on.
 
@@ -59,7 +68,8 @@ def run_pwsh(args, *, env=None, pwsh=None, timeout=120, expect_output=False, **k
             r = subprocess.run(prefix + ["-NoProfile", "-NonInteractive", *args], capture_output=True,
                                timeout=timeout, env=e, **kwargs)
         banner = _has_banner(r)
-        if not banner and not (expect_output and _silent_crash(r)):
+        abort = _abort(r)
+        if not banner and not abort and not (expect_output and _silent_crash(r)):
             return r
-        reason = f"'{CRASH_BANNER}'" if banner else "empty output"
+        reason = f"'{CRASH_BANNER}'" if banner else (f"abort ({abort})" if abort else "empty output")
     raise PwshCrash(f"pwsh crashed twice with {reason}; stdout={r.stdout!r} stderr={r.stderr!r}")
