@@ -77,7 +77,7 @@ def _api(path: str, token: str, method: str = "GET", data: dict | None = None):
             with urllib.request.urlopen(req, timeout=30) as r:
                 body = r.read()
             break
-        except (urllib.error.HTTPError, urllib.error.URLError) as e:
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as e:  # a read timeout is a bare TimeoutError (#2164)
             transient = not isinstance(e, urllib.error.HTTPError) or e.code >= 500
             if method != "GET" or not transient or attempt == 2:
                 raise
@@ -172,8 +172,8 @@ def issues_in_range(repo: str, tag: str, token: str, prev: str | None | object =
                     print(f"{subject!r}: #{m.group(1)} skipped (HTTP {e.code}, server error after retry)")
                     continue
                 raise
-            except urllib.error.URLError as e:
-                print(f"{subject!r}: #{m.group(1)} skipped (network error after retry: {e.reason})")
+            except (urllib.error.URLError, TimeoutError) as e:
+                print(f"{subject!r}: #{m.group(1)} skipped (network error after retry: {getattr(e, 'reason', e)})")
                 continue
             found += issues_from_body(pr.get("body"))
     return list(dict.fromkeys(found))
