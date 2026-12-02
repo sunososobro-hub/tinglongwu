@@ -32,9 +32,10 @@ COMPRESSION_MAX = 2.4
 MIN_CHARS = 2
 FILLER_REPEAT = 4
 # #312: interjections / hesitation sounds that carry nothing to translate (simplified + traditional forms)
-FILLER_CHARS = frozenset("哈蛤嗯啊欸呃喔哦噢唉诶誒嘿呵恩额額哇呀")
+# #2108: cough / throat-clearing / sneeze sounds (咳 嗽 哼 嗝 啾, "cough", "ahem", "achoo") are not speech either
+FILLER_CHARS = frozenset("哈蛤嗯啊欸呃喔哦噢唉诶誒嘿呵恩额額哇呀咳嗽哼嗝啾")
 FILLER_WORDS = frozenset({"uh", "uhh", "um", "umm", "uhm", "hmm", "hm", "mm", "mhm", "ah", "oh", "er", "erm", "eh",
-                          "ha", "haha", "hahaha"})
+                          "ha", "haha", "hahaha", "cough", "ahem", "achoo"})
 _UNIT = re.compile(r"[぀-ヿ㐀-鿿가-힯]|[^\W\d_぀-ヿ㐀-鿿가-힯]+|\d+")
 REPORT_EVERY_S = 60.0  # at most one summary line of gate drops per minute (no console flood)
 
