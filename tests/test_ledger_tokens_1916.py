@@ -98,3 +98,24 @@ def test_pr_calls():
     assert ledger.pr_calls("x\ntlwu-usage: model=sonnet tool_calls=12 minutes=3") == 12
     assert ledger.pr_calls("tlwu-usage: model=sonnet minutes=3") is None
     assert ledger.pr_calls(None) is None
+
+
+def test_pr_calls_requires_trailer_prefix():
+    assert ledger.pr_calls("x\nExample: tool_calls=12") is None
+    assert ledger.pr_calls("tlwu-usage: model=sonnet tool_calls=0 minutes=1") == 0
+
+
+def test_collect_before_after_uses_full_fixed_window(monkeypatch):
+    from datetime import timedelta
+    cut = ledger.CAP_MERGED
+
+    def pr(delta_days, calls):
+        t = (cut + timedelta(days=delta_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {"merged_at": t, "body": f"x\ntlwu-usage: model=sonnet tool_calls={calls} minutes=1"}
+    monkeypatch.setattr(ledger, "_gh_list", lambda path: [pr(-7, 10), pr(-1, 30), pr(1, 5), pr(7, 99), pr(-8, 1)])
+    now = cut + timedelta(days=30)  # long after: the 14-day rolling window would have dropped the before side
+    prs = ledger.collect_before_after(now)
+    assert len(prs) == 3
+    line = ledger.before_after_line(prs, now)
+    assert "before: 20.0 calls/PR (2 PRs)" in line and "after: 5.0 calls/PR (1 PRs)" in line
+    assert ledger.collect_before_after(cut + timedelta(days=3)) == []
