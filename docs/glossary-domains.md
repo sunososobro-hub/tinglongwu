@@ -18,7 +18,8 @@ net.subnet_mask	subnet mask	маска подсети | маску подсет�
 ```
 
 - **Line 1** is `# scenario: <key>`: the scenario this domain belongs to (engineering files use `tech`). Several keys
-  may be listed with commas; `*` means "always on".
+  may be listed with commas; `*` means "always on" (even with `--term-scenario none`). An always-on file holds only
+  phrases that cannot be everyday speech, e.g. `debug-verbs.tsv` (#2072: zh 再重現一次 -> reproduce, not "repeat").
 - The **header** is the first line that is not a comment. Columns are separated by one TAB: `id`, then the
   languages `en ru ja ko zh-TW zh-CN`. More language columns (e.g. `vi`) may follow; they work without code changes.
 - **id**: a lower-case ascii slug, unique across all files, ideally with a domain prefix (`net.subnet_mask`).

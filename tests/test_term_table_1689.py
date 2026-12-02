@@ -61,7 +61,8 @@ def test_domain_and_scenario_filter():
     assert load_builtin_pair("en", "zh", []).entries == []
     assert load_builtin_pair("en", "zh", ["nope"]).entries == []
     assert "legacy-tech" in scenario_domains("tech")
-    assert scenario_domains("") == [] and scenario_domains("cooking") == []  # default: nothing on yet
+    # default: only the always-on (`*`) tables; #2072 debug-verbs is the first
+    assert scenario_domains("") == ["debug-verbs"] and scenario_domains("cooking") == ["debug-verbs"]
 
 
 def test_zh_variant_picks_the_column():
