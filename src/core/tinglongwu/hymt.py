@@ -248,14 +248,19 @@ class HyMtTranslator(Translator):
             self._zh_words[w] = zh_convert(w, self.zh_variant)
         return self._zh_words[w]
 
-    def _terms(self, text: str, tgt: str, context=()) -> list[tuple[str, str]]:
+    def _terms(self, text: str, tgt: str, context=(), src: str = "") -> list[tuple[str, str]]:
         """Glossary entries occurring in the sentence or the previous `context` source lines, as (source, zh
-        translation); only for zh output. They enter the prompt through build_prompt's terminology form."""
-        if tgt != "zh" or not self.glossary:
+        translation); for zh output, and (#2072) for a zh source into any target, whose table cells are already in
+        the target language (zh->en 再重現一次 -> "reproduce"). They enter the prompt through build_prompt's
+        terminology form. Other pairs (ru->en, ...) stay without the term lines."""
+        if not self.glossary or (tgt != "zh" and src != "zh"):
             return []
         out = []
+        seen = " ".join((text, *context))
         for e in self.glossary.relevant(text, *context):
-            if e.target:
+            if e.target and tgt != "zh":  # the variant actually said, so the model sees the words it must translate
+                out.append((next((s for s in e.sources if s in seen), e.main), e.target))
+            elif e.target:
                 out.append((e.main, self._zh_word(e.target)))
             elif e.main.isascii():  # plain hint term (#1328): Latin-script ones are kept as written; others never forced into zh
                 out.append((e.main, e.main))
@@ -288,7 +293,7 @@ class HyMtTranslator(Translator):
                 self._pair = (src, tgt)
         else:
             ctx = [a for a, _ in self.history]
-        msgs = [{"role": "user", "content": build_prompt(text, src, tgt, self._terms(text, tgt, ctx), context,
+        msgs = [{"role": "user", "content": build_prompt(text, src, tgt, self._terms(text, tgt, ctx, src), context,
                                                             self.speaker_gender)}]
         cb = None if draft else self.on_partial
         content = self._continue(msgs, prefix, max_tokens_for(text)) if draft and prefix else None
