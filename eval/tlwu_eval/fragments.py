@@ -205,3 +205,38 @@ def format_case_diff(off: dict, on: dict, prefix: str = "") -> str:
         raise ValueError(f"no case id starts with {prefix!r} in both reports")
     return "\n".join(lines)
 
+
+
+def format_source_compare(off: dict, on: dict, src: str) -> str:
+    """#1799: term tables off vs on for every case whose source language is `src` (pair "src->..."), on the line
+    alone (`baseline`, what a session translates). Per kind: chrF and wrong / invented rate off -> on. Then every
+    non-polysemy line (everyday / idiom / cut-off speech, where a tech table can only do harm) whose output changed,
+    and the count of those made worse: chrF dropped, or `invented` went no -> yes."""
+    off_rows = {r["id"]: r for r in off["cases"]}
+    rows = [(off_rows[r["id"]], r) for r in on["cases"]
+            if r["pair"].split("->", 1)[0].strip() == src and r["id"] in off_rows]
+    if not rows:
+        raise ValueError(f"no {src}-> case in both reports")
+    cond = "baseline"
+    lines = ["kind | n | chrF off -> on | wrong / invented off -> on (of n)", "---|---|---|---"]
+    for kind in KINDS:
+        g = [(o, r) for o, r in rows if r["kind"] == kind]
+        if not g:
+            continue
+        c_off = round(statistics.mean(o[cond]["chrf"] for o, _ in g), 1)
+        c_on = round(statistics.mean(r[cond]["chrf"] for _, r in g), 1)
+        i_off, i_on = sum(o[cond]["invented"] for o, _ in g), sum(r[cond]["invented"] for _, r in g)
+        lines.append(f"{kind} | {len(g)} | {c_off} -> {c_on} | {i_off} -> {i_on}")
+    lines += ["", "changed non-polysemy line | tables off | tables on | chrF off -> on | worse",
+              "---|---|---|---|---"]
+    everyday = [(o, r) for o, r in rows if r["kind"] != "polysemy"]
+    worse = 0
+    for o, r in everyday:
+        if o["out"][cond] == r["out"][cond]:
+            continue
+        bad = r[cond]["chrf"] < o[cond]["chrf"] or (r[cond]["invented"] and not o[cond]["invented"])
+        worse += bad
+        lines.append(f"{r['id']} | {_cell(o['out'][cond])} | {_cell(r['out'][cond])} | "
+                     f"{o[cond]['chrf']} -> {r[cond]['chrf']} | {'yes' if bad else 'no'}")
+    lines += ["", f"non-polysemy {src} lines worse with tables on: {worse} of {len(everyday)}"]
+    return "\n".join(lines)
