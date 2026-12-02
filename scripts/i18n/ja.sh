@@ -5,6 +5,7 @@ M_LN_auto='自動（日/英/露）'; M_LN_en='英語'; M_LN_ru='ロシア語'; M
 M_LN_ko='韓国語'; M_LN_de='ドイツ語'; M_LN_fr='フランス語'; M_LN_es='スペイン語'
 M_ON='オン'; M_OFF='オフ'
 M_NO_WHISPER='音声認識モデル %s がまだありません。'
+M_NO_PIPER_DE='（ドイツ語の音声が未導入です：  tlwu-setup --piper-de  を実行してください。今は字幕のみ）'
 M_UNSUPPORTED='（%s は未対応です）'
 M_HEAD='tinglongWu    相手の言語：%s    （L で変更）'
 M_OPT_MEET='  1) 会議  聞く＋話す、Meet に送る（ヘッドセット着用）%s'

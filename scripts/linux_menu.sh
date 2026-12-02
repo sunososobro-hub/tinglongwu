@@ -81,7 +81,7 @@ lang_name() {  # auto from the menu texts; languages from tinglongwu.langs (mark
   if [ -n "$n" ]; then printf '%s' "$n"; elif [ -n "${!k:-}" ]; then printf '%s' "${!k}"; else printf '%s' "$1"; fi
 }
 BOTH=0
-speak_ok() { case "$1" in auto|en|ru|ja) return 0;; *) return 1;; esac; }
+speak_ok() { case "$1" in auto|en|ru|ja|de) return 0;; *) return 1;; esac; }
 
 # Japanese needs Hy-MT2 (llama-cpp-python in .venv + the GGUF) and, for speaking, misaki[ja] in the Kokoro venv.
 HYMT_FILE_REL="hymt2-1.8b/Hy-MT2-1.8B-Q4_K_M.gguf"
@@ -146,6 +146,13 @@ if [ "$L" = "auto" ]; then
     read -rp "$(mp M_ASK_SPEAK)" SPEAK; SPEAK="${SPEAK:-en}"
     [ "$SPEAK" = "ru" ] || [ "$SPEAK" = "ja" ] || SPEAK=en
   fi
+fi
+# #2146: German speaks through the follow worker (Kokoro en + the opt-in Piper German voice), pinned to de
+DE_MISSING=0
+if [ "$L" = "de" ] && [ "$mode" = "2" ]; then
+  SPEAK=follow; FOLLOW_LANGS="en,de"
+  python -c "import sys; from tinglongwu.models import default_piper_de; sys.exit(0 if default_piper_de(None) else 1)" 2>/dev/null \
+    || { DE_MISSING=1; m M_NO_PIPER_DE; }
 fi
 # Language packs (#178): the install has zh+en; picking ja / ru offers that pack once with its size (default no).
 # Declining is fine: the checks below still ask for just the pieces this mode needs.
@@ -273,6 +280,7 @@ if [ "$BOTH" = "1" ]; then
   # both directions share one Hy-MT2 and one CPU thread budget (TLWU_BOTH, tinglongwu/threads.py); Ctrl+C stops both
   export TLWU_BOTH=1
   rm -f "$FOLLOW_FILE"
+  [ "$L" = "de" ] && python -c "import sys; from tinglongwu.langfollow import write_lang; write_lang(sys.argv[1], 'de')" "$FOLLOW_FILE"
   LF=(); [ "$L" = "auto" ] && LF=(--lang-file "$FOLLOW_FILE")
   if [ "$IS_MAC" = "1" ]; then MM="BlackHole 16ch"; else MM="tlwu_mic"; fi
   CF=0; [ "${#AUTO[@]}" -eq 0 ] && CF=1
