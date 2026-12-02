@@ -4,6 +4,7 @@
   tlwu-setup --whisper small --langs ru --to zh       download + pin models (see --help)
   tlwu-setup --vosk-tts-ru                            OPT-IN Russian voice model (no upstream license; never default)
   tlwu-setup --piper-ru [dmitri|denis]                Piper Russian voice for speak mode (CC0 data; engine: own venv)
+  tlwu-setup --piper-de                               Piper German voice thorsten (optional; engine: own venv)
   tlwu-setup --gpu                                    pip install CUDA 12 libs (cuBLAS, cuDNN) for --device cuda
   tlwu-setup --talk [--talk-whisper small --talk-compute cpu --talk-mt auto]
                                                       talk mode: Kokoro venv (~/tts-kokoro) + pinned model + smoke wav
