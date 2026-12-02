@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 DEFAULT_CANDIDATES = ("en", "ru", "ja", "zh")
-SPEAK_LANGS = ("en", "ru", "ja")  # languages the speak side can voice; zh segments never update the state file
+SPEAK_LANGS = ("en", "ru", "ja", "de")  # languages the speak side can voice; zh segments never update the state file
 
 
 _KANA = re.compile("[\u3041-\u3096\u30a1-\u30fa]")  # hiragana + katakana letters (not the ・ ー marks)
