@@ -152,12 +152,14 @@ def text_cases_main(a, engines: Engines | None) -> int:
 
 def term_glossary(scenario, src, tgt):
     """#1799: the built-in domain tables the app would load for this pair, exactly as `merge_builtin_terms` does
-    (`scenario` None = the app default, `none` = off, else the named scenario). Cached per (scenario, src, tgt)."""
+    (`scenario` None = the app default, `none` = off, else the named scenario). Cached per (scenario, src, tgt).
+    #2072: `none` is every table off, the always-on (`*`) ones too, so the eval's off/on runs show what they change."""
     key = (scenario, src, tgt)
     if key not in _TERMS:
-        from tinglongwu.glossary import effective_scenario, load_builtin_pair, scenario_domains
+        from tinglongwu.glossary import NO_SCENARIO, effective_scenario, load_builtin_pair, scenario_domains
 
-        doms = scenario_domains(effective_scenario(scenario, src))
+        off = (scenario or "").strip().lower() == NO_SCENARIO
+        doms = [] if off else scenario_domains(effective_scenario(scenario, src))
         _TERMS[key] = load_builtin_pair(src, tgt, doms) if scenario is not None else None
     return _TERMS[key]
 

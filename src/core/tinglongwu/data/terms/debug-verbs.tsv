@@ -1,0 +1,11 @@
+# scenario: *
+# debug-verbs (#2072): debugging verbs said in Chinese engineering talk whose everyday reading is wrong in English
+# (重現 = reproduce, not "repeat"). Always on, so every zh spelling is a multi-character debugging phrase, never the
+# bare everyday word (歷史重現, 掛掉電話, 釋放壓力 must not fire), and the en cells are target-only. zh -> en only.
+id	en	ru	ja	ko	zh-TW	zh-CN
+dbg.reproduce	*reproduce				重現一次 | 再重現 | 重現問題 | 重現 bug | 重現bug | 重現不了 | 重現出來 | 復現 | 复现	复现 | 重现一次 | 再重现 | 重现问题 | 重现 bug | 重现bug | 重现不了 | 重现出来 | 復現
+dbg.freed	*freed				釋放之後又被 | 釋放後又被 | 被釋放之後 | 已經被釋放 | 已釋放的記憶體 | 释放之后又被	释放之后又被 | 释放后又被 | 被释放之后 | 已经被释放 | 已释放的内存 | 釋放之後又被
+dbg.hit_bug	*hit a bug				踩到 bug | 踩到bug | 踩到這個 bug | 踩到這個bug | 踩到同一個 bug | 踩到这个 bug	踩到 bug | 踩到bug | 踩到这个 bug | 踩到这个bug | 踩到同一个 bug | 踩到這個 bug
+dbg.crashed	*crashed				程式掛掉 | 程式又掛掉 | 服務掛掉 | 伺服器掛掉 | 系統掛掉 | 程序挂掉 | 服务挂掉	程序挂掉 | 程序又挂掉 | 服务挂掉 | 服务器挂掉 | 系统挂掉 | 程式掛掉 | 服務掛掉
+dbg.hang	*hangs				程式卡死 | 系統卡死 | 畫面卡死 | 程序卡死 | 系统卡死	程序卡死 | 系统卡死 | 界面卡死 | 程式卡死 | 系統卡死
+dbg.step_through	*step through				單步執行 | 單步跟 | 單步除錯 | 单步执行 | 单步调试	单步执行 | 单步跟 | 单步调试 | 單步執行 | 單步除錯

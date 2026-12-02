@@ -29,7 +29,7 @@ def test_checked_in_set_has_50_items_of_every_kind():
     assert len(cases) >= 50
     assert len({c["id"] for c in cases}) == len(cases)
     assert {c["kind"] for c in cases} == set(fragments.KINDS)
-    assert {c["pair"] for c in cases} == {"ru->zh", "en->zh"}
+    assert {c["pair"] for c in cases} == {"ru->zh", "en->zh", "zh->en"}  # zh->en: #2072 debugging verbs
 
 
 def test_detector_marks_cut_off_lines_not_finished_ones():
@@ -103,8 +103,8 @@ def test_cli_writes_report(tmp_path, capsys):
 def test_set_has_20_ru_polysemy_items_with_wrong_sense_lists():
     """#1394: >= 20 self-written ru software-talk polysemy lines; `bad` holds the wrong everyday senses."""
     poly = [c for c in fragments.load_cases(SET) if c["kind"] == "polysemy"]
-    assert len(poly) >= 20
-    assert all(c["pair"] == "ru->zh" and c["bad"] and c["prev"].strip() for c in poly)
+    assert len([c for c in poly if c["pair"] == "ru->zh"]) >= 20
+    assert all(c["pair"] in ("ru->zh", "zh->en") and c["bad"] and c["prev"].strip() for c in poly)  # zh->en: #2072
     assert not any(fragments.invented(c["ref"], c) for c in poly)  # a reference never trips its own bad list
     assert fragments.invented("刪除舊的樹枝。", next(c for c in poly if c["src"] == "Удали старую ветку."))
 
