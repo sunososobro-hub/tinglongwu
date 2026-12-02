@@ -287,3 +287,54 @@ def test_main_sets_line_buffering(monkeypatch):
     monkeypatch.setattr(sn, "_api", lambda *a, **k: [])
     sn.main(["--all"])
     assert {"line_buffering": True} in seen
+
+
+def test_api_retries_get_once_after_read_timeout(monkeypatch):
+    """#2164: a bare TimeoutError once, then a body: the GET succeeds."""
+    calls = []
+
+    def fake_urlopen(req, timeout=0):
+        calls.append(1)
+        if len(calls) == 1:
+            raise TimeoutError("The read operation timed out")
+        return _Resp(b'{"body": "Closes #7"}')
+
+    monkeypatch.setattr(sn.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(sn.time, "sleep", lambda s: None)
+    assert sn._api("/repos/r/pulls/1", "t") == {"body": "Closes #7"}
+    assert len(calls) == 2
+
+
+def test_api_does_not_retry_post_after_read_timeout(monkeypatch):
+    import pytest
+    calls = []
+
+    def fake_urlopen(req, timeout=0):
+        calls.append(1)
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(sn.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(sn.time, "sleep", lambda s: None)
+    with pytest.raises(TimeoutError):
+        sn._api("/x", "t", "POST", {"a": 1})
+    assert len(calls) == 1
+
+
+def test_issues_in_range_continues_after_read_timeout_twice(tmp_path, monkeypatch, capsys):
+    """#2164: TimeoutError on both tries for one PR lookup skips that commit, the others still count."""
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "first (#20)")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "slow (#21)")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "last (#22)")
+    _git(tmp_path, "tag", "v0.1.0")
+    monkeypatch.chdir(tmp_path)
+
+    def fake_urlopen(req, timeout=0):
+        if req.full_url.endswith("/pulls/21"):
+            raise TimeoutError("The read operation timed out")
+        return _Resp(('{"body": "Closes #%s"}' % req.full_url.rsplit("/", 1)[1]).encode())
+
+    monkeypatch.setattr(sn.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(sn.time, "sleep", lambda s: None)
+    assert sn.issues_in_range("r", "v0.1.0", "t", None) == [22, 20]
+    assert "'slow (#21)': #21 skipped (network error after retry" in capsys.readouterr().out
