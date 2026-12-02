@@ -42,6 +42,56 @@ def mask_tail(conf: str, tail: str, cjk: bool, k: int = MASK_K) -> str:
     return join_tokens([x for x in (conf, join_tokens(kept, cjk)) if x], cjk)
 
 
+def _agreed_prefix(a: str, b: str, cjk: bool) -> str:
+    """Longest common prefix of two draft answers, cut back to a whole word (non-CJK) and without trailing
+    punctuation / spaces (a partial's answer often ends in a full stop the longer sentence does not have there)."""
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    out = a[:n]
+    if not cjk and out[-1:].isalnum() and any(x[n:n + 1].isalnum() for x in (a, b)):
+        out = out[:max(out.rfind(" "), 0)]  # a word was cut in the middle: drop it
+    while out and (out[-1].isspace() or unicodedata.category(out[-1]).startswith("P")):
+        out = out[:-1]
+    return out
+
+
+class IncrementalDraft:
+    """#2127 incremental draft MT (default off: --draft-incremental or TLWU_DRAFT_INCREMENTAL=1). Wait-k style on
+    the committed source prefix: while the committed source only grows, the target prefix two consecutive drafts
+    agree on is forced as the start of the next answer, so the engine only generates the new tail. When the
+    committed source changed (not an extension) or nothing is committed, the next draft is a full translation."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self) -> None:
+        self.src = ""  # committed source the last draft was made with
+        self.raw = ""  # that draft's raw answer
+        self.prefix = ""  # agreed raw target prefix forced into the next draft
+
+    def prefix_for(self, committed: str) -> str:
+        if not committed or (self.src and not committed.startswith(self.src)):
+            self.reset()  # committed source changed: full translation
+            return ""
+        return self.prefix
+
+    def done(self, committed: str, raw: str | None, cjk_tgt: bool) -> None:
+        if raw is None or not committed:
+            self.reset()  # engine cannot continue a prefix, or nothing committed: stay on full translations
+            return
+        if self.raw:
+            agreed = _agreed_prefix(self.raw, raw, cjk_tgt)
+            self.prefix = agreed if len(agreed) >= len(self.prefix) or not raw.startswith(self.prefix) else self.prefix
+        self.src, self.raw = committed, raw
+
+
+def incremental_default() -> bool:
+    return os.environ.get("TLWU_DRAFT_INCREMENTAL", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def enable_vt() -> bool:
     """Turn on ANSI escape processing in the Windows console (no-op elsewhere)."""
     if sys.platform != "win32":
@@ -125,11 +175,18 @@ class DraftRenderer:
     Lines are truncated to the terminal width so one draft line is exactly one row."""
 
     def __init__(self, stream=None, columns=None, enabled: bool = True):
-        self.stream = stream or sys.stdout
+        out = stream or sys.stdout
+        con = getattr(out, "draft_console", None)  # #2123: stdout is guarded (meeting mode): draw on the real one
+        self.stream = out if con is None else con.raw
         self.columns = columns or (lambda: shutil.get_terminal_size((100, 24)).columns)
         self.enabled = enabled
         self.rows = 0  # rows drawn; the cursor sits at the end of the last one
         self.lock = threading.RLock()
+        self.lines: list[str] = []  # the rows on screen now
+        self.parked: list[str] | None = None  # #2123: draft hidden by another writer; redrawn when its line ends
+        self.line_open = False  # #2123: another writer left the cursor mid-line: drafts wait for its newline
+        if con is not None:
+            con.renderer = self
 
     def _erase(self) -> str:
         if not self.rows:
@@ -139,6 +196,7 @@ class DraftRenderer:
 
     def clear(self) -> None:
         with self.lock:
+            self.parked = None
             if self.enabled and self.rows:
                 self.stream.write(self._erase())
                 self.stream.flush()
@@ -165,9 +223,82 @@ class DraftRenderer:
         if not lines:
             return  # translation-only mode and nothing translated yet: show nothing
         with self.lock:
+            if self.line_open:
+                self.parked = lines
+                return
             self.stream.write(self._erase() + "\n".join(lines))
             self.stream.flush()
-            self.rows = len(lines)
+            self.rows, self.lines = len(lines), lines
+
+    def foreign_write(self, out, s: str) -> int:
+        """#2123: another thread writes `s` to `out` (the same terminal): the draft block steps aside first, so the
+        text never lands inside it and the next redraw never erases it; the draft comes back below once that
+        writer's line is complete."""
+        with self.lock:
+            if not self.enabled:
+                return out.write(s)
+            if self.rows:
+                self.stream.write(self._erase())
+                self.stream.flush()
+                self.parked, self.rows = self.lines, 0
+            n = out.write(s)
+            if s:
+                self.line_open = not s.endswith("\n")
+            if not self.line_open and self.parked:
+                out.flush()
+                lines, self.parked = self.parked, None
+                self.stream.write("\n".join(lines))
+                self.stream.flush()
+                self.rows, self.lines = len(lines), lines
+            return n
+
+
+class DraftConsole:
+    """#2123: the process's terminal while the meeting listen side draws drafts. raw = the real stdout; renderer =
+    the DraftRenderer built on it (set by DraftRenderer itself, None until --stream starts drawing)."""
+
+    def __init__(self, raw):
+        self.raw = raw
+        self.renderer: DraftRenderer | None = None
+
+
+class GuardedStream:
+    """#2123: sys.stdout / sys.stderr in meeting mode with listen drafts: every write by the speak side (▶ lines,
+    prompts, stderr notes) goes through DraftRenderer.foreign_write. Everything else is the wrapped stream's."""
+
+    def __init__(self, raw, console: DraftConsole):
+        self._raw, self.draft_console = raw, console
+
+    def write(self, s: str) -> int:
+        r = self.draft_console.renderer
+        return self._raw.write(s) if r is None else r.foreign_write(self._raw, s)
+
+    def flush(self) -> None:
+        self._raw.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._raw, name)
+
+
+def guard_console():
+    """#2123: wrap sys.stdout and sys.stderr in GuardedStream (a DraftRenderer created afterwards draws on the real
+    stdout and registers itself). Returns restore(), which puts the original streams back."""
+    out, err = sys.stdout, sys.stderr
+    if out is None:  # pythonw: no console, nothing to guard
+        return lambda: None
+    con = DraftConsole(out)
+    g_out = sys.stdout = GuardedStream(out, con)
+    g_err = None
+    if err is not None:
+        g_err = sys.stderr = GuardedStream(err, con)
+
+    def restore() -> None:
+        if sys.stdout is g_out:
+            sys.stdout = out
+        if g_err is not None and sys.stderr is g_err:
+            sys.stderr = err
+
+    return restore
 
 
 class DraftEngine:
@@ -180,7 +311,7 @@ class DraftEngine:
     def __init__(self, asr, translator, renderer: DraftRenderer, live, tgt: str,
                  interval: float = DRAFT_INTERVAL, clock=time.monotonic, show_src: bool = False,
                  min_chars: int = TRANSLATE_MIN_CHARS, min_gap: float = TRANSLATE_MIN_GAP, log=None,
-                 mask_k: int = MASK_K):
+                 mask_k: int = MASK_K, incremental: bool | None = None):
         self.asr, self.translator, self.renderer, self.live, self.tgt = asr, translator, renderer, live, tgt
         self.interval, self.clock, self.show_src = interval, clock, show_src
         self.min_chars, self.min_gap, self.log = min_chars, min_gap, log  # log(str) = --debug-latency sink
@@ -205,6 +336,8 @@ class DraftEngine:
         self._translated = ""  # hypothesis text last translated
         self._t_translated = -1e9
         self.mask_k = mask_k
+        # #2127: forced-prefix drafts (flag, default off); finals are never affected
+        self.inc = IncrementalDraft() if (incremental_default() if incremental is None else incremental) else None
         # held() -> (text, lang): ASR text the sentence merger still holds (set by pipeline.run). The draft translates
         # it together with the live partial, so it stays on screen until the whole-sentence final replaces it (#273)
         self.held = None
@@ -250,6 +383,8 @@ class DraftEngine:
             if epoch != self.epoch:
                 self.epoch, self.agree, self.translation, self._translated, self.shown = epoch, LocalAgreement(), "", "", None
                 self._t_translated = -1e9
+                if getattr(self, "inc", None) is not None:
+                    self.inc.reset()
             self.starts.setdefault(epoch, now - len(audio) / SAMPLE_RATE)
             t = self.asr.partial(np.asarray(audio))
         finally:
@@ -266,7 +401,8 @@ class DraftEngine:
             with self._slot_lock:
                 if self._slot is not None:
                     self.dropped += 1
-                self._slot = (epoch, text, t.lang)
+                committed = self._with_held(conf, t.lang, cjk) if conf else ""
+                self._slot = (epoch, text, t.lang, committed)
         self._render((epoch, conf, tail, t.lang))
         return True
 
@@ -323,7 +459,9 @@ class DraftEngine:
             req, self._slot = self._slot, None
         if req is None:
             return False
-        epoch, text, lang = req
+        epoch, text, lang, *rest = req
+        committed = rest[0] if rest else ""
+        inc = getattr(self, "inc", None)
         if self.current_epoch() != epoch:
             self.dropped += 1
             return True
@@ -337,7 +475,8 @@ class DraftEngine:
                 self.dropped += 1
                 return True
             try:
-                tr = translate_checked(self.translator, text, lang, self.tgt, draft=True)
+                prefix = inc.prefix_for(committed) if inc is not None else ""
+                tr = translate_checked(self.translator, text, lang, self.tgt, draft=True, prefix=prefix or None)
             except Exception:  # noqa: BLE001 - a failed draft must never break the pipeline
                 return True
             if tr is None:
@@ -348,6 +487,8 @@ class DraftEngine:
         if self.current_epoch() != epoch or epoch != self.epoch:
             self.dropped += 1
             return True
+        if inc is not None:
+            inc.done(committed, getattr(tr, "raw", None), self.tgt in CJK_LANGS)
         self.n_drafts += 1
         if self.translation and not out.startswith(self.translation):
             self.rewrites += 1

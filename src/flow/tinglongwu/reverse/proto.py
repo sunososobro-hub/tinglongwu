@@ -54,13 +54,20 @@ def _live_main(a, asr, mt, tts, player, previewer, confirm, res) -> None:
     asr = TimedASR(asr, lat) if asr is not None else None
     source = paced_file_source(a.input) if paced else MicSource(a.mic_name)
     label = Path(a.input).name if paced else "mic"
+    leak = None
+    if getattr(a, "leak_guard", False) and not paced:  # #2118: meeting mode, the other side leaking into the mic
+        from .leakguard import LeakGuard, TapSource, far_end
+
+        leak = LeakGuard(src, far_end())
+        leak.announce()
+        source = TapSource(source, far_end().mic_frame)
 
     def items():
         # #2083: a force-cut tail is held for its continuation; the half-duplex gate only where our voice can be heard
         gate = None if paced or echo_free_output(getattr(a, "device", None), previewer) else getattr(player, "gate", None)
         for n, zh in enumerate(recognize_utterances(capture_segments(source, seg, stop, lat, meta=True), asr,
                                                     gate=gate, src=src, zh_variant=getattr(a, "zh_variant", "tw"),
-                                                    hold=FragmentHold()), 1):
+                                                    hold=FragmentHold(), leak=leak), 1):
             lat.marks["asr_done"] = lat.clock()  # #434: text of the newest segment is ready
             yield n, label, zh
 
@@ -293,6 +300,7 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
     from .. import offline  # noqa: F401  (applies offline env + network guard)
     from .. import threads as thread_budget
     thread_budget.set_role("speak")  # #250: one `tlwu: threads ...` line before any model loads
+    a.leak_guard = listen is not None and not getattr(a, "no_leak_guard", False)  # #2118: both guards, meeting mode
     if listen is not None:  # loads while the speak side loads; Hy-MT2 is loaded once (engines.shared_llama)
         vm.append(listen.start())
     from ..models import models_dir

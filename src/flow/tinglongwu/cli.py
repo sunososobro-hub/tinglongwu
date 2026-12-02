@@ -133,6 +133,10 @@ def parse_args(argv=None):
                         "GPU work; --file is paced in real time). With drafts on, a final line waits for the whole sentence: "
                         f"on GPU --max-wait is at least {RETRANS_MAX_WAIT:g} s unless given, and a timeout cuts at a "
                         "comma, not mid-clause")
+    p.add_argument("--draft-incremental", action="store_true",
+                   help="with --stream: translate each draft incrementally (the target prefix two drafts agree on is kept "
+                        "and only the new tail is generated; Hy-MT2 only; experimental, default off; #2127). "
+                        "Final lines are always translated in full")
     p.add_argument("--stream-src", action="store_true",
                    help="with --stream: also show the dim source-language draft line above the translation")
     p.add_argument("--debug-latency", action="store_true",
@@ -509,7 +513,7 @@ def make_adaptive(a, asr, translator, mdir, dev, glossary=None, cands=None, make
 
 
 def make_draft(asr, translator, segmenter, tgt: str, stream=None, show_src: bool = False,
-               debug_latency: bool = False):
+               debug_latency: bool = False, incremental: bool | None = None):
     """Build the --stream draft engine, or None (with a note) when stdout is not a terminal."""
     from .stream import DraftEngine, DraftRenderer, enable_vt
 
@@ -521,7 +525,7 @@ def make_draft(asr, translator, segmenter, tgt: str, stream=None, show_src: bool
     enable_vt()
     log = (lambda m: print(m, file=sys.stderr, flush=True)) if debug_latency else None
     return DraftEngine(asr, translator, DraftRenderer(out), lambda: segmenter.live, tgt,
-                       show_src=show_src, log=log)
+                       show_src=show_src, log=log, incremental=incremental)
 
 
 def _hard_exit(code: int) -> None:
@@ -912,7 +916,7 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
         draft = draft_factory(asr, translator, segmenter, a.to)
     elif a.stream:
         draft = make_draft(asr, translator, segmenter, a.to, show_src=a.stream_src,
-                           debug_latency=a.debug_latency)
+                           debug_latency=a.debug_latency, incremental=True if a.draft_incremental else None)
         if draft is not None and a.file and not paced:  # --stream --file: real time, audio clock (unchanged)
             from .stream import PacedSource
 
@@ -973,6 +977,10 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
             from .capture.base import MuteSource
 
             source = MuteSource(source, muted)
+        if getattr(a, "listen_side", False):  # #2118: the speak side's far-end gate needs to know when they talk
+            from .reverse.leakguard import TapSource, far_end
+
+            source = TapSource(source, far_end().far_frame)
         announce_ready(status, transcript_only=bool(getattr(a, "transcript_only", False)), summary=prog.finish())
         run(source, segmenter, asr, translator, sink, a.to, merger, audio_clock=audio_clock, draft=draft,
             stop_event=stop, log=lat, on_latency=ctl.observe if ctl else None,
