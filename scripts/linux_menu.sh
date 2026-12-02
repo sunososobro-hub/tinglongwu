@@ -148,9 +148,11 @@ if [ "$L" = "auto" ]; then
   fi
 fi
 # #2146: German speaks through the follow worker (Kokoro en + the opt-in Piper German voice), pinned to de
+init_de_follow() { python -c "import sys; from tinglongwu.langfollow import write_lang; write_lang(sys.argv[1], 'de')" "$FOLLOW_FILE"; }
 DE_MISSING=0
 if [ "$L" = "de" ] && [ "$mode" = "2" ]; then
   SPEAK=follow; FOLLOW_LANGS="en,de"
+  init_de_follow   # speak-only (option 2) too: an absent or stale file must not pick another language
   python -c "import sys; from tinglongwu.models import default_piper_de; sys.exit(0 if default_piper_de(None) else 1)" 2>/dev/null \
     || { DE_MISSING=1; m M_NO_PIPER_DE; }
 fi
@@ -280,7 +282,7 @@ if [ "$BOTH" = "1" ]; then
   # both directions share one Hy-MT2 and one CPU thread budget (TLWU_BOTH, tinglongwu/threads.py); Ctrl+C stops both
   export TLWU_BOTH=1
   rm -f "$FOLLOW_FILE"
-  [ "$L" = "de" ] && python -c "import sys; from tinglongwu.langfollow import write_lang; write_lang(sys.argv[1], 'de')" "$FOLLOW_FILE"
+  [ "$L" != "de" ] || init_de_follow
   LF=(); [ "$L" = "auto" ] && LF=(--lang-file "$FOLLOW_FILE")
   if [ "$IS_MAC" = "1" ]; then MM="BlackHole 16ch"; else MM="tlwu_mic"; fi
   CF=0; [ "${#AUTO[@]}" -eq 0 ] && CF=1

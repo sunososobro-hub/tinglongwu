@@ -28,3 +28,16 @@ def test_missing_voice_hint_in_every_menu_language(ui):
 
 def test_menu_still_parses():
     assert subprocess.run(["bash", "-n", str(MENU)]).returncode == 0
+
+
+@pytest.mark.parametrize("stale", [None, "ru", "en"])
+def test_init_de_follow_overrides_absent_or_stale_file(tmp_path, stale):
+    from tinglongwu.langfollow import read_lang, write_lang
+
+    line = next(ln for ln in MENU.read_text("utf-8").splitlines() if ln.startswith("init_de_follow()"))
+    f = tmp_path / "follow"
+    if stale:
+        write_lang(f, stale)
+    env = {**__import__("os").environ, "FOLLOW_FILE": str(f), "PYTHONPATH": str(ROOT / "src" / "core")}
+    subprocess.run(["bash", "-c", f"{line}\ninit_de_follow"], env=env, check=True)
+    assert read_lang(f) == "de"
