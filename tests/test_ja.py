@@ -200,7 +200,7 @@ def test_cli_to_ja_and_follow_langs():
     a = _parse(["--to", "follow", "--tts-engine", "kokoro", "--tts-model", "k"])
     assert a.ru_voice is False  # Russian voice model is opt-in: missing -> subtitles only, no error
     with pytest.raises(SystemExit):
-        _parse(["--to", "follow", "--no-tts", "--follow-langs", "en,de"])
+        _parse(["--to", "follow", "--no-tts", "--follow-langs", "en,fr"])
 
 
 def test_setup_has_hymt_pin():
