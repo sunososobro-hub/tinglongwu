@@ -214,7 +214,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="with --to follow: state file written by `tlwu --lang-file` (default: tlwu_follow_lang in "
                          "$XDG_RUNTIME_DIR or the temp dir)")
     ap.add_argument("--follow-langs", default="en,ru", metavar="LIST",
-                    help="--to follow: spoken languages to prepare, subset of en,ru,ja (default en,ru)")
+                    help="--to follow: spoken languages to prepare, subset of en,ru,ja,de (default en,ru)")
     ap.add_argument("--vosk-python", default="", help="--to follow: python of the Russian voice venv (Vosk or Piper)")
     ap.add_argument("--vosk-model", default="",
                     help="--to follow: Russian voice model dir, Vosk or Piper (default: installed Piper ru voice)")
