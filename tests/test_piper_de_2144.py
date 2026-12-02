@@ -99,5 +99,13 @@ def test_make_model_pins_only_piper_de_pins_only_the_german_voice(tmp_path, monk
     assert asked == [dl.PIPER_REPO]
     assert after["models"][NAME] == {"repo": dl.PIPER_REPO, "revision": "b" * 40,
                                      "files": {FILES[0]: f"{1:064x}", FILES[1]: f"{2:064x}"}}
-    assert {k: v for k, v in after["models"].items() if k != NAME} == before["models"]
+    others = lambda m: {k: v for k, v in m.items() if k != NAME}  # noqa: E731
+    assert others(after["models"]) == others(before["models"])
     assert after["argos"] == before["argos"]
+
+
+def test_committed_pin_is_resolvable():
+    man = json.loads(dl.PINS_FILE.read_text("utf-8"))
+    repo, rev, pinned = dl.resolve_hf(man, NAME, dl.PIPER_REPO)
+    assert repo == dl.PIPER_REPO and len(rev) == 40
+    assert set(pinned) == set(FILES) and all(len(h) == 64 for h in pinned.values())

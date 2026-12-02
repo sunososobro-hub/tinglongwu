@@ -137,6 +137,14 @@
    "files": {
     "ggml-tiny.bin": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21"
    }
+  },
+  "piper-de_DE-thorsten-medium": {
+   "repo": "rhasspy/piper-voices",
+   "revision": "670c4b326e8dfbdbbe6c14a9c5f56d4bb93dcd05",
+   "files": {
+    "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx": "fd270eb3d1ebf91d763f8a0f949b1b1bebdfefaea18c3aaf8577dd34536e064f",
+    "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx.json": "e5bb7410dcbbcc0be6f4544f6bc66612b315ab5cb3099ec44bb46d860bc7cca9"
+   }
   }
  },
  "argos": {
