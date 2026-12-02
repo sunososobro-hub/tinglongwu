@@ -7,7 +7,7 @@ import pytest
 
 from tinglongwu.asr import Transcript
 from tinglongwu.capture import _soundcard as scmod
-from tinglongwu.reverse.gate import DropReport, SegmentStats, gate
+from tinglongwu.reverse.gate import DropReport, SegmentStats, gate, is_filler
 from tinglongwu.reverse.live import recognize_utterances
 
 GOOD = dict(duration=1.5, rms=0.05, no_speech=0.05, avg_logprob=-0.3)
@@ -31,6 +31,18 @@ def test_filler_only_utterances_are_dropped(text):
 @pytest.mark.parametrize("text", ["謝謝", "對對對", "好好", "哈哈，好的", "嗯，我們開始吧", "他說沒關係",
                                   "Oh no, the budget.", "Thank you"])
 def test_short_real_sentences_pass(text):
+    assert gate(SegmentStats(text=text, **GOOD)) == (True, "")
+
+
+@pytest.mark.parametrize("text", ["咳咳咳", "咳 咳", "咳嗽", "ahem", "Cough, cough.", "achoo", "哼哼", "嗝嗝", "啾啾"])
+def test_cough_sounds_are_filler_2108(text):
+    assert is_filler(text)
+    assert gate(SegmentStats(text=text, **GOOD)) == (False, "filler")
+
+
+@pytest.mark.parametrize("text", ["咳嗽很嚴重", "我咳嗽了", "He had a cough yesterday"])
+def test_sentences_with_cough_words_are_kept_2108(text):
+    assert not is_filler(text)
     assert gate(SegmentStats(text=text, **GOOD)) == (True, "")
 
 
