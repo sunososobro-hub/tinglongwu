@@ -69,6 +69,15 @@ def default_piper_ru(mdir: str | None = None) -> Path | None:
     return None
 
 
+PIPER_DE_DIR = "piper-de_DE-thorsten-medium"
+
+
+def default_piper_de(mdir: str | None = None) -> Path | None:
+    """Dir of the installed Piper German voice (thorsten, #2145) under the models dir, or None (opt-in pack)."""
+    d = models_dir(mdir) / PIPER_DE_DIR
+    return d if piper_onnx(d) else None
+
+
 def require(path: Path, what: str, hint: str) -> Path:
     if not path.exists():
         raise ModelNotFound(
