@@ -80,7 +80,7 @@ def test_find_transcript_prefers_this_session(tmp_path):
 
 
 def test_before_after_line_both_cases():
-    from datetime import UTC, datetime, timedelta
+    from datetime import timedelta
     cut = ledger.CAP_MERGED
     prs = [{"merged_at": cut - timedelta(days=2), "calls": 40, "tokens": None},
            {"merged_at": cut - timedelta(days=3), "calls": 60, "tokens": None},
