@@ -343,7 +343,8 @@ def open_voice(a, mdir, inner: Sink, say, off=None, listen_exclude=()) -> tuple[
     except (OSError, RuntimeError, ValueError) as e:  # ValueError: garbled ready header (worker already killed)
         player.close()
         raise VoiceUnavailable(f"--voice: {engine.title()} voice not available ({e}); run tlwu-setup "
-                               + ("--piper-engine --piper-ru" if engine == "piper" else "--talk"),
+                               + (("--piper-engine --piper-de" if lang == "de" else "--piper-engine --piper-ru")
+                                  if engine == "piper" else "--talk"),
                                "voice_not_installed") from e
     say(f"tlwu: voice ({lang}, {engine.title()}) on {player.speaker_name}")
     sink = VoiceSink(inner, make_speaker(tts, player, on_off=off), on_error=lambda e: say(f"tlwu: voice error: {e}"))
