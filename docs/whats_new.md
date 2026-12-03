@@ -10,6 +10,11 @@ and a release without it stays a draft.
 - Subtitles appear faster on laptops without an NVIDIA card.
 -->
 
+## v0.5.16
+- MacOS no-runner cancels no longer turn e2e / install-test / install-clean red.
+- Run_pwsh retries a pwsh abort.
+- Hy-MT2 sends zh-source term lines for any target (zh->en reproduce).
+
 ## v0.5.15
 - Speak mode can now translate into German, with a German voice (install it with tlwu-setup --piper-de).
 - Coughs are no longer picked up and translated in speak mode.
