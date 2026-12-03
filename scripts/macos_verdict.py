@@ -16,6 +16,13 @@ tag does not move for that release (#1596 per-platform lanes); `macos-verdict` m
 
     python scripts/macos_verdict.py                     live: this run's jobs via `gh api` (GH_TOKEN, actions: read)
     python scripts/macos_verdict.py --jobs JOBS.json    dry run on a saved `.../jobs` response
+    python scripts/macos_verdict.py --rerun RUN_ID      macos-rerun.yml: re-run the failed jobs of a completed run
+                                                        when its only failure is a never-acquired macOS job
+
+#2167 r2: job-level `continue-on-error` does not cover a job GitHub cancels before it starts (run 46965735046
+concluded `failure` with `macos` cancelled / no runner while `macos-verdict` passed). So `macos-rerun.yml`
+(workflow_run) re-runs such a run's failed jobs, up to MAX_ATTEMPTS attempts; the newest attempt is what the run's
+conclusion, the release gate and the patrol read. A real failure, or any other red job, is never re-run.
 
 Pure functions are unit-tested (tests/test_macos_verdict_2167.py).
 """
@@ -73,6 +80,49 @@ def verdict(jobs: list[dict], self_name: str = SELF) -> tuple[int, list[str]]:
     return code, lines
 
 
+MAX_ATTEMPTS = 3   # attempt 1 + 2 re-runs; GitHub capacity cancels have been isolated (one run at a time)
+
+
+def rerun_decision(run: dict, jobs: list[dict], newer_run: bool,
+                   max_attempts: int = MAX_ATTEMPTS, self_name: str = SELF) -> tuple[bool, str]:
+    """(re-run?, reason) for one completed run and the jobs of its newest attempt."""
+    attempt = int(run.get("run_attempt") or 1)
+    if run.get("conclusion") != "failure":
+        return False, f"run concluded {run.get('conclusion')}: nothing to re-run"
+    bad = [j for j in jobs if not (j.get("status") == "completed" and j.get("conclusion") in PASS)]
+    if not bad:
+        return False, "no failed job in this attempt"
+    if not all(is_macos(j.get("name", ""), self_name) and classify(j) == "no-runner" for j in bad):
+        names = ", ".join(sorted(j.get("name", "?") for j in bad))
+        return False, f"not only a never-acquired macOS job failed ({names}): no re-run"
+    if newer_run:
+        # a re-run joins the workflow's concurrency group and would cancel the newer run, which tests macOS anyway
+        return False, f"{NO_RUNNER_LINE}; a newer run of this workflow covers macOS: no re-run"
+    if attempt >= max_attempts:
+        return False, f"{NO_RUNNER_LINE} on attempt {attempt} of {max_attempts}: no more re-runs"
+    return True, f"{NO_RUNNER_LINE} on attempt {attempt}: re-running the failed jobs (attempt {attempt + 1} of {max_attempts})"
+
+
+def _gh(*args: str) -> str:
+    return subprocess.run(["gh", "api", *args], check=True, capture_output=True, text=True).stdout
+
+
+def live_rerun(run_id: str) -> tuple[int, list[str]]:
+    repo = os.environ["GITHUB_REPOSITORY"]
+    run = json.loads(_gh(f"repos/{repo}/actions/runs/{run_id}"))
+    attempt = run.get("run_attempt") or 1
+    jobs = json.loads(_gh(f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")).get("jobs", [])
+    others = json.loads(_gh("-X", "GET", f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs",
+                            "-f", f"branch={run.get('head_branch') or ''}", "-f", f"event={run.get('event') or ''}",
+                            "-f", "per_page=5")).get("workflow_runs", [])
+    newer = any(int(r.get("id", 0)) > int(run_id) for r in others)
+    go, reason = rerun_decision(run, jobs, newer)
+    line = f"{run.get('name')} run {run_id}: {reason}"
+    if go:
+        _gh("-X", "POST", f"repos/{repo}/actions/runs/{run_id}/rerun-failed-jobs")
+    return 0, [line]
+
+
 def live_jobs() -> list[dict]:
     repo, run, attempt = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_RUN_ID"], os.environ.get("GITHUB_RUN_ATTEMPT", "1")
     out = subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100"],
@@ -84,7 +134,13 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--jobs", help="saved jobs JSON (dry run); default: this run's jobs via gh api")
     ap.add_argument("--self-name", default=SELF)
+    ap.add_argument("--rerun", metavar="RUN_ID", help="re-run a completed run whose only failure is a never-acquired macOS job")
     a = ap.parse_args(argv)
+    if a.rerun:
+        code, lines = live_rerun(a.rerun)
+        print("\n".join(lines))
+        _summary(lines)
+        return code
     if a.jobs:
         with open(a.jobs, encoding="utf-8") as f:
             data = json.load(f)
@@ -93,11 +149,15 @@ def main(argv: list[str] | None = None) -> int:
         jobs = live_jobs()
     code, lines = verdict(jobs, a.self_name)
     print("\n".join(lines))
+    _summary(lines)
+    return code
+
+
+def _summary(lines: list[str]) -> None:
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
             f.write("\n".join(f"- {line}" for line in lines) + "\n")
-    return code
 
 
 if __name__ == "__main__":
