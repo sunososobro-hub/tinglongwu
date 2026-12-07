@@ -1,0 +1,123 @@
+{
+  "date": "2026-12-07",
+  "run_url": "https://github.com/sunososobro-hub/tinglongwu/actions/runs/47731750700",
+  "languages": [
+    {
+      "pair": "en->zh",
+      "clips": 20,
+      "asr_error_rate": 0.0788,
+      "chrf": 32.47,
+      "mt_median_s": 1.68,
+      "verdict": "PASS",
+      "why": ""
+    },
+    {
+      "pair": "ja->zh",
+      "clips": 20,
+      "asr_error_rate": 0.1511,
+      "chrf": 17.75,
+      "mt_median_s": 2.342,
+      "verdict": "PASS",
+      "why": ""
+    },
+    {
+      "pair": "ko->zh",
+      "clips": 20,
+      "asr_error_rate": 0.2576,
+      "chrf": 24.17,
+      "mt_median_s": 2.157,
+      "verdict": "PASS",
+      "why": ""
+    },
+    {
+      "pair": "ru->zh",
+      "clips": 20,
+      "asr_error_rate": 0.1338,
+      "chrf": 26.63,
+      "mt_median_s": 2.072,
+      "verdict": "PASS",
+      "why": ""
+    },
+    {
+      "pair": "hi->zh",
+      "clips": 20,
+      "asr_error_rate": 0.5329,
+      "chrf": 10.64,
+      "mt_median_s": 3.281,
+      "verdict": "PASS",
+      "why": ""
+    },
+    {
+      "pair": "vi->zh",
+      "clips": 20,
+      "asr_error_rate": 0.213,
+      "chrf": 17.98,
+      "mt_median_s": 2.175,
+      "verdict": "PASS",
+      "why": ""
+    },
+    {
+      "pair": "th->zh",
+      "clips": 20,
+      "asr_error_rate": 0.2284,
+      "chrf": 12.44,
+      "mt_median_s": 1.761,
+      "verdict": "PASS",
+      "why": ""
+    },
+    {
+      "pair": "id->zh",
+      "clips": 20,
+      "asr_error_rate": 0.155,
+      "chrf": 22.08,
+      "mt_median_s": 1.252,
+      "verdict": "PASS",
+      "why": ""
+    },
+    {
+      "pair": "es->zh",
+      "clips": 20,
+      "asr_error_rate": 0.0523,
+      "chrf": 23.27,
+      "mt_median_s": 2.061,
+      "verdict": "PASS",
+      "why": ""
+    },
+    {
+      "pair": "de->zh",
+      "clips": 20,
+      "asr_error_rate": 0.09,
+      "chrf": 25.6,
+      "mt_median_s": 2.019,
+      "verdict": "PASS",
+      "why": ""
+    },
+    {
+      "pair": "fr->zh",
+      "clips": 20,
+      "asr_error_rate": 0.1575,
+      "chrf": 24.08,
+      "mt_median_s": 1.604,
+      "verdict": "PASS",
+      "why": ""
+    },
+    {
+      "pair": "zh->en",
+      "clips": 20,
+      "asr_error_rate": 0.1536,
+      "chrf": 48.28,
+      "mt_median_s": 1.547,
+      "verdict": "PASS",
+      "why": ""
+    },
+    {
+      "pair": "ru->en",
+      "clips": 20,
+      "asr_error_rate": 0.1369,
+      "chrf": 53.26,
+      "mt_median_s": 1.8,
+      "verdict": "PASS",
+      "why": ""
+    }
+  ]
+}
