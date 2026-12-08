@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 I18N = ROOT / "scripts" / "i18n"
 PWSH = shutil.which("pwsh")
 LANGS = ["en", "ru", "zh-TW", "ja"]
-KEYS = [f"INST_STEP{n}" for n in range(1, 9)] + [f"INST_DIE{n}" for n in range(1, 7)]
+KEYS = [f"INST_STEP{n}" for n in range(1, 9)] + [f"INST_DIE{n}" for n in range(1, 7)] \
+    + [f"INST_WARN{n}" for n in range(1, 16)]
 
 
 def _keys(lang: str) -> dict[str, str]:
@@ -85,3 +86,35 @@ def test_die_prints_localized_text_in_pwsh(lang):
     else:
         want = _keys(lang)["INST_DIE5"].replace("{0}", "http://x.test")
         assert want in r.stdout
+
+
+def test_every_warn_call_names_a_key_in_order_and_keeps_its_placeholders():
+    text = (ROOT / "scripts" / "install.ps1").read_text("utf-8-sig")
+    used = re.findall(r"Warn .*?'(INST_WARN\d+)'", text)
+    assert used == [f"INST_WARN{n}" for n in range(1, 16)]
+    en = _keys("en")
+    for lang in ("ru", "ja", "zh-TW"):
+        got = _keys(lang)
+        for n in range(1, 16):
+            k = f"INST_WARN{n}"
+            assert sorted(re.findall(r"\{\d\}", got[k])) == sorted(re.findall(r"\{\d\}", en[k])), (lang, k)
+
+
+def _warn_func() -> str:
+    text = (ROOT / "scripts" / "install.ps1").read_text("utf-8-sig")
+    m = re.search(r"^function Test-InstLoc.*?^function Warn.*?^\}\n", text, re.S | re.M)
+    assert m
+    return m.group(0)
+
+
+@pytest.mark.skipif(PWSH is None, reason="pwsh not installed")
+@pytest.mark.parametrize("lang", ["ru", "ja", "en"])
+def test_warn_prints_localized_text_in_pwsh(lang):
+    script = (f"$Root = '{ROOT}'; $Lang = '{lang}'; $Warnings = New-Object System.Collections.ArrayList\n{_func()}\n"
+              f"{_warn_func()}\nWarn 'EN-FALLBACK' 'INST_WARN4' @('http://x.test')")
+    r = run_pwsh(["-Command", script], pwsh=PWSH, text=True, encoding="utf-8", timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    if lang == "en":
+        assert "EN-FALLBACK" in r.stdout
+    else:
+        assert _keys(lang)["INST_WARN4"].replace("{0}", "http://x.test") in r.stdout
