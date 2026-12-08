@@ -1454,8 +1454,12 @@ class App(GpuOfferMixin, UpdateMixin):
 
     def _center_pair(self, width: int):
         """#2183: on a wide window the language pair and the situation sit in the middle of the top row."""
+        wide = width >= FONT_INLINE_PX
+        self.btn_pair.configure(width=0 if wide else 12)  # room to spare: show the full names
+        self.scene_combo.configure(width=18 if wide else 7)
+        self.btn_pair.update_idletasks()
         group = sum(w.winfo_reqwidth() for w in (self.btn_pair, self.btn_swap, self.scene_combo)) + 10
-        pad = max(0, (width - group) // 2 - 12) if width >= FONT_INLINE_PX else 0
+        pad = max(0, (width - group) // 2 - 12) if wide else 0
         self.btn_pair.pack_configure(padx=(pad, 0))
 
     def _pair_text(self) -> str:
@@ -1469,6 +1473,8 @@ class App(GpuOfferMixin, UpdateMixin):
         if getattr(self, "btn_pair", None) is None:
             return
         self.btn_pair.configure(text=self._pair_text())
+        if getattr(self, "log_text", None) is not None and not self.state.history():
+            self.root.after_idle(self.render_log)  # #2183: the empty state is there from the start, in today's pair
         text = self.v_status.get()
         ready = text == t("gui_ready") or not text
         first = (text.splitlines() or [""])[0]
@@ -2096,7 +2102,7 @@ class App(GpuOfferMixin, UpdateMixin):
         ttk.Checkbutton(bar2, text=t("gui_save"), variable=self.v_save).pack(side="left")
         ttk.Button(bar2, text=t("gui_copy_all"), style="Toolbutton", command=lambda: self._log_copy(True)).pack(side="left", padx=(6, 0))
         ttk.Button(bar2, text=t("gui_topics_menu"), style="Toolbutton", command=self._topics_toggle).pack(side="left", padx=(6, 0))
-        self.lbl_cpu = self._tok(ttk.Label(bar2, text="", font="TkSmallCaptionFont"), "warn")  # smaller: Linux fonts run wider (#1632)
+        self.lbl_cpu = self._tok(ttk.Label(bar2, text="", font="TkSmallCaptionFont"), "muted")  # smaller: Linux fonts run wider (#1632)
         self.lbl_cpu.pack(side="left", padx=(6, 0))
         self._cpu_prev = None
         self._cpu_poll()
