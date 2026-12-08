@@ -35,7 +35,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from . import downloader, packs, talk
+from . import downloader, msg, packs, talk
 
 ROOT = downloader.ROOT
 
@@ -51,7 +51,7 @@ def run_selftest(args: list[str]) -> int:
                        encoding="utf-8", errors="replace")
     err = p.stderr or ""
     if p.returncode == 2 and "unrecognized arguments" in err and "--selftest" in err:
-        print("self-test skipped: this tlwu version has no --selftest yet")
+        print(msg.t("setup_selftest_skipped"))
         return SELFTEST_UNAVAILABLE
     sys.stderr.write(err)
     return p.returncode
@@ -75,14 +75,14 @@ def make_bundle(out: Path, req: Path, mdir: Path) -> None:
             for f in sorted(mdir.rglob("*")):
                 if f.is_file() and ".cache" not in f.parts:
                     z.write(f, "models/" + f.relative_to(mdir).as_posix())
-    print(f"bundle written: {out}")
+    print(msg.t("setup_bundle_written", out=out))
 
 
 def safe_extract(zpath: Path, dest: Path) -> None:
     with zipfile.ZipFile(zpath) as z:
         for n in z.namelist():
             if Path(n).is_absolute() or ".." in Path(n).parts:
-                raise SystemExit(f"unsafe path in bundle: {n}")
+                raise SystemExit(msg.t("setup_bundle_unsafe", n=n))
         z.extractall(dest)
 
 
@@ -91,7 +91,7 @@ def from_bundle(zpath: Path, mdir: Path) -> int:
         safe_extract(zpath, Path(tmp))
         meta = json.loads((Path(tmp) / "BUNDLE.json").read_text("utf-8"))
         if meta["python"] != list(sys.version_info[:2]) or meta["platform"] != sys.platform:
-            print(f"WARNING: bundle built for {meta}; this is {sys.platform} {sys.version_info[:2]}")
+            print(msg.t("setup_bundle_warn", meta=meta, plat=sys.platform, ver=sys.version_info[:2]))
         _pip("install", "--no-index", "--find-links", str(Path(tmp) / "wheels"),
              "-r", str(Path(tmp) / "requirements.txt"))
         src = Path(tmp) / "models"
@@ -171,8 +171,7 @@ def main(argv=None) -> int:
     p.add_argument("--import-pack", metavar="PACK.zip")
     args = list(sys.argv[1:] if argv is None else argv)
     if offline_refused(args):
-        print("TLWU_OFFLINE=1: tlwu-setup needs the network and refuses to run. Add --online to allow it "
-              "(or unset TLWU_OFFLINE).", file=sys.stderr)
+        print(msg.t("setup_offline_refused"), file=sys.stderr)
         return 2
     args = [x for x in args if x != "--online"]
     if "--selftest" in args:  # forward the rest verbatim (argparse here would take --model as --models-dir)
@@ -230,11 +229,11 @@ def main(argv=None) -> int:
         if not (os.environ.get("TLWU_PACKS") or os.environ.get("TLWU_YES") == "1"):
             langs = packs.saved_langs(mdir)  # #1673: an update run never re-asks
             if langs:
-                print(f"Languages: {langs} (from previous setup)")
+                print(msg.t("setup_langs_prev", langs=langs))
         if not langs:
             langs = packs.choose_langs()
             packs.save_langs(mdir, langs)
-        print(f"language packs: {langs} (download: {packs.total_size_mb(langs)} MB)")
+        print(msg.t("setup_langs_pack", langs=langs, mb=packs.total_size_mb(langs)))
         rest = [*rest, "--packs", langs]
     if rest or not (a.deps or a.bundle or a.gpu):
         rc = downloader.main([*rest, "--models-dir", str(mdir)])

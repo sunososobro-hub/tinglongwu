@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import downloader
+from . import downloader, msg
 
 KOKORO_PIP = ["kokoro-onnx==0.6.1", "soundfile", "numpy"]  # 0.6.1: same pin as scripts/mac_install.sh
 # Chinese voice (#134, #330): ZhPhonemizer in reverse/tts_worker.py imports misaki.zh. Same pin as the #134 test notes.
@@ -46,7 +46,7 @@ def base_python() -> str:
         found = shutil.which(name)
         if found and "WindowsApps" not in found:
             return found
-    sys.exit("the voice install needs Python 3.10+ on this PC to create its own environment (install it from python.org, then run setup again)")
+    sys.exit(msg.t("setup_talk_py"))
 
 
 def ensure_venv(venv: Path, run=subprocess.call, base: str | None = None) -> Path:
@@ -55,19 +55,18 @@ def ensure_venv(venv: Path, run=subprocess.call, base: str | None = None) -> Pat
     if not py.exists():
         base = base or base_python()  # not this .venv's python, not tlwu.exe
         if run([base, "-m", "venv", str(venv)]):
-            sys.exit(f"could not create the Kokoro venv {venv}")
+            sys.exit(msg.t("setup_kokoro_venv", venv=venv))
     if run([str(py), "-c", "import kokoro_onnx, soundfile"]) != 0:
         if run([str(py), "-m", "pip", "install", "--only-binary=:all:", *KOKORO_PIP]):
-            sys.exit("pip install kokoro-onnx failed in the Kokoro venv (check your connection, then run setup again)")
+            sys.exit(msg.t("setup_kokoro_pip"))
         if run([str(py), "-c", "import kokoro_onnx, soundfile"]):
-            sys.exit("kokoro_onnx was installed but does not import")
+            sys.exit(msg.t("setup_kokoro_import"))
     if run([str(py), "-c", ZH_CHECK]) != 0:
         if run([str(py), "-m", "pip", "install", *KOKORO_ZH_PIP]):
-            sys.exit("pip install misaki[zh] failed in the Kokoro venv (needed for the Chinese voice; "
-                     "check your connection, then run setup again)")
+            sys.exit(msg.t("setup_misaki_pip"))
         if run([str(py), "-c", ZH_CHECK]):
-            sys.exit("misaki[zh] was installed but misaki.zh does not import")
-    print(f"Kokoro venv ready: {venv}")
+            sys.exit(msg.t("setup_misaki_import"))
+    print(msg.t("setup_kokoro_ready", venv=venv))
     return py
 
 
@@ -81,21 +80,21 @@ def ensure_piper(venv: Path, run=subprocess.call, base: str | None = None) -> Pa
     py = venv_python(venv)
     if not py.exists():
         if run([base or base_python(), "-m", "venv", str(venv)]):
-            sys.exit(f"could not create the TTS venv {venv}")
+            sys.exit(msg.t("setup_tts_venv", venv=venv))
     if run([str(py), "-c", PIPER_CHECK]) != 0:
         if run([str(py), "-m", "pip", "install", "--only-binary=:all:", *PIPER_PIP]):
-            sys.exit("pip install piper-tts failed in the TTS venv (check your connection, then run setup again)")
+            sys.exit(msg.t("setup_piper_pip"))
         if run([str(py), "-c", PIPER_CHECK]):
-            sys.exit("piper-tts was installed but does not import")
-    print(f"Piper engine ready: {py}")
+            sys.exit(msg.t("setup_piper_import"))
+    print(msg.t("setup_piper_ready", py=py))
     return py
 
 
 def smoke(py: Path, model_dir: Path, out: Path, run=subprocess.call) -> None:
     """Synthesize one English sentence into `out` (outside models/kokoro, so --verify still matches the pins)."""
     if run([str(py), "-c", SMOKE_CODE, str(model_dir), str(out)]) or not out.is_file() or not out.stat().st_size:
-        sys.exit(f"Kokoro smoke test failed (no {out})")
-    print(f"smoke wav: {out}")
+        sys.exit(msg.t("setup_smoke_fail", out=out))
+    print(msg.t("setup_smoke_wav", out=out))
 
 
 def _q(p) -> str:  # PowerShell single-quoted literal
@@ -130,5 +129,5 @@ def main(a, mdir: Path, run=subprocess.call) -> int:
     launcher = Path(a.talk_launcher)
     launcher.write_text(render_launcher(downloader.ROOT, py, model_dir, a.talk_whisper, a.talk_compute, a.talk_mt),
                         encoding="utf-8-sig")  # BOM: PowerShell 5.1 reads non-ASCII .ps1 as ANSI otherwise
-    print(f"talk launcher: {launcher}")
+    print(msg.t("setup_launcher", launcher=launcher))
     return 0
