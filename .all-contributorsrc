@@ -86,6 +86,15 @@
       "contributions": [
         "code"
       ]
+    },
+    {
+      "login": "jensenyanggg-ops",
+      "name": "jensenyanggg-ops",
+      "avatar_url": "https://github.com/jensenyanggg-ops.png",
+      "profile": "https://github.com/jensenyanggg-ops",
+      "contributions": [
+        "bug"
+      ]
     }
   ]
 }
