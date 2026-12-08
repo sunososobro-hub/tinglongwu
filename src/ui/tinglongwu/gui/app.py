@@ -72,9 +72,10 @@ STATUS_WRAP_MIN_PX = 200  # #1241: status / notice wrap at the panel width, neve
 BAR_WIDE_PX = 1200  # #1241: from this bar width the 情境 dropdown and the toggles share one row
 UI_PAD = (6, 1)  # the ONE place that sets the inner padding (x, y px) of every dropdown / button: smaller = tighter
 EMPTY_MARK = "\u2582\u2585\u2587\u2585\u2582"  # #2183: voice bars over the empty subtitle area
+TOOLBAR_ONE_ROW_MAX = 560  # #1603: widest the narrow-window top row may ask for
 FONT_INLINE_PX = 900  # chat toolbar: languages + toolbar + font controls share ONE row from this width
 BAR_ONE_ROW_PX = 1200  # the whole bottom bar (情境, toggles, Adjust / Freeze / Start) on one row from this width
-MAIN_W, MAIN_H, MAIN_MIN_W, MAIN_MIN_H = 460, 640, 380, 480  # #1028: the chat-style main window
+MAIN_W, MAIN_H, MAIN_MIN_W, MAIN_MIN_H = 560, 640, 380, 480  # #2183: 460 squeezed the top dropdown  # #1028: the chat-style main window
 # chat bubbles (#1028): other side on the left, me on the right; (bubble background, text) per theme
 # #1644: "latest" = the newest finished line from the other side (brighter, so the eye lands on it first)
 # #1662 Linear-style palette: window / transcript backgrounds differ slightly, 1 px separators, muted secondary text,
@@ -1253,9 +1254,12 @@ class App(GpuOfferMixin, UpdateMixin):
         left with the right side empty); narrower, they stack. The action row (Adjust / Freeze / Start) spans both."""
         wide = int(width) >= BAR_WIDE_PX
         one_row = int(width) >= BAR_ONE_ROW_PX  # wide enough: scene, toggles and Adjust / Freeze / Start on ONE row
-        if (wide, one_row) == self.bar_wide:
+        # #2183: toggles + Freeze / Start wider than the window: two rows, so Start is never cut
+        stack = not wide and width > 1 and (self.toggle_row.winfo_reqwidth()
+                                            + self.action_row.winfo_reqwidth() + 24 > width)
+        if (wide, one_row, stack) == self.bar_wide:
             return
-        self.bar_wide = (wide, one_row)
+        self.bar_wide = (wide, one_row, stack)
         if one_row:
             self.scene_row.grid(row=0, column=0, columnspan=1, sticky="w", pady=0, padx=(0, 24))
             self.toggle_row.grid(row=0, column=1, columnspan=1, sticky="w", pady=0)
@@ -1272,6 +1276,8 @@ class App(GpuOfferMixin, UpdateMixin):
             self.toggle_row.grid(row=1, column=0, sticky="w", pady=0)
             self.source_row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(3, 0))
             self.action_row.grid(row=1, column=1, sticky="e", pady=0)
+            if stack:
+                self.action_row.grid(row=3, column=0, columnspan=2, sticky="e", pady=(6, 0))
         self.scene_row.grid_remove()  # #1603: the situation dropdown is in the toolbar
         self._source_sync()  # #1544: the grid() above would show the row again in the meeting scene
 
@@ -1432,6 +1438,7 @@ class App(GpuOfferMixin, UpdateMixin):
         """#1603: one row: language pair + swap, situation (scene_combo, packed in _build_bar), offline badge, A- / A+,
         settings. Replaces the two full-width dropdowns, the A-/A+ row and the "Ready. Fully offline." line."""
         tb = self.toolbar
+        self.scene_line = ttk.Frame(tb)  # #2183: second row for the situation on a narrow window
         ttk.Style(self.root).configure("Pair.TButton", font="TkSmallCaptionFont")  # small: Linux / Russian run wide
         self.btn_pair = ttk.Button(tb, style="Pair.TButton", width=12, command=self._pair_menu)
         self.btn_pair.pack(side="left")
@@ -1452,15 +1459,66 @@ class App(GpuOfferMixin, UpdateMixin):
         self._toolbar_refresh()
         tb.bind("<Configure>", lambda e: self._center_pair(e.width), add="+")
 
+    def _slim_toolbar(self, on: bool):
+        """#2183: less padding on the four small toolbar buttons, only while one row needs the room."""
+        for btn, base in ((self.btn_swap, "TButton"), (self.btn_settings, "TButton"),
+                          (self.btn_font_down, "Toolbutton"), (self.btn_font_up, "Toolbutton")):
+            if on:
+                ttk.Style(self.root).configure("Slim." + base, padding=1)
+            btn.configure(style="Slim." + base if on else base)
+
     def _center_pair(self, width: int):
-        """#2183: on a wide window the language pair and the situation sit in the middle of the top row."""
+        """#2183: on a wide window the language pair and the situation sit in the middle of the top row; when one row
+        cannot hold them, the situation moves to its own row, so no dropdown is ever squeezed."""
+        import tkinter.font as tkfont
+
         wide = width >= FONT_INLINE_PX
-        self.btn_pair.configure(width=0 if wide else 12)  # room to spare: show the full names
-        self.scene_combo.configure(width=18 if wide else 7)
-        self.btn_pair.update_idletasks()
-        group = sum(w.winfo_reqwidth() for w in (self.btn_pair, self.btn_swap, self.scene_combo)) + 10
-        pad = max(0, (width - group) // 2 - 12) if wide else 0
-        self.btn_pair.pack_configure(padx=(pad, 0))
+        pair, combo = self.btn_pair, self.scene_combo
+        pair.configure(width=0)  # the full names, unless there is no room (below)
+        name = str(combo.cget("font"))
+        font = tkfont.nametofont(name if name in tkfont.names() else "TkTextFont")  # narrow: just wide enough for the longest situation name
+        longest = max(font.measure(x) for x in self._scene_labels())
+        fit = max(7, -(-longest // max(1, font.measure("0"))))  # round up: "-1" cut the closing bracket
+        combo.configure(width=max(18, fit) if wide else fit)
+        pair.pack_configure(padx=0)
+        self._slim_toolbar(False)
+        self.lbl_offline.configure(width=9)
+        pair.update_idletasks()
+        group = sum(w.winfo_reqwidth() for w in (pair, self.btn_swap, combo)) + 10
+        right = sum(w.winfo_reqwidth() for w in (self.lbl_offline, self.btn_font_down, self.btn_font_up,
+                                                 self.btn_settings)) + 14
+        limit = min(width, TOOLBAR_ONE_ROW_MAX)  # narrow: one row never asks for more, even if the window has it
+        if not wide and group + right + 24 > limit and width > 1:  # first give up the badge's words: its dot stays
+            right -= self.lbl_offline.winfo_reqwidth()
+            self.lbl_offline.configure(width=2)
+            self.lbl_offline.update_idletasks()
+            right += self.lbl_offline.winfo_reqwidth()
+        if not wide and group + right + 24 > limit and width > 1:  # then shorten the language pair
+            group -= pair.winfo_reqwidth()
+            pair.configure(width=12)
+            pair.update_idletasks()
+            group += pair.winfo_reqwidth()
+        if not wide and group + right + 24 > limit and width > 1:  # wide fonts (Linux): slimmer buttons, shorter pair
+            self._slim_toolbar(True)
+            pair.configure(width=8)
+            pair.update_idletasks()
+            group = sum(w.winfo_reqwidth() for w in (pair, self.btn_swap, combo)) + 10
+            right = sum(w.winfo_reqwidth() for w in (self.lbl_offline, self.btn_font_down, self.btn_font_up,
+                                                     self.btn_settings)) + 14
+        below = not wide and width > 1 and group + right + 24 > limit
+        if below:
+            self.scene_line.pack(side="bottom", fill="x", pady=(4, 0), before=pair)
+            combo.pack(in_=self.scene_line, side="left", padx=0)
+            combo.lift()  # the row frame is younger than the dropdown: keep the dropdown on top of it
+            combo.configure(width=max(18, fit))
+            pair.configure(width=0)  # the situation left this row: full names again if they fit
+            pair.update_idletasks()
+            if pair.winfo_reqwidth() + self.btn_swap.winfo_reqwidth() + 2 + right + 24 > width:
+                pair.configure(width=12)
+        else:
+            self.scene_line.pack_forget()
+            combo.pack(in_=self.toolbar, side="left", padx=(8, 0), after=self.btn_swap)
+        pair.pack_configure(padx=(max(0, (width - group) // 2 - 12) if wide else 0, 0))
 
     def _pair_text(self) -> str:
         from .. import langs
@@ -1489,6 +1547,8 @@ class App(GpuOfferMixin, UpdateMixin):
                 lbl.pack_forget()
             elif not ready and not lbl.winfo_manager():
                 lbl.pack(anchor="w", fill="x")
+        if hasattr(self, "scene_combo") and self.toolbar.winfo_width() > 1:  # new names, same width: lay out again
+            self._center_pair(self.toolbar.winfo_width())
 
     def _notice_refresh(self):
         """#1662: the notice line takes a row only while it has text (an empty label kept a dark ~20 px band)."""
@@ -2110,18 +2170,29 @@ class App(GpuOfferMixin, UpdateMixin):
         box.pack(side="top", fill="both", expand=True)
         self._font_inline = None
 
-        def _font_place(e=None):  # wide: font controls share the toolbar row; narrow: their own row (no clipping)
-            inline = f.winfo_width() >= FONT_INLINE_PX
-            if inline == self._font_inline:
+        def _font_place(e=None):  # wide: all on the languages row; narrow: one row under it, two only if too narrow
+            width, cpu = f.winfo_width(), self.lbl_cpu
+            inline = width >= FONT_INLINE_PX
+            need = sum(w.winfo_reqwidth() + 6 for w in bar.winfo_children() if w is not cpu) + fb.winfo_reqwidth() + 24
+            import tkinter.font as tkfont
+            full = core.ui_text("gui_mode_gpu") + "  " + t("gui_cpu", p=100) + "  GPU 100%"  # widest meter text
+            meter = tkfont.nametofont("TkSmallCaptionFont").measure(full) + 12
+            same = not inline and need <= width
+            state = (inline, same, not same or need + meter <= width)
+            if state == self._font_inline:
                 return
-            self._font_inline = inline
+            self._font_inline = state
             fb.grid_forget()
+            if state[2]:
+                cpu.pack(side="left", padx=(6, 0))
+            else:  # #2183: the CPU meter gives way before the font dropdown drops to a third row
+                cpu.pack_forget()
             if inline:  # wide: languages, toolbar and font controls share ONE row
                 bar.grid(row=0, column=3, columnspan=1, sticky="w", padx=(16, 0))
                 fb.grid(row=0, column=5, sticky="e")
-            else:  # narrow: the toolbar and the font controls each get their own row under the languages
+            else:
                 bar.grid(row=3, column=0, columnspan=6, sticky="w", padx=0)
-                fb.grid(row=4, column=0, columnspan=6, sticky="e")
+                fb.grid(row=3 if same else 4, column=0, columnspan=6, sticky="e")
         f.bind("<Configure>", _font_place, add="+")
         self._log_holder, self._log_box = box, box
         sb = ttk.Scrollbar(box, orient="vertical")
@@ -2189,6 +2260,8 @@ class App(GpuOfferMixin, UpdateMixin):
             tx.tag_configure(f"{side}_draft", background=bg, foreground=pal["sub"], font=(fam, n), spacing1=2,
                              spacing3=2, **base)
             tx.tag_configure(f"{side}_src", foreground=pal["sub"], font=(fam, small), **base)
+        tx.tag_configure("cont", spacing1=10)  # configured after the side tags, so it wins over their spacing
+        tx.tag_raise("cont")
         tx.tag_configure("hint", foreground=pal["sub"], font=(fam, bump(small, 2)), justify="center", spacing1=40)
         tx.tag_configure("empty_mark", foreground=pal["me"][0], font=(fam, bump(small, 14)), justify="center",
                          spacing1=96)
@@ -2254,13 +2327,16 @@ class App(GpuOfferMixin, UpdateMixin):
                           self._empty_hint(), "empty_sub")
         newest = max((i for i, (s, x, d) in enumerate(hist)  # #1644: newest finished line of the other side
                       if not d and not (x.startswith(SPEAK_MARK) or s.startswith(SPEAK_MARK))), default=-1)
+        speaker = None  # #2183: (side, speaker label) of the previous row: the heading shows only when it changes
         for i, (src, text, is_draft) in enumerate(hist):
             mine = text.startswith(SPEAK_MARK) or src.startswith(SPEAK_MARK)  # #1001: speak-leg lines are mine
             side = "me" if mine else "other"
             src, text = src.removeprefix(SPEAK_MARK), text.removeprefix(SPEAK_MARK)
             head = t("gui_chat_me" if mine else "gui_chat_other")
             lab = None if mine else self._speaker_label(i)
-            if lab:  # 0.3.8: "[1] 說話者 1" (no 對方 word) - the name is a link: click to rename
+            turn, speaker = (side, lab[0] if lab else None) != speaker, (side, lab[0] if lab else None)
+            start = tx.index("end-1c")
+            if turn and lab:  # 0.3.8: "[1] 說話者 1" (no 對方 word) - the name is a link: click to rename
                 raw, shown = lab
                 tag = f"spk:{raw}"
                 color = self.spk_colors.color(raw)  # first-seen order, stable for the session
@@ -2276,11 +2352,13 @@ class App(GpuOfferMixin, UpdateMixin):
                     tx.tag_bind(tag, "<Button-1>", lambda _e, r=raw: self._rename_speaker(r))
                     tx.tag_bind(tag, "<Enter>", lambda _e: tx.configure(cursor="hand2"))
                     tx.tag_bind(tag, "<Leave>", lambda _e: tx.configure(cursor=""))
-            else:
+            elif turn:
                 tx.insert("end", head + "\n", f"{side}_head")
             if show_src and src and src != text:  # #1605: source small first, translation large under it
                 tx.insert("end", src + "\n", (f"{side}_src", f"row{i}"))
             self._insert_bubble(side, text, is_draft, i, latest=i == newest)
+            if not turn:  # same speaker goes on: a gap stands in for the heading
+                tx.tag_add("cont", start, f"{start} lineend")
         tx.configure(state="disabled")
         if follow:
             self._log_to_end()

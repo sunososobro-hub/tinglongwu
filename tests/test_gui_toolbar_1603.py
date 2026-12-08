@@ -19,8 +19,9 @@ def gui(tmp_path, monkeypatch):
     (tmp_path / "tinglongwu").mkdir()
     (tmp_path / "tinglongwu" / "gui.json").write_text('{"tour_seen": true}', "utf-8")
     a = app.App()
-    a.root.geometry("460x640")  # the default main window; a clipped widget would be unmapped
-    a.root.update()
+    a.root.geometry("640x640")  # English fits one row from here; narrower, the situation wraps (#2183); a clipped widget would be unmapped
+    for _ in range(5):  # the re-layout after <Configure> needs more than one pass
+        a.root.update()
     yield a
     a.stop_ev.set()
     try:

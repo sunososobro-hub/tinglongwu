@@ -25,10 +25,11 @@ def _pal(t):
 
 # #1662 Linear-style palette (see TOKENS); PAL keeps the short keys the GUI code uses
 PAL = {k: _pal(v) for k, v in TOKENS.items()}
-BUBBLE = {"dark": {"bg": "#0c0d10", "other": ("#1a1c22", "#e8e9ed"), "me": ("#2f57d9", "#ffffff"),
-                   "latest": ("#272b36", "#ffffff"), "sub": "#8d919c", "head": "#8d919c"},
-          "light": {"bg": "#ffffff", "other": ("#e6e9f5", "#1d2447"), "me": ("#cfe0ff", "#10224d"),
-                    "latest": ("#cdd6ff", "#10224d"), "sub": "#5b6390", "head": "#5b6390"}}
+# #2183: no grey box behind the other side's translation (background = window); the newest line is brighter text
+BUBBLE = {"dark": {"bg": "#0c0d10", "other": ("#0c0d10", "#c9ccd4"), "me": ("#2f57d9", "#ffffff"),
+                   "latest": ("#0c0d10", "#ffffff"), "sub": "#8d919c", "head": "#8d919c"},
+          "light": {"bg": "#ffffff", "other": ("#ffffff", "#333b61"), "me": ("#cfe0ff", "#10224d"),
+                    "latest": ("#ffffff", "#05091f"), "sub": "#5b6390", "head": "#5b6390"}}
 # #1644: notes (重點整理) window per theme: time range muted, bullets in the notes accent (violet)
 NOTES = {"dark": {"bg": "#0e1015", "fg": "#e6e8ee", "title": "#ffffff", "when": "#8a90a0", "mark": "#b79cff"},
          "light": {"bg": "#ffffff", "fg": "#1d2447", "title": "#10224d", "when": "#5b6390", "mark": "#6b4fd8"}}
