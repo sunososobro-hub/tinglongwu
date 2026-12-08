@@ -28,7 +28,11 @@ GAP_S = 0.6  # pause between joined clips, as scripts/eval_livelag.py
 # `draft` is speech start -> first --stream draft (#511), null when no draft was shown.
 STAGES = (("total", "speech end -> final line"), ("vad", "  vad (end of speech -> cut)"),
           ("asr", "  asr (cut -> text, incl. queue)"), ("merge", "  merge (sentence wait)"),
-          ("mt", "  mt (release -> line shown)"), ("draft", "speech start -> first draft"))
+          ("mt", "  mt (release -> line shown)"), ("draft", "speech start -> first draft"),
+          # #2123 diagnosis, --stream runs only: parts of "asr" (wait on a draft ASR pass's lock, the final ASR call
+          # itself) and the seconds a draft MT ran during that call (CPU contention); n = 0 without --stream
+          ("asr_lock_wait", "  final asr: wait on draft asr lock"), ("asr_call", "  final asr: call"),
+          ("asr_draft_mt", "  final asr: draft mt running meanwhile"))
 
 
 def pct(vals: list, q: float) -> float:
