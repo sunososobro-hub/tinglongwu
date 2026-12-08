@@ -1459,6 +1459,14 @@ class App(GpuOfferMixin, UpdateMixin):
         self._toolbar_refresh()
         tb.bind("<Configure>", lambda e: self._center_pair(e.width), add="+")
 
+    def _slim_toolbar(self, on: bool):
+        """#2183: less padding on the four small toolbar buttons, only while one row needs the room."""
+        for btn, base in ((self.btn_swap, "TButton"), (self.btn_settings, "TButton"),
+                          (self.btn_font_down, "Toolbutton"), (self.btn_font_up, "Toolbutton")):
+            if on:
+                ttk.Style(self.root).configure("Slim." + base, padding=1)
+            btn.configure(style="Slim." + base if on else base)
+
     def _center_pair(self, width: int):
         """#2183: on a wide window the language pair and the situation sit in the middle of the top row; when one row
         cannot hold them, the situation moves to its own row, so no dropdown is ever squeezed."""
@@ -1473,6 +1481,7 @@ class App(GpuOfferMixin, UpdateMixin):
         fit = max(7, -(-longest // max(1, font.measure("0"))))  # round up: "-1" cut the closing bracket
         combo.configure(width=max(18, fit) if wide else fit)
         pair.pack_configure(padx=0)
+        self._slim_toolbar(False)
         self.lbl_offline.configure(width=9)
         pair.update_idletasks()
         group = sum(w.winfo_reqwidth() for w in (pair, self.btn_swap, combo)) + 10
@@ -1489,6 +1498,13 @@ class App(GpuOfferMixin, UpdateMixin):
             pair.configure(width=12)
             pair.update_idletasks()
             group += pair.winfo_reqwidth()
+        if not wide and group + right + 24 > limit and width > 1:  # wide fonts (Linux): slimmer buttons, shorter pair
+            self._slim_toolbar(True)
+            pair.configure(width=8)
+            pair.update_idletasks()
+            group = sum(w.winfo_reqwidth() for w in (pair, self.btn_swap, combo)) + 10
+            right = sum(w.winfo_reqwidth() for w in (self.lbl_offline, self.btn_font_down, self.btn_font_up,
+                                                     self.btn_settings)) + 14
         below = not wide and width > 1 and group + right + 24 > limit
         if below:
             self.scene_line.pack(side="bottom", fill="x", pady=(4, 0), before=pair)
