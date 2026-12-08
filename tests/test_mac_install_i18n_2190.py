@@ -75,3 +75,17 @@ def test_die_uses_translated_tags_and_exits_1(tmp_path):
 def test_no_home_writes(tmp_path):
     _run("ru", 'say "$(im M_INST_STEP7 x)"; warn w', tmp_path)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("lang,want", [("en", "Downloading x.onnx (about 7 MB)"), ("ru", "Загрузка x.onnx (около 7 МБ)"),
+                                       ("ja", "x.onnx をダウンロード中（約 7 MB）"), ("zh-TW", "下載 x.onnx（約 7 MB）")])
+def test_part2_download_line_and_args_per_language(lang, want, tmp_path):
+    r = _run(lang, 'info "$(im M_INST_MODEL_DL x x.onnx 7)"', tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert want in r.stdout
+
+
+def test_part2_die_message_is_translated_and_no_chinese_leaks_in_en(tmp_path):
+    r = _run("en", '(die "$(im M_INST_SETUP_FAIL x)"); echo rc=$?', tmp_path)
+    assert "tlwu-setup could not download the models" in r.stderr and "rc=1" in r.stdout
+    assert not re.search(r"[一-鿿]", r.stderr)
