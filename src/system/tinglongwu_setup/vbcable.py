@@ -26,7 +26,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from . import resume
+from . import resume, setupmsg
 
 SETUP_ARGS = ("-i", "-h")
 
@@ -73,19 +73,19 @@ def install(zip_path: Path, sha256: str, run=None, machine: str | None = None) -
         print(f"FAIL {type(e).__name__}: {e}"[:200])
         return 1
     if not sha256 or hashlib.sha256(data).hexdigest() != sha256.lower():
-        print("FAIL SHA-256 mismatch: nothing was run")
+        print("FAIL " + setupmsg.t("i18n_setup_dl", "vb_sha_mismatch"))
         return 1
     folder = extract(data, Path(tempfile.mkdtemp(prefix="tlwu-vbcable-")))
     exe = next(iter(folder.rglob(setup_exe_name(machine))), None)
     if exe is None:
-        print(f"FAIL {setup_exe_name(machine)} not in the package")
+        print("FAIL " + setupmsg.t("i18n_setup_dl", "vb_not_in_package", name=setup_exe_name(machine)))
         return 1
     try:
         rc = (run or subprocess.run)(elevate_cmd(exe)).returncode
     except Exception as e:  # noqa: BLE001
         print(f"FAIL {type(e).__name__}: {e}"[:200])
         return 1
-    print("INSTALLED" if rc == 0 else f"FAIL setup exit code {rc} (UAC cancelled?)")
+    print("INSTALLED" if rc == 0 else "FAIL " + setupmsg.t("i18n_setup_dl", "vb_exit_code", rc=rc))
     return 0 if rc == 0 else 1
 
 
@@ -103,7 +103,7 @@ def main(argv=None) -> int:
     if a.install:
         return install(Path(a.install), a.sha256)
     if os.environ.get("TLWU_OFFLINE") == "1" or not a.sha256 or not a.url:
-        print("FAIL no download (offline, or no SHA-256 pin)")
+        print("FAIL " + setupmsg.t("i18n_setup_dl", "vb_no_download"))
         return 2
     try:
         path = download(Path(a.download), a.url, a.sha256)
