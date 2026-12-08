@@ -233,19 +233,19 @@ if [ -x .venv/bin/python ] && .venv/bin/python -c 'import sys; sys.exit(0 if sys
   VENV_OK=1
 fi
 if [ "$VENV_OK" -ne 1 ]; then
-  info "建立 Python 環境 .venv ..."
+  info "$(im M_INST_VENV_CREATE '建立 Python 環境 .venv ...')"
   rm -rf .venv
-  "$PYBREW" -m venv .venv || die "建立 .venv 失敗。"
+  "$PYBREW" -m venv .venv || die "$(im M_INST_VENV_FAIL '建立 .venv 失敗。')"
 fi
-.venv/bin/python -m pip install -q --upgrade pip || warn "pip 升級失敗（不影響，繼續）。"
-info "安裝 tinglongWu 套件（約 1-3 分鐘）..."
-.venv/bin/python -m pip install -e . || die "pip install -e . 失敗。若錯誤和編譯/wheel 有關，請把完整訊息給維護者。"
+.venv/bin/python -m pip install -q --upgrade pip || warn "$(im M_INST_PIP_UP_WARN 'pip 升級失敗（不影響，繼續）。')"
+info "$(im M_INST_PKG_INSTALL '安裝 tinglongWu 套件（約 1-3 分鐘）...')"
+.venv/bin/python -m pip install -e . || die "$(im M_INST_PKG_FAIL 'pip install -e . 失敗。若錯誤和編譯/wheel 有關，請把完整訊息給維護者。')"
 .venv/bin/python -c "import soundcard, faster_whisper, ctranslate2, soundfile, numpy" \
-  || die "套件匯入檢查失敗（上面應有 Python 錯誤訊息）。"
-[ -x .venv/bin/tlwu-setup ] || die "找不到 .venv/bin/tlwu-setup，套件安裝不完整。"
+  || die "$(im M_INST_IMPORT_FAIL '套件匯入檢查失敗（上面應有 Python 錯誤訊息）。')"
+[ -x .venv/bin/tlwu-setup ] || die "$(im M_INST_NO_SETUP '找不到 .venv/bin/tlwu-setup，套件安裝不完整。')"
 
 # ---------------------------------------------------------------- 5. Kokoro (English voice)
-say "5/8 英文語音 Kokoro（獨立環境，因為它含 GPL 的 espeak，不放進主環境）"
+say "$(im M_INST_STEP5 '5/8 英文語音 Kokoro（獨立環境，因為它含 GPL 的 espeak，不放進主環境）')"
 if [ -n "${TLWU_SKIP_MODELS:-}" ]; then info "TLWU_SKIP_MODELS set: skipping Kokoro and model downloads (steps 5-6)"
 else
 # #276/#301: Hy-MT2 1.8B is the only default translation engine (runs on the CPU here): llama-cpp-python + the GGUF.
@@ -256,48 +256,48 @@ else
 # shellcheck source=tlwu_common.sh
 . "$DIR/scripts/tlwu_common.sh"
 LLAMA_LOG="${TMPDIR:-/tmp}/tlwu_llama_install.$$.log"
-info "背景安裝翻譯引擎 Hy-MT2（llama-cpp-python；沒有現成安裝檔時要編譯幾分鐘；同時下載語音與模型）..."
+info "$(im M_INST_LLAMA_BG '背景安裝翻譯引擎 Hy-MT2（llama-cpp-python；沒有現成安裝檔時要編譯幾分鐘；同時下載語音與模型）...')"
 tlwu_install_llama_bg .venv/bin/python requirements/requirements-llama-cpu.txt "$LLAMA_LOG"
 if [ ! -x "$KOKORO_VENV/bin/python" ]; then
-  "$PYBREW" -m venv "$KOKORO_VENV" || die "建立 $KOKORO_VENV 失敗。"
+  "$PYBREW" -m venv "$KOKORO_VENV" || die "$(im M_INST_KVENV_FAIL '建立 %s 失敗。' "$KOKORO_VENV")"
 fi
-"$KOKORO_VENV/bin/python" -m pip install -q --upgrade pip || warn "Kokoro 環境的 pip 升級失敗（不影響）。"
-"$KOKORO_VENV/bin/python" -m pip install "kokoro-onnx==0.6.1" || die "安裝 kokoro-onnx==0.6.1 失敗。"
-"$KOKORO_VENV/bin/python" -c "import kokoro_onnx" || die "kokoro_onnx 匯入失敗。"
+"$KOKORO_VENV/bin/python" -m pip install -q --upgrade pip || warn "$(im M_INST_KPIP_WARN 'Kokoro 環境的 pip 升級失敗（不影響）。')"
+"$KOKORO_VENV/bin/python" -m pip install "kokoro-onnx==0.6.1" || die "$(im M_INST_KPKG_FAIL '安裝 kokoro-onnx==0.6.1 失敗。')"
+"$KOKORO_VENV/bin/python" -c "import kokoro_onnx" || die "$(im M_INST_KIMPORT_FAIL 'kokoro_onnx 匯入失敗。')"
 
-mkdir -p "$KOKORO_DIR" || die "無法建立 $KOKORO_DIR"
+mkdir -p "$KOKORO_DIR" || die "$(im M_INST_KDIR_FAIL '無法建立 %s' "$KOKORO_DIR")"
 sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 fetch_model() {  # name expected_size expected_sha256(optional)
   local name="$1" want="$2" sha="${3:-}" got
   got="$(fsize "$KOKORO_DIR/$name")"
   if [ -f "$KOKORO_DIR/$name" ] && [ "$got" = "$want" ]; then
-    if [ -z "$sha" ] || [ "$(sha256_of "$KOKORO_DIR/$name")" = "$sha" ]; then info "$name 已就緒"; return 0; fi
-    info "$name 的 SHA256 不符，刪除後重新下載"; rm -f "$KOKORO_DIR/$name"
+    if [ -z "$sha" ] || [ "$(sha256_of "$KOKORO_DIR/$name")" = "$sha" ]; then info "$(im M_INST_MODEL_READY '%s 已就緒' "$name")"; return 0; fi
+    info "$(im M_INST_MODEL_SHA_REDO '%s 的 SHA256 不符，刪除後重新下載' "$name")"; rm -f "$KOKORO_DIR/$name"
   fi
-  info "下載 ${name}（約 $((want / 1000000)) MB）..."
+  info "$(im M_INST_MODEL_DL '下載 %s（約 %s MB）...' "$name" "$((want / 1000000))")"
   rm -f "$KOKORO_DIR/$name.part"
-  curl -fL --retry 3 --retry-delay 3 -o "$KOKORO_DIR/$name.part" "$KOKORO_BASE/$name"     || die "下載 $name 失敗（網路？）。"
+  curl -fL --retry 3 --retry-delay 3 -o "$KOKORO_DIR/$name.part" "$KOKORO_BASE/$name"     || die "$(im M_INST_MODEL_DL_FAIL '下載 %s 失敗（網路？）。' "$name")"
   got="$(fsize "$KOKORO_DIR/$name.part")"
-  [ "$got" = "$want" ] || { rm -f "$KOKORO_DIR/$name.part"; die "$name 大小不符（拿到 ${got}，預期 ${want}），已刪除；請重貼指令。"; }
+  [ "$got" = "$want" ] || { rm -f "$KOKORO_DIR/$name.part"; die "$(im M_INST_MODEL_SIZE_BAD '%s 大小不符（拿到 %s，預期 %s），已刪除；請重貼指令。' "$name" "$got" "$want")"; }
   if [ -n "$sha" ] && [ "$(sha256_of "$KOKORO_DIR/$name.part")" != "$sha" ]; then
-    rm -f "$KOKORO_DIR/$name.part"; die "$name SHA256 不符，已刪除（拒絕使用）。"
+    rm -f "$KOKORO_DIR/$name.part"; die "$(im M_INST_MODEL_SHA_BAD '%s SHA256 不符，已刪除（拒絕使用）。' "$name")"
   fi
-  mv "$KOKORO_DIR/$name.part" "$KOKORO_DIR/$name" || die "無法儲存 $name"
+  mv "$KOKORO_DIR/$name.part" "$KOKORO_DIR/$name" || die "$(im M_INST_MODEL_SAVE_FAIL '無法儲存 %s' "$name")"
 }
 fetch_model kokoro-v1.0.int8.onnx "$KOKORO_ONNX_SIZE" "$KOKORO_ONNX_SHA256"
 fetch_model voices-v1.0.bin "$KOKORO_VOICES_SIZE" "$KOKORO_VOICES_SHA256"
 ( cd "$KOKORO_DIR" && shasum -a 256 kokoro-v1.0.int8.onnx voices-v1.0.bin > SHA256SUMS ) 2>/dev/null || true
 
 # ---------------------------------------------------------------- 6. models
-say "6/8 下載語音辨識與翻譯模型（只有這一次要連網；約 2-3 GB）"
+say "$(im M_INST_STEP6 '6/8 下載語音辨識與翻譯模型（只有這一次要連網；約 2-3 GB）')"
 # #178: core + language packs (default zh+en); ja / ru are offered with their size when first picked
 .venv/bin/tlwu-setup --whisper small --ask-lang --allow-unpinned \
-  || die "tlwu-setup 下載模型失敗（網路？）。重貼安裝指令會從中斷處繼續。"
+  || die "$(im M_INST_SETUP_FAIL 'tlwu-setup 下載模型失敗（網路？）。重貼安裝指令會從中斷處繼續。')"
 .venv/bin/tlwu-setup --hymt \
-  || die "Hy-MT2 翻譯模型下載失敗（網路？）。重貼安裝指令會從中斷處繼續。"
-info "等待翻譯引擎 Hy-MT2（llama-cpp-python）安裝完成 ..."
+  || die "$(im M_INST_HYMT_FAIL 'Hy-MT2 翻譯模型下載失敗（網路？）。重貼安裝指令會從中斷處繼續。')"
+info "$(im M_INST_LLAMA_WAIT '等待翻譯引擎 Hy-MT2（llama-cpp-python）安裝完成 ...')"
 tlwu_wait_llama "$LLAMA_LOG" \
-  || warn "llama-cpp-python 安裝失敗：翻譯無法使用。請把上面的錯誤訊息給維護者，或重貼安裝指令重試。"
+  || warn "$(im M_INST_LLAMA_FAIL 'llama-cpp-python 安裝失敗：翻譯無法使用。請把上面的錯誤訊息給維護者，或重貼安裝指令重試。')"
 fi
 
 # ---------------------------------------------------------------- 7. launcher
