@@ -21,6 +21,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from . import msg
+
 PIPER_RU_DEFAULT = "piper-ru_RU-dmitri-medium"  # keep in sync with downloader.piper_ru_dir("dmitri")
 # language -> model keys (keys of models/manifest.json). zh is the hub language; OPUS pivots through en.
 PACKS: dict[str, list[str]] = {
@@ -66,7 +68,7 @@ def _langs(spec: str) -> list[str]:
     langs = [x.strip() for x in spec.split(",") if x.strip()]
     bad = [x for x in langs if x not in PACKS]
     if bad:
-        sys.exit(f"unknown language pack(s): {bad}; available: {', '.join(PACKS)}")
+        sys.exit(msg.t("setup_pack_unknown", bad=bad, avail=", ".join(PACKS)))
     return langs
 
 
@@ -88,7 +90,8 @@ def missing(lang: str, mdir: Path) -> list[str]:
 def list_packs(mdir: Path) -> int:
     for lang in PACKS:
         miss = missing(lang, mdir)
-        print(f"{lang}  installed" if not miss else f"{lang}  missing (~{pack_size_mb(lang)} MB): {', '.join(miss)}")
+        print(msg.t("setup_pack_installed", lang=lang) if not miss
+              else msg.t("setup_pack_missing", lang=lang, mb=pack_size_mb(lang), keys=", ".join(miss)))
     return 0
 
 
@@ -166,8 +169,7 @@ def prompt(lang: str, mdir: Path, ask=None) -> int:
     if not missing(lang, mdir):
         return 0
     if os.environ.get("TLWU_OFFLINE") == "1":  # #254: offline mode never downloads, it only says what is missing
-        print(f"pack {lang} missing ({', '.join(missing(lang, mdir))}); offline mode (TLWU_OFFLINE=1) does not "
-              f"download. When online: tlwu-setup --online --packs {lang}", file=sys.stderr)
+        print(msg.t("setup_pack_offline", lang=lang, keys=", ".join(missing(lang, mdir))), file=sys.stderr)
         return 1
     try:
         ans = (ask or input)(PROMPT[_ui_lang()].format(lang=lang, mb=pack_size_mb(lang)))
@@ -183,7 +185,7 @@ def export(lang: str, out: Path, mdir: Path) -> int:
     _langs(lang)
     miss = missing(lang, mdir)
     if miss:
-        sys.exit(f"pack {lang} is not fully installed here (missing {miss}); run tlwu-setup --packs {lang} first")
+        sys.exit(msg.t("setup_pack_incomplete", lang=lang, miss=miss))
     man = _manifest(mdir)
     meta = {"lang": lang, "models": {k: man[k] for k in PACKS[lang]}}
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
@@ -191,7 +193,7 @@ def export(lang: str, out: Path, mdir: Path) -> int:
         for k in PACKS[lang]:
             for rel in man[k]["files"]:
                 z.write(model_dir(mdir, k) / rel, f"models/{k}/{rel}")
-    print(f"pack {lang} written: {out}")
+    print(msg.t("setup_pack_written", lang=lang, out=out))
     return 0
 
 
@@ -201,11 +203,11 @@ def _check_meta(meta) -> None:
     lang = meta.get("lang") if isinstance(meta, dict) else None
     models = meta.get("models") if isinstance(meta, dict) else None
     if lang not in PACKS or not isinstance(models, dict) or set(models) != set(PACKS[lang]):
-        sys.exit(f"PACK.json does not match a known pack (lang={lang!r}) - refusing.")
+        sys.exit(msg.t("setup_packjson_bad", lang=lang))
     for k, rec in models.items():
         files = rec.get("files") if isinstance(rec, dict) else None
         if not isinstance(files, dict) or not files:
-            sys.exit(f"PACK.json lists no files for {k} - refusing.")
+            sys.exit(msg.t("setup_packjson_nofiles", k=k))
 
 
 def import_pack(zpath: Path, mdir: Path) -> int:
@@ -217,7 +219,7 @@ def import_pack(zpath: Path, mdir: Path) -> int:
         with zipfile.ZipFile(zpath) as z:
             for n in z.namelist():  # zip-slip guard
                 if Path(n).is_absolute() or ".." in Path(n).parts:
-                    sys.exit(f"unsafe path in pack: {n}")
+                    sys.exit(msg.t("setup_pack_unsafe", n=n))
             z.extractall(tmp)
         meta = json.loads((Path(tmp) / "PACK.json").read_text("utf-8"))
         _check_meta(meta)
@@ -225,7 +227,7 @@ def import_pack(zpath: Path, mdir: Path) -> int:
         for k, rec in meta["models"].items():
             got = downloader.hash_tree(Path(tmp) / "models" / k)
             if got != rec["files"]:
-                sys.exit(f"SHA256 MISMATCH in pack for {k} - refusing.")
+                sys.exit(msg.t("setup_pack_sha", k=k))
             pin = (pins["models"].get(k) or pins["argos"].get(k) or {}).get("files")
             if pin:
                 downloader.check_pinned(pin, got, k)
@@ -239,5 +241,5 @@ def import_pack(zpath: Path, mdir: Path) -> int:
             shutil.copytree(Path(tmp) / "models" / k, dest)
             man[k] = rec
         (mdir / "manifest.json").write_text(json.dumps(man, indent=1), "utf-8")
-    print(f"pack {meta['lang']} imported ({len(meta['models'])} models)")
+    print(msg.t("setup_pack_imported", lang=meta["lang"], n=len(meta["models"])))
     return 0
