@@ -44,7 +44,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import ed25519, resume
+from . import ed25519, resume, setupmsg
 
 REPO = "sunososobro-hub/tinglongwu"
 API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -458,7 +458,7 @@ def main(argv=None) -> int:
         return 0
     if a.download:
         if os.environ.get("TLWU_OFFLINE") == "1":
-            print("FAIL offline (TLWU_OFFLINE=1)")
+            print("FAIL " + setupmsg.t("i18n_setup_dl", "su_offline"))
             return 1
         try:
             path = download(Path(a.download))
@@ -474,7 +474,7 @@ def main(argv=None) -> int:
         return 0
     if a.download_app:
         if os.environ.get("TLWU_OFFLINE") == "1":
-            print("FAIL offline (TLWU_OFFLINE=1)")
+            print("FAIL " + setupmsg.t("i18n_setup_dl", "su_offline"))
             return 1
         try:
             path = download_app(Path(a.download_app))
