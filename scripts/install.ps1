@@ -35,8 +35,16 @@ function Loc($zh, $en, $both = $null) {
     if ($Lang -like 'zh*') { return $zh }
     return $en
 }
+# #2191: ru / ja step titles come from scripts\i18n\<lang>.psd1 key INST_STEP<n>; a missing file or key falls back to the English text.
+function Get-InstText($key, $fallback) {
+    if ($Lang -like 'ru*' -or $Lang -like 'ja*') {
+        $f = Join-Path (Join-Path (Join-Path $Root 'scripts') 'i18n') ("$($Lang.Substring(0, 2)).psd1")
+        try { $d = Import-PowerShellDataFile -LiteralPath $f; if ($d.ContainsKey($key)) { return $d[$key] } } catch { }
+    }
+    return $fallback
+}
 function Step($n, $zh, $en) {
-    Write-Host ""; Write-Host "[$n/8] $(Loc $zh $en)" -ForegroundColor Cyan
+    Write-Host ""; Write-Host "[$n/8] $(Get-InstText "INST_STEP$n" (Loc $zh $en))" -ForegroundColor Cyan
     Write-Host "      $(Format-TlwuEstimate (Get-TlwuStepEstimate $n $Gpu $ModelGB))" -ForegroundColor DarkCyan
 }
 function Ok($m)   { Write-Host "  OK  $m" -ForegroundColor Green }

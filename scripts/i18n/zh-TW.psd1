@@ -67,4 +67,12 @@
     VOSK_LICENSE = '俄文語音模型上游未標示授權；下載請自負責任'
     ASK_VOSK = '現在下載俄文語音模型嗎（選用）？[y/N] '
     VOSK_OPTIN = '尚未安裝俄文語音模型（選用，需主動啟用）：俄文只顯示字幕。之後要啟用：tlwu-setup --vosk-tts-ru'
+    INST_STEP1 = '檢查 Python 3.12'
+    INST_STEP2 = '偵測 NVIDIA 顯示卡'
+    INST_STEP3 = '建立 .venv 並安裝套件'
+    INST_STEP4 = 'GPU 函式庫與 Hy-MT2 翻譯引擎'
+    INST_STEP5 = '下載模型（最花時間，會顯示下載百分比）'
+    INST_STEP6 = '說話模式（中文說、Kokoro 念英文給 Meet）'
+    INST_STEP7 = '建立桌面捷徑'
+    INST_STEP8 = '自我測試與完成'
 }

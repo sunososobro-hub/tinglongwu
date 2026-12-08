@@ -73,13 +73,13 @@ def test_below_threshold_or_no_gpu_runs_hymt_on_the_cpu(tmp_path, total):
 
 
 def test_lang_ja_prints_english_only(tmp_path):
-    """#1002: -Lang ja (any non-Chinese wizard language) -> English-only labels, no mixed "中文 / English"."""
+    """#1002: -Lang ja (any non-Chinese wizard language) -> English-only labels, no mixed "中文 / English"; #2191: step titles in Japanese."""
     out = dry_run(tmp_path, 8192, "-Lang", "ja")
     lines = [ln.strip() for ln in out.splitlines()]
     assert any(ln.startswith("Translation engine: hymt2") for ln in lines)
     assert "Installed:" in lines and any(ln.startswith("Folder: ") for ln in lines)
     assert any(ln.startswith("Self-test: ") for ln in lines)
-    assert any(ln.startswith("[1/8] ") and not any("\u4e00" <= c <= "\u9fff" for c in ln) for ln in lines)
+    assert "[1/8] Python 3.12 を確認" in lines   # #2191: step titles come from scripts/i18n/ja.psd1
     assert not any(" / 翻譯引擎" in ln or " / 已安裝" in ln or " / 資料夾" in ln for ln in lines)
 
 
