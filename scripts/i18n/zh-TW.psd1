@@ -75,4 +75,10 @@
     INST_STEP6 = '說話模式（中文說、Kokoro 念英文給 Meet）'
     INST_STEP7 = '建立桌面捷徑'
     INST_STEP8 = '自我測試與完成'
+    INST_DIE1 = '建立 .venv 失敗'
+    INST_DIE2 = '.venv 不完整'
+    INST_DIE3 = 'pip 安裝失敗（請確認網路連線後重跑）'
+    INST_DIE4 = '找不到 tlwu-setup.exe'
+    INST_DIE5 = '缺少 Microsoft Visual C++ 執行階段，翻譯引擎無法載入，安裝已停止（尚未下載模型）。請先安裝 {0} ，再從開始選單執行「重新安裝」。'
+    INST_DIE6 = '模型下載失敗（請確認網路後重跑）'
 }

@@ -50,7 +50,11 @@ function Step($n, $zh, $en) {
 function Ok($m)   { Write-Host "  OK  $m" -ForegroundColor Green }
 function Info($m) { Write-Host "      $m" }
 function Warn($m) { Write-Host "  !!  $m" -ForegroundColor Yellow; [void]$Warnings.Add($m) }
-function Die($zh, $en) {
+function Die($zh, $en, $key = $null, [object[]]$fmt = @()) {
+    if ($key -and ($Lang -like 'ru*' -or $Lang -like 'ja*')) {   # #2191: ru / ja text from the psd1, English if the key is missing
+        $en = (Get-InstText $key $en); if ($fmt.Count -gt 0 -and $en -ne $null) { $en = $en -f $fmt }
+        $zh = $en
+    }
     Write-Host ""; if ($Lang) { Write-Host "  XX  $(Loc $zh $en)" -ForegroundColor Red } else { Write-Host "  XX  $zh" -ForegroundColor Red; Write-Host "      $en" -ForegroundColor Red }
     exit 1
 }
@@ -159,15 +163,15 @@ Write-Host "  Whole install / 全部安裝: $(Format-TlwuEstimate (Get-TlwuTotal
 Step 3 '建立 .venv 並安裝套件' 'Create .venv and install packages'
 if (Test-Path $VPy) { Ok ".venv already exists / .venv 已存在，沿用" }
 else {
-    if (-not (Run $Py @('-m', 'venv', $Venv))) { Die '建立 .venv 失敗' 'venv creation failed' }
+    if (-not (Run $Py @('-m', 'venv', $Venv))) { Die '建立 .venv 失敗' 'venv creation failed' 'INST_DIE1' }
     [void]$Installed.Add('.venv')
 }
-if (-not $DryRun -and -not (Test-Path $VPy)) { Die '.venv 不完整' '.venv is incomplete; delete the .venv folder and re-run' }
+if (-not $DryRun -and -not (Test-Path $VPy)) { Die '.venv 不完整' '.venv is incomplete; delete the .venv folder and re-run' 'INST_DIE2' }
 $ok = Run $VPy @('-m', 'pip', 'install', '--upgrade', 'pip', 'setuptools', 'wheel')
 if ($ok) { $ok = Run $VPy @('-m', 'pip', 'install', '-r', 'requirements/requirements.txt') }
 if ($ok) { $ok = Run $VPy @('-m', 'pip', 'install', '-e', '.', '--no-deps') }
-if (-not $ok) { Die 'pip 安裝失敗（請確認網路連線後重跑）' 'pip install failed (check your internet connection, then re-run install.bat)' }
-if (-not $DryRun -and -not (Test-Path $VSet)) { Die '找不到 tlwu-setup.exe' 'entry points were not created' }
+if (-not $ok) { Die 'pip 安裝失敗（請確認網路連線後重跑）' 'pip install failed (check your internet connection, then re-run install.bat)' 'INST_DIE3' }
+if (-not $DryRun -and -not (Test-Path $VSet)) { Die '找不到 tlwu-setup.exe' 'entry points were not created' 'INST_DIE4' }
 [void]$Installed.Add('Python packages + tlwu / tlwu-gui / tlwu-setup')
 Ok "Packages installed / 套件完成"
 
@@ -243,7 +247,7 @@ if ($HyCpu) {   # #126/#301: CPU build of llama-cpp-python for Hy-MT2 (no GPU, s
 # #705: without the VC++ runtime the engine cannot load; stop here instead of downloading 2 GB of models for a tlwu
 # that cannot translate. The last log lines are what the setup wizard shows on its finish page.
 if ($VcMissing.Count -gt 0 -and -not $DryRun -and $Engine -ne 'hymt2') {
-    Die "缺少 Microsoft Visual C++ 執行階段，翻譯引擎無法載入，安裝已停止（尚未下載模型）。請先安裝 $TlwuVcRedistUrl ，再從開始選單執行「重新安裝」。" "The Microsoft Visual C++ 2015-2022 runtime is missing and could not be installed, so the translation engine cannot load. Stopped before the model download. Install it from $TlwuVcRedistUrl, then run the repair install."
+    Die "缺少 Microsoft Visual C++ 執行階段，翻譯引擎無法載入，安裝已停止（尚未下載模型）。請先安裝 $TlwuVcRedistUrl ，再從開始選單執行「重新安裝」。" "The Microsoft Visual C++ 2015-2022 runtime is missing and could not be installed, so the translation engine cannot load. Stopped before the model download. Install it from $TlwuVcRedistUrl, then run the repair install." 'INST_DIE5' @($TlwuVcRedistUrl)
 }
 
 # ---------------------------------------------------------------- 5. models
@@ -255,7 +259,7 @@ else {
     $Packs = if ($env:TLWU_PACKS) { $env:TLWU_PACKS } else { 'zh,en' }
     $ok = Run $VSet @('--whisper', $Whisper, '--packs', $Packs, '--allow-unpinned')
     if ($ok) { [void]$Installed.Add("Whisper '$Whisper' + language packs $Packs") }
-    else { Die '模型下載失敗（請確認網路後重跑）' 'model download failed (check internet, then re-run install.bat; finished parts are kept)' }
+    else { Die '模型下載失敗（請確認網路後重跑）' 'model download failed (check internet, then re-run install.bat; finished parts are kept)' 'INST_DIE6' }
     if ($MtFlag -or $HyCpu) {   # #301: every path gets Hy-MT2, the only default engine (#276)
         if (Run $VSet @('--hymt')) { [void]$Installed.Add("Hy-MT2 translation model ($MtTxt)") }
         else { Warn "Hy-MT2 download failed: tlwu cannot translate until you re-run install.bat (finished parts are kept). Hy-MT2 下載失敗，請重跑 install.bat。"; $Engine = 'none' }

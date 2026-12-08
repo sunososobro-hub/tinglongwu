@@ -78,4 +78,10 @@
     INST_STEP6 = 'Talk mode (you speak Chinese, Kokoro speaks English into Meet)'
     INST_STEP7 = 'Create desktop shortcuts'
     INST_STEP8 = 'Self-test and summary'
+    INST_DIE1 = 'venv creation failed'
+    INST_DIE2 = '.venv is incomplete; delete the .venv folder and re-run'
+    INST_DIE3 = 'pip install failed (check your internet connection, then re-run install.bat)'
+    INST_DIE4 = 'entry points were not created'
+    INST_DIE5 = 'The Microsoft Visual C++ 2015-2022 runtime is missing and could not be installed, so the translation engine cannot load. Stopped before the model download. Install it from {0}, then run the repair install.'
+    INST_DIE6 = 'model download failed (check internet, then re-run install.bat; finished parts are kept)'
 }
