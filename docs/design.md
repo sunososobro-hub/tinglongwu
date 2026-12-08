@@ -6,7 +6,7 @@ Rule: GUI code takes every colour, font size and spacing step from `src/ui/tingl
 
 - Linear-like calm: dark-first, low saturation, one accent colour, high information density. Chrome stays quiet so the subtitles are the brightest thing on screen.
 - Theme follows the system (dark or light); both themes are first-class. The `theme` setting is `auto` by default; `dark` or `light` forces one.
-- Accent is indigo-violet (around `#4a63d8`), used only for the primary action, selection and progress. Status colours never reuse it.
+- Accent is indigo-violet (around `#4a63d8`; royal blue `#2f57d9` on the near-black dark theme, #2183), used only for the primary action, selection and progress. Status colours never reuse it.
 - Compact: spacing steps 4 / 8 / 12 / 16 / 24; the main window stays usable at 1366x768.
 - No gradients, glass, large radii or decorative shadows.
 

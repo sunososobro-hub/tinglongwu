@@ -5,8 +5,8 @@ import sys
 
 # semantic tokens per theme: one warning, one error, one muted per theme
 TOKENS = {
-    "dark": {"bg": "#2b303b", "surface": "#343d46", "separator": "#4f5b66", "text": "#dfe1e8", "text_muted": "#a7adba",
-             "accent": "#5a7fa8", "warning": "#dba74a", "error": "#f58a82", "success": "#2ea043",
+    "dark": {"bg": "#0c0d10", "surface": "#131418", "separator": "#272a31", "text": "#e8e9ed", "text_muted": "#8d919c",
+             "accent": "#2f57d9", "warning": "#dba74a", "error": "#f58a82", "success": "#2ea043",
              "grip": "#555555", "grip_hover": "#2e86de"},
     "light": {"bg": "#ffffff", "surface": "#f6f7fa", "separator": "#dfe2ea", "text": "#1d2447", "text_muted": "#5b6390",
               "accent": "#3f5fe0", "warning": "#a85400", "error": "#c0392b", "success": "#2ea043",
@@ -25,8 +25,8 @@ def _pal(t):
 
 # #1662 Linear-style palette (see TOKENS); PAL keeps the short keys the GUI code uses
 PAL = {k: _pal(v) for k, v in TOKENS.items()}
-BUBBLE = {"dark": {"bg": "#2b303b", "other": ("#3a4450", "#dfe1e8"), "me": ("#5a7fa8", "#ffffff"),
-                   "latest": ("#4f5b66", "#ffffff"), "sub": "#a7adba", "head": "#a7adba"},
+BUBBLE = {"dark": {"bg": "#0c0d10", "other": ("#1a1c22", "#e8e9ed"), "me": ("#2f57d9", "#ffffff"),
+                   "latest": ("#272b36", "#ffffff"), "sub": "#8d919c", "head": "#8d919c"},
           "light": {"bg": "#ffffff", "other": ("#e6e9f5", "#1d2447"), "me": ("#cfe0ff", "#10224d"),
                     "latest": ("#cdd6ff", "#10224d"), "sub": "#5b6390", "head": "#5b6390"}}
 # #1644: notes (重點整理) window per theme: time range muted, bullets in the notes accent (violet)
@@ -37,6 +37,7 @@ SIDE = {"dark": {"top": "#1d2447", "bottom": "#2c2350", "fg": "#eef0ff", "sub": 
                  "wave": "#3a3f72"},
         "light": {"top": "#e9eeff", "bottom": "#e3dcfa", "fg": "#1d2447", "sub": "#5b6390", "pill": "#4a63d8",
                   "wave": "#cfd3f3"}}
+ACCENT_HOVER = "#4a70ee"  # #2183: the primary Start button under the pointer
 # #455: control-bar status dot: idle / models loading / listening (fully offline) / stopped on an error
 DOT = {"idle": "#8a8a8a", "loading": "#e0a000", "on": "#2ea043", "error": "#d0453a"}
 
