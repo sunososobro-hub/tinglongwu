@@ -49,11 +49,46 @@ def output_blocksize(platform: str | None = None) -> int | None:
     return None if (platform or sys.platform) == "darwin" else 1024
 
 
-class Player:
-    """Plays 24 kHz mono float chunks on the chosen output device (resampled to `out_sr`) from a worker thread."""
+MIX_BACKLOG_S = 0.3  # #24: at most this much mic audio waits for the output; older audio is dropped (clock drift)
 
-    def __init__(self, device: str | None, out_sr: int = 48000, enabled: bool = True):
-        self.out_sr, self.enabled, self.q = out_sr, enabled, queue.Queue()
+
+class MicMix:
+    """#24 voice-over on Windows / macOS: the live mic (fed from the capture thread) at `percent`% volume, read by
+    the player thread one output block at a time. Missing mic audio reads as silence; the backlog is capped so the
+    original voice never drifts behind the speaker (the mic and output clocks are not locked)."""
+
+    def __init__(self, percent: int, out_sr: int = 48000, backlog_s: float = MIX_BACKLOG_S):
+        self.gain = max(0, min(100, int(percent))) / 100.0
+        self.out_sr, self.cap = out_sr, max(1, int(out_sr * backlog_s))
+        self._buf = np.zeros(0, np.float32)
+        self._lock = threading.Lock()
+
+    def feed(self, frames: np.ndarray, sr: int = 16000) -> None:
+        """Capture thread: a block of mic samples (mono, or the first channel is used)."""
+        from .logic import resample
+
+        x = np.asarray(frames, dtype=np.float32)
+        if x.ndim > 1:
+            x = x[:, 0]
+        x = resample(x, sr, self.out_sr) * self.gain
+        with self._lock:
+            self._buf = np.concatenate([self._buf, x])[-self.cap:]
+
+    def take(self, n: int) -> np.ndarray:
+        """Player thread: the next n samples (zero-padded when the mic is behind)."""
+        out = np.zeros(n, np.float32)
+        with self._lock:
+            k = min(n, len(self._buf))
+            out[:k], self._buf = self._buf[:k], self._buf[k:]
+        return out
+
+
+class Player:
+    """Plays 24 kHz mono float chunks on the chosen output device (resampled to `out_sr`) from a worker thread.
+    mix (#24, MicMix): the output stream runs continuously and every block also carries the mic at low volume."""
+
+    def __init__(self, device: str | None, out_sr: int = 48000, enabled: bool = True, mix: MicMix | None = None):
+        self.out_sr, self.enabled, self.q, self.mix = out_sr, enabled, queue.Queue(), mix
         # macOS: BlackHole 16ch has 16 channels; a mono stream may reach only channel 1, so send identical L/R
         self.ch = 2 if sys.platform == "darwin" else 1
         self.speaker_name = None
@@ -87,8 +122,44 @@ class Player:
                     f"output device {spk.name!r} is the system-audio capture path (it would be heard by the "
                     f"listen side and loop back). Pass --device with your headphones / 'BlackHole 16ch' "
                     f"(see --list-speakers).")
-            self.t = threading.Thread(target=self._run, args=(spk,), daemon=True)
+            self.t = threading.Thread(target=self._run_mixed if mix is not None else self._run, args=(spk,),
+                                      daemon=True)
             self.t.start()
+
+    def _run_mixed(self, spk):
+        with spk.player(samplerate=self.out_sr, channels=self.ch, blocksize=output_blocksize()) as p:
+            self._mixed_loop(p.play)
+
+    def _mixed_loop(self, play) -> None:
+        """#24: one PLAY_BLOCK_S block per turn = mic (MicMix) + the current TTS piece (or silence). The None
+        sentinel ends the loop after the pieces queued before it; abort() drops what is queued."""
+        step = max(1, int(self.out_sr * PLAY_BLOCK_S))
+        cur, pos = None, 0
+        while True:
+            if self._abort.is_set():
+                if cur is not None:
+                    self.gate.end()
+                while (item := self.q.get()) is not None:  # abort() always queues the None sentinel
+                    self.gate.end()
+                return
+            if cur is None:
+                try:
+                    item = self.q.get_nowait()
+                except queue.Empty:
+                    item = False
+                if item is None:
+                    return
+                if item is not False:
+                    cur, pos = np.asarray(item, np.float32), 0
+            block = self.mix.take(step)
+            if cur is not None:
+                part = cur[pos:pos + step]
+                block[:len(part)] += part
+                pos += len(part)
+            play(np.repeat(np.clip(block, -1.0, 1.0).reshape(-1, 1), self.ch, axis=1))
+            if cur is not None and pos >= len(cur):
+                cur = None
+                self.gate.end()
 
     def _run(self, spk):
         with spk.player(samplerate=self.out_sr, channels=self.ch, blocksize=output_blocksize()) as p:

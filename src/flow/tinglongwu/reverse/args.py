@@ -185,9 +185,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--no-vmic", action="store_true",
                     help="Linux/macOS: do not create/select the virtual microphone (tlwu_mic / BlackHole 16ch); use --device yourself")
     ap.add_argument("--original-voice", type=_percent, default=0, metavar="N",
-                    help="Linux virtual mic only (#2104): also send your real microphone into tlwu_mic at N%% volume "
-                         "(0-100, default 0 = off), so the other side hears your own voice quietly under the "
-                         "translation (voice-over); ignored with one line on Windows/macOS or with --no-vmic")
+                    help="virtual mic only (#2104, #24): also send your real microphone at N%% volume (0-100, "
+                         "default 0 = off) into tlwu_mic (Linux) or the 'CABLE Input' / 'BlackHole 16ch' output "
+                         "(Windows/macOS), so the other side hears your own voice quietly under the translation "
+                         "(voice-over); ignored with one line with --no-vmic or a non-virtual --device")
     ap.add_argument("--my-gender", choices=("male", "female", "unset"), default="unset",
                     help="#2107: your grammatical gender, so Russian lines use matching first-person forms "
                          "(male: я понял, female: я поняла); unset (default) = the translator guesses, as before")
