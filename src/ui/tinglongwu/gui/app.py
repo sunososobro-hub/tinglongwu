@@ -71,6 +71,7 @@ UI_LANGS = {"繁體中文": "zh-TW", "English": "en", "Русский": "ru", "�
 STATUS_WRAP_MIN_PX = 200  # #1241: status / notice wrap at the panel width, never narrower than this
 BAR_WIDE_PX = 1200  # #1241: from this bar width the 情境 dropdown and the toggles share one row
 UI_PAD = (6, 1)  # the ONE place that sets the inner padding (x, y px) of every dropdown / button: smaller = tighter
+EMPTY_MARK = "\u2582\u2585\u2587\u2585\u2582"  # #2183: voice bars over the empty subtitle area
 FONT_INLINE_PX = 900  # chat toolbar: languages + toolbar + font controls share ONE row from this width
 BAR_ONE_ROW_PX = 1200  # the whole bottom bar (情境, toggles, Adjust / Freeze / Start) on one row from this width
 MAIN_W, MAIN_H, MAIN_MIN_W, MAIN_MIN_H = 460, 640, 380, 480  # #1028: the chat-style main window
@@ -79,7 +80,8 @@ MAIN_W, MAIN_H, MAIN_MIN_W, MAIN_MIN_H = 460, 640, 380, 480  # #1028: the chat-s
 # #1662 Linear-style palette: window / transcript backgrounds differ slightly, 1 px separators, muted secondary text,
 # bright primary text and ONE accent (the existing blue); warn / err are the only other colours
 from .theme import (resolve_theme, BG, BUBBLE, DOT, FG_DRAFT, FG_FINAL, FG_SRC, GRIP, GRIP_HOVER, NOTES, PAL, SIDE,  # noqa: E402
-                    SIDE_ACTIVE_FG, WARNING_LIGHT, BAR_BTN, BAR_BTN_ACTIVE, FONT_FAMILY, bump, font as tfont, small_size)
+                    SIDE_ACTIVE_FG, WARNING_LIGHT, BAR_BTN, BAR_BTN_ACTIVE, FONT_FAMILY, bump, font as tfont, small_size,
+                    ACCENT_HOVER)
 # settings-panel sidebar: dragon logo on a lapis-blue -> lavender gradient (mascot palette), nav drawn on the canvas
 SIDE_W = 168
 SIDE_LOGO_PX = 84
@@ -719,6 +721,7 @@ class App(GpuOfferMixin, UpdateMixin):
         st.configure("Menu.TMenubutton", padding=(8, 0), background=pal["win"], foreground=pal["fg"])
         st.configure("Card.TFrame", background=pal["win"])
         st.configure("Start.Accent.TButton", font=tfont("title", True), padding=(14, 8))  # #1028: the big Start
+        self._style_start(st)
         self._retint()
         if sv_ttk is not None and not getattr(self, "_retint_bound", False):
             # #1644: sv_ttk recolours every tk widget on <<ThemeChanged>> (tk_setPalette), after this method has
@@ -728,6 +731,19 @@ class App(GpuOfferMixin, UpdateMixin):
                            lambda e: self.root.after_idle(self._retint) if e.widget is self.root else None, add="+")
         if getattr(self, "side", None) is not None:
             self._draw_sidebar()
+
+    def _style_start(self, st):
+        """#2183: the one primary action, solid accent in both themes."""
+        name, pal = "Start.Accent.TButton", self.pal
+        if "Start.border" not in st.element_names():  # elements belong to the ttk theme in use
+            st.element_create("Start.border", "from", "clam", "Button.border")
+        st.layout(name, [("Start.border", {"sticky": "nswe", "children": [
+            ("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})]})])
+        st.configure(name, anchor="center", relief="flat")
+        fills = [("disabled", pal["sep"]), ("active", ACCENT_HOVER), ("!disabled", pal["accent"])]
+        for opt in ("background", "bordercolor", "lightcolor", "darkcolor"):
+            st.map(name, **{opt: fills})
+        st.map(name, foreground=[("disabled", pal["muted"]), ("!disabled", SIDE_ACTIVE_FG)])
 
     def _retint(self):
         """Our own colours on the plain tk.Text widgets (chat log, notes window) for the current theme."""
@@ -756,7 +772,7 @@ class App(GpuOfferMixin, UpdateMixin):
             row = getattr(self, name + "_row", None)
             if row is not None and row.winfo_exists():
                 self._style_menu_row(row)
-        for name in ("menu_sep", "panel_menubar_sep"):
+        for name in ("menu_sep", "panel_menubar_sep", "top_sep", "bar_sep"):
             w = getattr(self, name, None)
             if w is not None and w.winfo_exists():
                 w.configure(bg=pal["sep"])
@@ -1171,10 +1187,14 @@ class App(GpuOfferMixin, UpdateMixin):
         r = self.root
         self.toolbar = ttk.Frame(r, padding=(12, 6, 12, 0))  # #1603: one top row (pair, swap, situation, badge, A-/A+, settings)
         self.toolbar.pack(side="top", fill="x")
-        self.top_frame = ttk.Frame(r, padding=(12, 0, 12, 2))
+        self.top_frame = ttk.Frame(r, padding=(12, 4, 12, 6))
         self.top_frame.pack(side="top", fill="x")
-        self.bar = ttk.Frame(r, padding=(12, 2, 12, 6))
+        self.top_sep = tk.Frame(r, height=1, bd=0, bg=self.pal["sep"])  # #2183: hairlines frame the subtitle area
+        self.top_sep.pack(side="top", fill="x")
+        self.bar = ttk.Frame(r, padding=(12, 8, 12, 10))
         self.bar.pack(side="bottom", fill="x")
+        self.bar_sep = tk.Frame(r, height=1, bd=0, bg=self.pal["sep"])
+        self.bar_sep.pack(side="bottom", fill="x")
         self.status_holder = ttk.Frame(r, padding=(12, 0, 12, 0))
         self.status_holder.pack(side="bottom", fill="x")
         self.chat_holder = ttk.Frame(r, padding=(8, 0, 8, 2))
@@ -1430,6 +1450,17 @@ class App(GpuOfferMixin, UpdateMixin):
         for v in (self.v_lang, self.v_target):
             v.trace_add("write", lambda *_: self._toolbar_refresh())
         self._toolbar_refresh()
+        tb.bind("<Configure>", lambda e: self._center_pair(e.width), add="+")
+
+    def _center_pair(self, width: int):
+        """#2183: on a wide window the language pair and the situation sit in the middle of the top row."""
+        wide = width >= FONT_INLINE_PX
+        self.btn_pair.configure(width=0 if wide else 12)  # room to spare: show the full names
+        self.scene_combo.configure(width=18 if wide else 7)
+        self.btn_pair.update_idletasks()
+        group = sum(w.winfo_reqwidth() for w in (self.btn_pair, self.btn_swap, self.scene_combo)) + 10
+        pad = max(0, (width - group) // 2 - 12) if wide else 0
+        self.btn_pair.pack_configure(padx=(pad, 0))
 
     def _pair_text(self) -> str:
         from .. import langs
@@ -1442,6 +1473,8 @@ class App(GpuOfferMixin, UpdateMixin):
         if getattr(self, "btn_pair", None) is None:
             return
         self.btn_pair.configure(text=self._pair_text())
+        if getattr(self, "log_text", None) is not None and not self.state.history():
+            self.root.after_idle(self.render_log)  # #2183: the empty state is there from the start, in today's pair
         text = self.v_status.get()
         ready = text == t("gui_ready") or not text
         first = (text.splitlines() or [""])[0]
@@ -1837,13 +1870,15 @@ class App(GpuOfferMixin, UpdateMixin):
         if row is None or not row.winfo_exists():
             row = ttk.Frame(win, padding=(6, 0, 6, 0))
             sep = tk.Frame(win, height=1, bd=0)
-            anchor = self.top_frame if win is self.root else self.settings_title
+            anchor = self.toolbar if win is self.root else self.settings_title
             row.pack(side="top", fill="x", before=anchor)
             sep.pack(side="top", fill="x", before=anchor)
             setattr(self, attr + "_row", row)
             setattr(self, sepname, sep)
         for w in row.winfo_children():
             w.destroy()
+        if win is self.root:  # #2183: the name leads the top band (the version stays in the Help menu, #687)
+            ttk.Label(row, text="tinglongwu", font=tfont("body", True)).pack(side="left", padx=(6, 10))
         for i in range(mb.index("end") + 1):  # plain text, no box, no arrow; a soft fill only under the pointer
             tk.Menubutton(row, text=mb.entrycget(i, "label"), font=tfont("caption"), bd=0, relief="flat",
                           padx=10, pady=5, cursor="hand2", takefocus=1,
@@ -2155,6 +2190,12 @@ class App(GpuOfferMixin, UpdateMixin):
                              spacing3=2, **base)
             tx.tag_configure(f"{side}_src", foreground=pal["sub"], font=(fam, small), **base)
         tx.tag_configure("hint", foreground=pal["sub"], font=(fam, bump(small, 2)), justify="center", spacing1=40)
+        tx.tag_configure("empty_mark", foreground=pal["me"][0], font=(fam, bump(small, 14)), justify="center",
+                         spacing1=96)
+        tx.tag_configure("empty_title", foreground=pal["other"][1], font=(fam, bump(small, 6), "bold"),
+                         justify="center", spacing1=16)
+        tx.tag_configure("empty_sub", foreground=pal["sub"], font=(fam, bump(small, 1)), justify="center",
+                         spacing1=8)
         lbg, lfg = pal["latest"]  # #1644: laid over other_final on the newest line, so it must win
         tx.tag_configure("other_latest", background=lbg, foreground=lfg)
         tx.tag_raise("other_latest")
@@ -2206,7 +2247,11 @@ class App(GpuOfferMixin, UpdateMixin):
         tx.delete("1.0", "end")
         if not hist:
             ph = self.placeholder()
-            tx.insert("end", ph[0][0] if ph else self._empty_hint(), "hint")
+            if ph:
+                tx.insert("end", ph[0][0], "hint")
+            else:  # #2183: mark, headline, then the language line
+                tx.insert("end", EMPTY_MARK + "\n", "empty_mark", t("gui_chat_title") + "\n", "empty_title",
+                          self._empty_hint(), "empty_sub")
         newest = max((i for i, (s, x, d) in enumerate(hist)  # #1644: newest finished line of the other side
                       if not d and not (x.startswith(SPEAK_MARK) or s.startswith(SPEAK_MARK))), default=-1)
         for i, (src, text, is_draft) in enumerate(hist):
