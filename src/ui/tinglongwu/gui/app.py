@@ -74,7 +74,7 @@ UI_PAD = (6, 1)  # the ONE place that sets the inner padding (x, y px) of every 
 EMPTY_MARK = "\u2582\u2585\u2587\u2585\u2582"  # #2183: voice bars over the empty subtitle area
 FONT_INLINE_PX = 900  # chat toolbar: languages + toolbar + font controls share ONE row from this width
 BAR_ONE_ROW_PX = 1200  # the whole bottom bar (情境, toggles, Adjust / Freeze / Start) on one row from this width
-MAIN_W, MAIN_H, MAIN_MIN_W, MAIN_MIN_H = 460, 640, 380, 480  # #1028: the chat-style main window
+MAIN_W, MAIN_H, MAIN_MIN_W, MAIN_MIN_H = 560, 640, 380, 480  # #2183: 460 squeezed the top dropdown  # #1028: the chat-style main window
 # chat bubbles (#1028): other side on the left, me on the right; (bubble background, text) per theme
 # #1644: "latest" = the newest finished line from the other side (brighter, so the eye lands on it first)
 # #1662 Linear-style palette: window / transcript backgrounds differ slightly, 1 px separators, muted secondary text,
@@ -1253,9 +1253,12 @@ class App(GpuOfferMixin, UpdateMixin):
         left with the right side empty); narrower, they stack. The action row (Adjust / Freeze / Start) spans both."""
         wide = int(width) >= BAR_WIDE_PX
         one_row = int(width) >= BAR_ONE_ROW_PX  # wide enough: scene, toggles and Adjust / Freeze / Start on ONE row
-        if (wide, one_row) == self.bar_wide:
+        # #2183: toggles + Freeze / Start wider than the window: two rows, so Start is never cut
+        stack = not wide and width > 1 and (self.toggle_row.winfo_reqwidth()
+                                            + self.action_row.winfo_reqwidth() + 24 > width)
+        if (wide, one_row, stack) == self.bar_wide:
             return
-        self.bar_wide = (wide, one_row)
+        self.bar_wide = (wide, one_row, stack)
         if one_row:
             self.scene_row.grid(row=0, column=0, columnspan=1, sticky="w", pady=0, padx=(0, 24))
             self.toggle_row.grid(row=0, column=1, columnspan=1, sticky="w", pady=0)
@@ -1272,6 +1275,8 @@ class App(GpuOfferMixin, UpdateMixin):
             self.toggle_row.grid(row=1, column=0, sticky="w", pady=0)
             self.source_row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(3, 0))
             self.action_row.grid(row=1, column=1, sticky="e", pady=0)
+            if stack:
+                self.action_row.grid(row=3, column=0, columnspan=2, sticky="e", pady=(6, 0))
         self.scene_row.grid_remove()  # #1603: the situation dropdown is in the toolbar
         self._source_sync()  # #1544: the grid() above would show the row again in the meeting scene
 
@@ -1432,6 +1437,7 @@ class App(GpuOfferMixin, UpdateMixin):
         """#1603: one row: language pair + swap, situation (scene_combo, packed in _build_bar), offline badge, A- / A+,
         settings. Replaces the two full-width dropdowns, the A-/A+ row and the "Ready. Fully offline." line."""
         tb = self.toolbar
+        self.scene_line = ttk.Frame(tb)  # #2183: second row for the situation on a narrow window
         ttk.Style(self.root).configure("Pair.TButton", font="TkSmallCaptionFont")  # small: Linux / Russian run wide
         self.btn_pair = ttk.Button(tb, style="Pair.TButton", width=12, command=self._pair_menu)
         self.btn_pair.pack(side="left")
@@ -1453,14 +1459,41 @@ class App(GpuOfferMixin, UpdateMixin):
         tb.bind("<Configure>", lambda e: self._center_pair(e.width), add="+")
 
     def _center_pair(self, width: int):
-        """#2183: on a wide window the language pair and the situation sit in the middle of the top row."""
+        """#2183: on a wide window the language pair and the situation sit in the middle of the top row; when one row
+        cannot hold them, the situation moves to its own row, so no dropdown is ever squeezed."""
+        import tkinter.font as tkfont
+
         wide = width >= FONT_INLINE_PX
-        self.btn_pair.configure(width=0 if wide else 12)  # room to spare: show the full names
-        self.scene_combo.configure(width=18 if wide else 7)
-        self.btn_pair.update_idletasks()
-        group = sum(w.winfo_reqwidth() for w in (self.btn_pair, self.btn_swap, self.scene_combo)) + 10
-        pad = max(0, (width - group) // 2 - 12) if wide else 0
-        self.btn_pair.pack_configure(padx=(pad, 0))
+        pair, combo = self.btn_pair, self.scene_combo
+        pair.configure(width=0)  # the full names, unless there is no room (below)
+        name = str(combo.cget("font"))
+        font = tkfont.nametofont(name if name in tkfont.names() else "TkTextFont")  # narrow: just wide enough for the longest situation name
+        longest = max(font.measure(x) for x in self._scene_labels())
+        fit = max(7, longest // max(1, font.measure("0")) - 1)
+        combo.configure(width=max(18, fit) if wide else fit)
+        pair.pack_configure(padx=0)
+        self.lbl_offline.configure(width=9)
+        pair.update_idletasks()
+        group = sum(w.winfo_reqwidth() for w in (pair, self.btn_swap, combo)) + 10
+        right = sum(w.winfo_reqwidth() for w in (self.lbl_offline, self.btn_font_down, self.btn_font_up,
+                                                 self.btn_settings)) + 14
+        if not wide and group + right + 24 > width > 1:  # first give up the badge's words: its dot stays
+            self.lbl_offline.configure(width=2)
+            right -= self.lbl_offline.winfo_reqwidth()
+            self.lbl_offline.update_idletasks()
+            right += self.lbl_offline.winfo_reqwidth()
+        below = not wide and group + right + 24 > width > 1
+        if below:
+            self.scene_line.pack(side="bottom", fill="x", pady=(4, 0), before=pair)
+            combo.pack(in_=self.scene_line, side="left", padx=0)
+            combo.lift()  # the row frame is younger than the dropdown: keep the dropdown on top of it
+            combo.configure(width=max(18, fit))
+            if pair.winfo_reqwidth() + self.btn_swap.winfo_reqwidth() + 2 + right + 24 > width:
+                pair.configure(width=12)
+        else:
+            self.scene_line.pack_forget()
+            combo.pack(in_=self.toolbar, side="left", padx=(8, 0), after=self.btn_swap)
+        pair.pack_configure(padx=(max(0, (width - group) // 2 - 12) if wide else 0, 0))
 
     def _pair_text(self) -> str:
         from .. import langs
