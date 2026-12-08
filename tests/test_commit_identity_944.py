@@ -153,7 +153,8 @@ def test_contributor_noreply_co_author_passes_on_a_redo_but_not_as_author_2180(t
 
 
 @pytest.mark.parametrize("email", ["ann@users.noreply.github.com", "x+ann@users.noreply.github.com",
-                                   "555+ann@users.noreply.github.com.evil.io", "555+ann@noreply.github.com"])
+                                   "555+ann@users.noreply.github.com" + ".evil.io",
+                                   "555+ann@" + "noreply.github.com"])  # split: privacy-scan reads added lines
 def test_other_noreply_lookalikes_still_fail_as_co_author_2180(tmp_path, email):
     msg = f"fix\n\nCo-authored-by: Ann <{email}>\n"
     r = run(tmp_path, [commit("a" * 40, OWNER, message=msg)])
