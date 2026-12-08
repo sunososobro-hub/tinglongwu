@@ -32,6 +32,10 @@ ALLOWED_DOMAINS = ("@anthropic.com",)  # Claude Code sessions (noreply@anthropic
 OWNER_LOGINS = frozenset({"sunososobro-hub"})
 API_LIMIT = 250  # GET pulls/{n}/commits lists at most 250 commits, whatever the pagination
 CO_AUTHOR = re.compile(r"^co-authored-by:.*<([^<>]*)>\s*$", re.IGNORECASE | re.MULTILINE)
+# #2180: a redo of an outside contributor's PR credits them with `Co-authored-by:` their GitHub noreply email. The
+# `ID+login` form names exactly one account (no placeholder can be claimed by a stranger, #944), so it is allowed in
+# trailers only; authors and committers still need a known identity.
+NOREPLY_ID = re.compile(r"^\d+\+[a-z0-9](?:[a-z0-9-]{0,38})@users\.noreply\.github\.com$")
 
 
 def author_noreply(login: str, user_id: str) -> set[str]:
@@ -79,7 +83,7 @@ def problems(commits: list, login: str = "", user_id: str = "") -> list[str]:
             if not allowed(email, extra):
                 out.append(f"{sha} {role} {who.get('name', '?')} <{email}>")
         for email in CO_AUTHOR.findall(info.get("message") or ""):
-            if not allowed(email, extra):
+            if not allowed(email, extra) and not NOREPLY_ID.match(email.strip().lower()):
                 out.append(f"{sha} Co-authored-by <{email}>")
     return out
 
