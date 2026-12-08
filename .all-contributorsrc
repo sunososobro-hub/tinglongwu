@@ -77,6 +77,24 @@
       "contributions": [
         "bug"
       ]
+    },
+    {
+      "login": "Yshuro",
+      "name": "Yshuro",
+      "avatar_url": "https://github.com/Yshuro.png",
+      "profile": "https://github.com/Yshuro",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
+      "login": "jensenyanggg-ops",
+      "name": "jensenyanggg-ops",
+      "avatar_url": "https://github.com/jensenyanggg-ops.png",
+      "profile": "https://github.com/jensenyanggg-ops",
+      "contributions": [
+        "bug"
+      ]
     }
   ]
 }
