@@ -77,6 +77,15 @@
       "contributions": [
         "bug"
       ]
+    },
+    {
+      "login": "Yshuro",
+      "name": "Yshuro",
+      "avatar_url": "https://github.com/Yshuro.png",
+      "profile": "https://github.com/Yshuro",
+      "contributions": [
+        "code"
+      ]
     }
   ]
 }
