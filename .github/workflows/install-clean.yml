@@ -118,6 +118,7 @@ jobs:
           - {os: windows, runner: windows-latest}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    continue-on-error: ${{ matrix.os == 'macos' }}   # #2167: macos-verdict decides (no runner acquired -> pass, real failure -> red)
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -161,6 +162,26 @@ jobs:
             setup_time.json
           retention-days: 90
           if-no-files-found: ignore
+
+
+  # #2167: a macOS job GitHub never gives a runner (capacity: "not acquired by Runner of type hosted") is cancelled with
+  # 0 steps; `continue-on-error` above keeps that from turning the run red, and this job keeps a real macOS failure red.
+  macos-verdict:
+    needs: ttfs
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: "#2167 macOS outcome: no runner acquired passes, a real failure fails"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/macos_verdict.py
 
   # #1342: first run on Windows - the wizard fetches Whisper only (`--default-listen --defer-mt`, #1359); listening
   # starts with --mt-pending (as the GUI does, #1375) and shows source subtitles; the Hy-MT2 download (the GUI's

@@ -1,4 +1,4 @@
-"""#2035: tests._pwsh.run_pwsh retries a pwsh crash banner exactly once."""
+"""#2035, #2169 (abort: signal or stack overflow): tests._pwsh.run_pwsh retries a pwsh crash banner exactly once."""
 import sys
 import textwrap
 
@@ -65,4 +65,46 @@ def test_second_silent_crash_fails_with_empty_output(tmp_path):
     fake, counter = _fake(tmp_path, crashes=99, silent=True)
     with pytest.raises(PwshCrash, match="empty output"):
         run_pwsh(["-Command", "x"], pwsh=fake, text=True, expect_output=True)
+    assert counter.read_text() == "2"
+
+
+def _abort_fake(tmp_path, aborts, mode):
+    """Fake pwsh: aborts on the first `aborts` calls (mode 'signal' = SIGABRT, 'stack' = stderr text, exit 134)."""
+    counter = tmp_path / "calls"
+    script = tmp_path / "fakeabort.py"
+    script.write_text(textwrap.dedent(f"""
+        import os, signal, sys
+        p = r'{counter}'
+        n = int(open(p).read()) if os.path.exists(p) else 0
+        open(p, 'w').write(str(n + 1))
+        if n < {aborts}:
+            if {mode!r} == 'signal':
+                os.kill(os.getpid(), signal.SIGABRT)
+            sys.stderr.write('Stack overflow.\\n'); sys.exit(134)
+        print('real output')
+    """))
+    return [sys.executable, str(script)], counter
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize("mode", ["signal", "stack"])
+def test_pwsh_abort_is_retried_once(tmp_path, mode):
+    fake, counter = _abort_fake(tmp_path, 1, mode)
+    r = run_pwsh(["-Command", "x"], pwsh=fake, text=True)
+    assert r.returncode == 0 and r.stdout.strip() == "real output"
+    assert counter.read_text() == "2"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+def test_second_signal_abort_names_the_signal(tmp_path):
+    fake, counter = _abort_fake(tmp_path, 99, "signal")
+    with pytest.raises(PwshCrash, match="signal 6"):
+        run_pwsh(["-Command", "x"], pwsh=fake, text=True)
+    assert counter.read_text() == "2"
+
+
+def test_second_stack_overflow_names_it(tmp_path):
+    fake, counter = _abort_fake(tmp_path, 99, "stack")
+    with pytest.raises(PwshCrash, match="stack overflow"):
+        run_pwsh(["-Command", "x"], pwsh=fake, text=True)
     assert counter.read_text() == "2"
