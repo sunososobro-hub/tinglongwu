@@ -2,23 +2,30 @@
 
 Issue #1932. Owner (2026-11-25, phone): the app should listen to English and read the Chinese translation aloud. This is a written report only; no app code or model is changed, and no child issue is opened (the product window opens them).
 
-**Status of this report.** Section 2 is measured from the repo (the command below prints the counts). Section 3 is a design plus a proposed budget, nothing measured on a phone. Section 1 is **partial**: the cloud run that wrote it could not open the matcha / kokoro pages or the model cards, so the licence column is marked unverified and the child issue C1 closes that gap before any pick is final.
+**Status of this report.** Section 2 is measured from the repo (the command below prints the counts). Section 3 is a design plus a proposed budget, nothing measured on a phone. Section 1 was checked against the model cards and GitHub release asset metadata in #1950 (nothing downloaded or run on a phone); the pick is **vits-melo-tts-zh_en** (owner decision 2026-12-09).
 
 ## 1. Chinese voice for the phone
 
 What exists: the phone reads aloud through sherpa-onnx `OfflineTts` (`mobile/lib/services/tts_worker.dart`, sherpa_onnx 2.0.1 in `mobile/pubspec.yaml`) and plays through `TtsPlayer` (Android AudioTrack). Voice packs today: `tlwu-voice-en` (vits-ljs, 118 MB) and `tlwu-voice-ru` (Supertonic, 145 MB) (`mobile/README.md`). The worker already has a VITS path, so a VITS-format Chinese model needs a new pack layout and no new engine.
 
-Candidates (size, rate and speakers are the "Model filesize (MB)", sample-rate and speaker columns of the [sherpa-onnx VITS model list](https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/vits.html); the list gives no licence):
+Candidates (archive sizes are GitHub release asset metadata of [k2-fsa/sherpa-onnx `tts-models`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models); licences are from the linked model cards, checked in #1950):
 
-| model | download | size MB | rate Hz | speakers | licence (must allow redistribution in a GitHub release pack) |
-|---|---|---|---|---|---|
-| vits-melo-tts-zh_en (zh + en) | [vits-melo-tts-zh_en.tar.bz2](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-melo-tts-zh_en.tar.bz2) | 163 | 44100 | 1 | converted from [myshell-ai/MeloTTS-Chinese](https://huggingface.co/myshell-ai/MeloTTS-Chinese); upstream licence believed MIT, **not verified in this run** |
-| sherpa-onnx-vits-zh-ll (zh) | [sherpa-onnx-vits-zh-ll.tar.bz2](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-vits-zh-ll.tar.bz2) | 115 | 16000 | 5 | not stated; **unverified** |
-| kokoro multi-lang (zh + en), see [sherpa Kokoro zh-en page](https://k2-fsa.github.io/sherpa/onnx/tts/all/Chinese-English/kokoro-multi-lang-v1_0.html) and [Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) | see page | not read | not read | many | upstream believed Apache-2.0, **not verified**; needs a Kokoro config path in the worker |
+| model | archive size | licence as published | redistribute in our GitHub release pack? |
+|---|---|---|---|
+| **vits-melo-tts-zh_en** (zh + en) | 167,006,755 bytes (167 MB) | `mit` ([model card](https://huggingface.co/myshell-ai/MeloTTS-Chinese)): "This library is under MIT License, which means it is free for both commercial and non-commercial use." The converted repo ships the [MIT LICENSE](https://huggingface.co/csukuangfj/vits-melo-tts-zh_en/blob/main/LICENSE), "Copyright (c) 2024 MyShell.ai" ("...use, copy, modify, merge, publish, distribute, sublicense, and/or sell...") | **Yes**, keep the copyright and permission notice in the pack |
+| sherpa-onnx-vits-zh-ll (zh) | 118,810,709 bytes (119 MB) | **None**: no licence tag and no LICENSE file ([repo](https://huggingface.co/csukuangfj/sherpa-onnx-vits-zh-ll)); "contributed by the community and trained using https://github.com/Plachtaa/VITS-fast-fine-tuning" | **No** |
+| kokoro multi-lang v1_1 (zh + en), [package](https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_1/tree/main) | int8 147,052,523 bytes (147 MB); full 364,855,331 bytes | `apache-2.0` ([model card](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh)); Chinese data "freely and permissively granted to us by LongMaoData" | Model yes, but the sherpa package bundles `espeak-ng-data` and [espeak-ng](https://github.com/espeak-ng/espeak-ng) is GPL-3.0; also needs a Kokoro config path in the worker |
 
-Recommended pick (provisional): **vits-melo-tts-zh_en**. Reasons: one model reads Chinese and the English words that appear inside Chinese sentences; 44.1 kHz is the clearest of the list; the VITS config path already exists in the worker. Costs: 163 MB is larger than the existing packs, and the model card says English words only work if they are in its lexicon. The runner-up is sherpa-onnx-vits-zh-ll (smaller, 16 kHz, lower quality). Not picked or checked: matcha-icefall-zh-baker (the Baker dataset licence has to be read before any redistribution).
+**Pick: vits-melo-tts-zh_en** (owner decision 2026-12-09). Explicit MIT with redistribution rights, Chinese and English in one voice, uses the existing VITS path, no espeak-ng data in the package.
 
-How to finish: C1 below.
+Catches:
+- MIT covers what MyShell published. The training data and the voice source are **not published** (no dataset or speaker statement on the model card or the [MeloTTS README](https://github.com/myshell-ai/MeloTTS)), so the origin of the training audio and the speaker's consent cannot be verified.
+- 167 MB is the largest of our voice packs. The [converted repo](https://huggingface.co/csukuangfj/vits-melo-tts-zh_en/tree/main) also has `model.int8.onnx` (53.5 MB), so a smaller pack may be possible; quality is untested.
+- The model card says English words only work if they are in its lexicon.
+
+Fallback if documented voice data is required: `vits-piper-zh_CN-chaowen-medium`, 60,443,846 bytes (int8 14,011,298). [Model card](https://huggingface.co/rhasspy/piper-voices/blob/main/zh/zh_CN/chaowen/medium/MODEL_CARD): dataset licence CC0; [piper-voices](https://huggingface.co/rhasspy/piper-voices) is tagged `mit`. Chinese only, 22.05 kHz, pinyin frontend (sherpa support added in k2-fsa/sherpa-onnx#3546); not tested with our sherpa_onnx 2.0.1.
+
+Avoid `zh_CN-xiao_ya` and Baker-based models (card: "Non-commercial use") and `zh_CN-huayan` (dataset licence "Unknown").
 
 ## 2. Screen reader (TalkBack)
 
@@ -64,7 +71,7 @@ Proposed budget (a proposal, not a measurement): end of speech -> start of Chine
 
 ## Child issues (not opened)
 
-- C1 Why: licence and size of the zh voice are unverified. Goal: pick the zh TTS model. Acceptance: licence text and archive size of the 3 candidates quoted with links, one pick, redistribution OK. Verify: links open.
+- C1 (done in #1950: vits-melo-tts-zh_en) Why: licence and size of the zh voice were unverified. Goal: pick the zh TTS model. Acceptance: licence text and archive size of the 3 candidates quoted with links, one pick, redistribution OK. Verify: links open.
 - C2 Why: no zh voice on the phone. Goal: `tlwu-voice-zh` pack (manifest, layout, download) using the VITS path. Acceptance: pack imports, a zh sentence plays on a phone. Verify: `cd mobile && flutter test` plus a device check.
 - C3 Why: TalkBack cannot operate the start button. Goal: Semantics on the 5 controls in section 2. Acceptance: the grep command shows semantics > 0 on those screens and a widget test finds the labels. Verify: `flutter test`, TalkBack on a phone.
 - C4 Why: translations overlap the original audio. Goal: headset detection, audio-focus ducking and a speech queue in `TtsPlayer`. Acceptance: two sentences never play at once (unit test); the video volume drops while speaking. Verify: device check.
