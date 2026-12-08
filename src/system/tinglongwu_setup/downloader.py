@@ -679,8 +679,8 @@ def main(argv=None) -> int:
                 f = mdir / WHISPER_CPP_DIR / fname
                 pf = (pins["models"].get(key) or man[key])["files"]
                 if not f.is_file() or sha256(f) != pf.get(fname):
-                    sys.exit(f"SHA256 MISMATCH for {key}: ['{fname}'] - refusing. Delete {f} to re-download.")
-                print(f"verified {key} (1 files)")
+                    sys.exit(setupmsg.t("i18n_setup_dl", "dl_mismatch_local", key=key, bad=[fname], path=f))
+                print(setupmsg.t("i18n_setup_dl", "dl_verified", key=key, n=1))
                 continue
             d = mdir / ("opus/" + key[5:] if key.startswith("opus-") else key)
             pf = (pins["models"].get(key) or pins["argos"].get(key) or {}).get("files")

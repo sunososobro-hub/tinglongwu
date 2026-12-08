@@ -91,3 +91,10 @@ def test_vbcable_messages_in_language(monkeypatch, capsys, tmp_path, lang, fragm
     monkeypatch.setenv("TLWU_OFFLINE", "1")
     assert vbcable.main(["--download", str(tmp_path), "--url", "http://x/y", "--sha256", "ab"]) == 2
     assert capsys.readouterr().out.startswith("FAIL ")
+
+
+def test_english_whisper_cpp_verify_text_is_unchanged(monkeypatch):
+    monkeypatch.setenv("TLWU_UI_LANG", "en")
+    assert setupmsg.t("i18n_setup_dl", "dl_verified", key="whisper-cpp-tiny", n=1) == "verified whisper-cpp-tiny (1 files)"
+    assert setupmsg.t("i18n_setup_dl", "dl_mismatch_local", key="k", bad=["f"], path="P") == \
+        "SHA256 MISMATCH for k: ['f'] - refusing. Delete P to re-download."
