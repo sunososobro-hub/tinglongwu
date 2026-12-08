@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 I18N = ROOT / "scripts" / "i18n"
 PWSH = shutil.which("pwsh")
 LANGS = ["en", "ru", "zh-TW", "ja"]
-KEYS = [f"INST_STEP{n}" for n in range(1, 9)]
+KEYS = [f"INST_STEP{n}" for n in range(1, 9)] + [f"INST_DIE{n}" for n in range(1, 7)]
 
 
 def _keys(lang: str) -> dict[str, str]:
@@ -57,3 +57,31 @@ def test_get_inst_text_runs_in_pwsh(lang, expect):
     r = run_pwsh(["-Command", script], pwsh=PWSH, text=True, encoding="utf-8", timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
     assert r.stdout.strip() == expect
+
+
+def _die_func() -> str:
+    text = (ROOT / "scripts" / "install.ps1").read_text("utf-8-sig")
+    m = re.search(r"^function Die.*?^\}\n", text, re.S | re.M)
+    assert m
+    return m.group(0)
+
+
+def test_every_die_call_names_a_key_present_in_en():
+    text = (ROOT / "scripts" / "install.ps1").read_text("utf-8-sig")
+    used = re.findall(r"Die .*?'(INST_DIE\d+)'", text)
+    assert used == [f"INST_DIE{n}" for n in range(1, 7)]
+
+
+@pytest.mark.skipif(PWSH is None, reason="pwsh not installed")
+@pytest.mark.parametrize("lang", ["ru", "ja", "en"])
+def test_die_prints_localized_text_in_pwsh(lang):
+    script = (f"$Root = '{ROOT}'; $Lang = '{lang}'\n{_func()}\n"
+              "function Loc($zh, $en, $both = $null) { if ($Lang -like 'zh*') { return $zh } return $en }\n"
+              f"{_die_func()}\nDie 'ZH' 'EN-FALLBACK' 'INST_DIE5' @('http://x.test')")
+    r = run_pwsh(["-Command", script], pwsh=PWSH, text=True, encoding="utf-8", timeout=120)
+    assert r.returncode == 1, r.stdout + r.stderr
+    if lang == "en":
+        assert "EN-FALLBACK" in r.stdout
+    else:
+        want = _keys(lang)["INST_DIE5"].replace("{0}", "http://x.test")
+        assert want in r.stdout
