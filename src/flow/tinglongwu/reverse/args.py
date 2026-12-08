@@ -5,6 +5,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from .. import speak_langs
 from .translator import _mt_kind
 
 
@@ -61,9 +62,10 @@ def check_args(a) -> str | None:
         return f"--pause/--end-silence takes {PAUSE_MIN}-{PAUSE_MAX} seconds, got {pause}"
     resolve_tts_engine(a)
     langs = tuple(x.strip() for x in getattr(a, "follow_langs", "en,ru").split(",") if x.strip())
-    bad = [x for x in langs if x not in ("en", "ru", "ja", "de")]
+    allowed = speak_langs.follow_codes()
+    bad = [x for x in langs if x not in allowed]
     if bad or not langs:
-        return f"--follow-langs takes en, ru, ja, de (comma separated), got {a.follow_langs!r}"
+        return f"--follow-langs takes {', '.join(allowed)} (comma separated), got {a.follow_langs!r}"
     a.follow_set = langs
     a.ru_voice = getattr(a, "ru_voice", True)  # check_args may run twice; never re-enable
     src = getattr(a, "src", "zh")
@@ -97,16 +99,16 @@ def check_args(a) -> str | None:
             return "--voice picks a Vosk Russian voice: use --to ru with --tts-engine vosk (or --speaker N)"
     if a.speaker is None:
         a.speaker = 0 if a.tts_engine == "kokoro" else 4
-    if a.tts_engine == "piper" and a.to != "ru" and not a.no_tts:
+    if a.tts_engine == "piper" and a.to not in speak_langs.engine_langs("piper") and not a.no_tts:
         return "--tts-engine piper speaks Russian only: use --to ru (or --tts-engine kokoro for --to en/ja)"
     if a.tts_engine == "piper" and not a.no_tts and not piper_onnx(a.tts_model):
         _warn_no_ru_model()  # same fallback as a missing Vosk model: subtitles only
         a.no_tts, a.ru_voice = True, False
     if a.to == "zh" and a.tts_engine != "kokoro" and not a.no_tts:
         return "--from en needs --tts-engine kokoro (Chinese voices, misaki[zh] in the Kokoro venv) or --no-tts"
-    if a.tts_engine == "kokoro" and a.to not in ("en", "ja", "zh"):
+    if a.tts_engine == "kokoro" and a.to not in speak_langs.engine_langs("kokoro"):
         return "--tts-engine kokoro speaks English, Japanese or Chinese only: use --to en, --to ja or --from en"
-    if a.tts_engine == "vosk" and a.to != "ru" and not a.no_tts:
+    if a.tts_engine == "vosk" and a.to not in speak_langs.engine_langs("vosk") and not a.no_tts:
         return "--tts-engine vosk speaks Russian only: use --to ru (or --tts-engine kokoro for --to en)"
     if a.tts_engine == "vosk" and a.to == "ru" and not a.no_tts and not _ru_model_ok(a.tts_model):
         _warn_no_ru_model()  # no other installed engine speaks Russian: fall back to subtitles only
@@ -173,7 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--zh-variant", choices=["tw", "cn"], default="tw",
                     help="how your Chinese is shown: tw = Traditional (OpenCC s2twp, same as listen mode), "
                          "cn = Simplified")
-    ap.add_argument("--to", default=None, choices=["ru", "en", "ja", "zh", "follow"],
+    ap.add_argument("--to", default=None, choices=speak_langs.to_choices(),
                     help="spoken language: follow = whatever the other side spoke last (read from --follow-file, default en; Kokoro en/ja + Vosk ru voices, started on first use); ja = Kokoro Japanese voices, zh->ja direct with Hy-MT2; ru (default) or en "
                          "(use with --tts-engine kokoro); every pair is Hy-MT2 direct")
     ap.add_argument("--mt", default="auto", type=_mt_kind, metavar="{auto,hymt}",
