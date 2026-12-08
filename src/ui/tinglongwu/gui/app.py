@@ -2189,6 +2189,8 @@ class App(GpuOfferMixin, UpdateMixin):
             tx.tag_configure(f"{side}_draft", background=bg, foreground=pal["sub"], font=(fam, n), spacing1=2,
                              spacing3=2, **base)
             tx.tag_configure(f"{side}_src", foreground=pal["sub"], font=(fam, small), **base)
+        tx.tag_configure("cont", spacing1=10)  # configured after the side tags, so it wins over their spacing
+        tx.tag_raise("cont")
         tx.tag_configure("hint", foreground=pal["sub"], font=(fam, bump(small, 2)), justify="center", spacing1=40)
         tx.tag_configure("empty_mark", foreground=pal["me"][0], font=(fam, bump(small, 14)), justify="center",
                          spacing1=96)
@@ -2254,13 +2256,16 @@ class App(GpuOfferMixin, UpdateMixin):
                           self._empty_hint(), "empty_sub")
         newest = max((i for i, (s, x, d) in enumerate(hist)  # #1644: newest finished line of the other side
                       if not d and not (x.startswith(SPEAK_MARK) or s.startswith(SPEAK_MARK))), default=-1)
+        speaker = None  # #2183: (side, speaker label) of the previous row: the heading shows only when it changes
         for i, (src, text, is_draft) in enumerate(hist):
             mine = text.startswith(SPEAK_MARK) or src.startswith(SPEAK_MARK)  # #1001: speak-leg lines are mine
             side = "me" if mine else "other"
             src, text = src.removeprefix(SPEAK_MARK), text.removeprefix(SPEAK_MARK)
             head = t("gui_chat_me" if mine else "gui_chat_other")
             lab = None if mine else self._speaker_label(i)
-            if lab:  # 0.3.8: "[1] 說話者 1" (no 對方 word) - the name is a link: click to rename
+            turn, speaker = (side, lab[0] if lab else None) != speaker, (side, lab[0] if lab else None)
+            start = tx.index("end-1c")
+            if turn and lab:  # 0.3.8: "[1] 說話者 1" (no 對方 word) - the name is a link: click to rename
                 raw, shown = lab
                 tag = f"spk:{raw}"
                 color = self.spk_colors.color(raw)  # first-seen order, stable for the session
@@ -2276,11 +2281,13 @@ class App(GpuOfferMixin, UpdateMixin):
                     tx.tag_bind(tag, "<Button-1>", lambda _e, r=raw: self._rename_speaker(r))
                     tx.tag_bind(tag, "<Enter>", lambda _e: tx.configure(cursor="hand2"))
                     tx.tag_bind(tag, "<Leave>", lambda _e: tx.configure(cursor=""))
-            else:
+            elif turn:
                 tx.insert("end", head + "\n", f"{side}_head")
             if show_src and src and src != text:  # #1605: source small first, translation large under it
                 tx.insert("end", src + "\n", (f"{side}_src", f"row{i}"))
             self._insert_bubble(side, text, is_draft, i, latest=i == newest)
+            if not turn:  # same speaker goes on: a gap stands in for the heading
+                tx.tag_add("cont", start, f"{start} lineend")
         tx.configure(state="disabled")
         if follow:
             self._log_to_end()
