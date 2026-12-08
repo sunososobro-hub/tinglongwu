@@ -1,0 +1,59 @@
+"""#2191: install.ps1 step titles come from scripts/i18n/<lang>.psd1 (INST_STEP1..8) for ru / ja."""
+from __future__ import annotations
+
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+from _pwsh import run_pwsh
+
+ROOT = Path(__file__).resolve().parents[1]
+I18N = ROOT / "scripts" / "i18n"
+PWSH = shutil.which("pwsh")
+LANGS = ["en", "ru", "zh-TW", "ja"]
+KEYS = [f"INST_STEP{n}" for n in range(1, 9)]
+
+
+def _keys(lang: str) -> dict[str, str]:
+    text = (I18N / f"{lang}.psd1").read_text("utf-8-sig")
+    return dict(re.findall(r"^\s*(INST_\w+) = '(.*)'\s*$", text, re.M))
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_inst_key_exists_in_all_four_files(lang):
+    got = _keys(lang)
+    assert list(got) == KEYS
+    assert all(v.strip() for v in got.values())
+
+
+def test_ru_and_ja_titles_are_translated():
+    en = _keys("en")
+    for lang in ("ru", "ja"):
+        got = _keys(lang)
+        assert all(got[k] != en[k] for k in KEYS), lang
+
+
+def test_en_titles_match_the_step_calls_in_install_ps1():
+    text = (ROOT / "scripts" / "install.ps1").read_text("utf-8-sig")
+    en = _keys("en")
+    for n in range(1, 9):
+        m = re.search(rf"^Step {n} '[^']*' '([^']*)'", text, re.M)
+        assert m and m.group(1) == en[f"INST_STEP{n}"], n
+
+
+def _func() -> str:
+    text = (ROOT / "scripts" / "install.ps1").read_text("utf-8-sig")
+    m = re.search(r"^function Get-InstText.*?^\}\n", text, re.S | re.M)
+    assert m
+    return m.group(0)
+
+
+@pytest.mark.skipif(PWSH is None, reason="pwsh not installed")
+@pytest.mark.parametrize("lang,expect", [("ru", _keys("ru")["INST_STEP1"]), ("ja", _keys("ja")["INST_STEP1"]),
+                                         ("en", "FALLBACK"), ("zh-TW", "FALLBACK")])
+def test_get_inst_text_runs_in_pwsh(lang, expect):
+    script = f"$Root = '{ROOT}'; $Lang = '{lang}'\n{_func()}\nWrite-Output (Get-InstText 'INST_STEP1' 'FALLBACK')"
+    r = run_pwsh(["-Command", script], pwsh=PWSH, text=True, encoding="utf-8", timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.strip() == expect

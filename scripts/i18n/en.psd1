@@ -70,4 +70,12 @@
     VOSK_LICENSE = 'Russian voice model license is not stated upstream; download at your own responsibility'
     ASK_VOSK = 'Download the Russian voice model now (optional)? [y/N] '
     VOSK_OPTIN = 'Russian voice model not installed (optional, opt-in): Russian will be subtitles only. To enable it later: tlwu-setup --vosk-tts-ru'
+    INST_STEP1 = 'Check Python 3.12'
+    INST_STEP2 = 'Detect NVIDIA GPU'
+    INST_STEP3 = 'Create .venv and install packages'
+    INST_STEP4 = 'GPU libraries and Hy-MT2 translation engine'
+    INST_STEP5 = 'Download models (the slow part; shows percent done)'
+    INST_STEP6 = 'Talk mode (you speak Chinese, Kokoro speaks English into Meet)'
+    INST_STEP7 = 'Create desktop shortcuts'
+    INST_STEP8 = 'Self-test and summary'
 }

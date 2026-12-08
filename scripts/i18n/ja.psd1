@@ -74,4 +74,12 @@
     LN_fr = 'フランス語'
     LN_es = 'スペイン語'
     OFF = 'オフ'
+    INST_STEP1 = 'Python 3.12 を確認'
+    INST_STEP2 = 'NVIDIA GPU を検出'
+    INST_STEP3 = '.venv を作成してパッケージをインストール'
+    INST_STEP4 = 'GPU ライブラリと Hy-MT2 翻訳エンジン'
+    INST_STEP5 = 'モデルをダウンロード（最も時間がかかります。進捗を％で表示）'
+    INST_STEP6 = '話すモード（中国語で話すと、Kokoro が英語で Meet に読み上げ）'
+    INST_STEP7 = 'デスクトップのショートカットを作成'
+    INST_STEP8 = 'セルフテストと完了'
 }
