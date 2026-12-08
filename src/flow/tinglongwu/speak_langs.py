@@ -2,8 +2,8 @@
 
 Row = code, display name, the TTS engines that voice it, how MT reaches it from the speaker's language, whether
 `--to` takes it directly and its place in the `--follow-langs` list (0 = not allowed there). reverse/args.py reads
-its `--to` choices, the `--follow-langs` set and each engine's language check from here; add a row to add a language.
-Out of scope for now: doctor.py / voice.py / langfollow.py keep their own lists.
+its `--to` choices, the `--follow-langs` set and each engine's language check from here; doctor.py, voice.py and
+langfollow.py read their language lists from here too (#2193); add a row to add a language.
 """
 from __future__ import annotations
 
@@ -41,3 +41,8 @@ def follow_codes() -> tuple[str, ...]:
 def engine_langs(engine: str) -> tuple[str, ...]:
     """`--to` languages `engine` speaks (the check_args per-engine rule)."""
     return tuple(r.code for r in SPEAK_LANGS if r.to and engine in r.engines)
+
+
+def voice_codes() -> tuple[str, ...]:
+    """Every language some built-in TTS engine voices, including follow-only ones such as de (doctor, voice)."""
+    return tuple(r.code for r in SPEAK_LANGS if r.engines)
