@@ -20,7 +20,7 @@ from ..langs import from_label as lang_from_label, label as lang_label, labels a
 from ..i18n import SILENT_CLEAR
 from .core import scene_of as scene_mode_name
 from . import core
-from .core import (SpeakerColors, SPK_AVATAR_FG, speaker_initial, speaker_text, SCENES, WATCH_MODE, scene_mode, scene_runs, mic_toggle_visible, toggled_source, strip_silent_hint, GUI_SEND_MODES, BOTH_MODE, SPEAK_MARK, SpeakQueueSink, start_button, cpu_ram_gb, choice_label, choice_labels, choice_value, SPEAK_HINT_CABLE, meeting_cable, quick_settings, SameLanguageError, SEND_MODES, send_mode_notice_key, restart_needed, send_gate_line, speak_route, speak_start_view, tour_on_start, USAGE_CHOICES, usage_answer, usage_should_ask, tour_text, ALPHA_STEP, FONT_MAX, FONT_MIN, ROWS_MAX, ROWS_MIN, HISTORY_LINES, PRESETS, QUALITIES, SOURCES, TARGETS, QueueDraftRenderer,
+from .core import (SpeakerColors, reading_column, SPK_AVATAR_FG, speaker_initial, speaker_text, SCENES, WATCH_MODE, scene_mode, scene_runs, mic_toggle_visible, toggled_source, strip_silent_hint, GUI_SEND_MODES, BOTH_MODE, SPEAK_MARK, SpeakQueueSink, start_button, cpu_ram_gb, choice_label, choice_labels, choice_value, SPEAK_HINT_CABLE, meeting_cable, quick_settings, SameLanguageError, SEND_MODES, send_mode_notice_key, restart_needed, send_gate_line, speak_route, speak_start_view, tour_on_start, USAGE_CHOICES, usage_answer, usage_should_ask, tour_text, ALPHA_STEP, FONT_MAX, FONT_MIN, ROWS_MAX, ROWS_MIN, HISTORY_LINES, PRESETS, QUALITIES, SOURCES, TARGETS, QueueDraftRenderer,
                    QueueSink, SubtitleState, engine_from_label, engine_labels, clamp_font, clamp_rows, follow_newest, load_settings,
                    combo_width, doctor_lang, is_downloaded, label_for_model, model_from_label, model_labels, rows_after_drag, run_download, run_setup_check, missing_start_model, StartDownload, quality_hint, quality_speech_model,
                    save_settings, settings_to_argv, topics_on, topics_model_path, voice_outputs, listen_outputs, mic_inputs, clamp_alpha, run_pack_download, gui_error_text, load_status_text)
@@ -2265,7 +2265,12 @@ class App(GpuOfferMixin, UpdateMixin):
         except Exception:  # noqa: BLE001
             wide = 80
         wide = max(wide, 40)
-        for side, (lm, rm, just) in {"other": (10, wide, "left"), "me": (wide, 10, "right")}.items():
+        try:
+            col_side = reading_column(tx.winfo_width())[0]  # #2212: centered reading column on a wide window
+        except Exception:  # noqa: BLE001
+            col_side = 10
+        other = (col_side, col_side, "left") if col_side > 10 else (10, wide, "left")
+        for side, (lm, rm, just) in {"other": other, "me": (wide, 10, "right")}.items():
             bg, fg = pal[side]
             base = dict(lmargin1=lm, lmargin2=lm, rmargin=rm, justify=just)
             tx.tag_configure(f"{side}_base", **base)
@@ -2484,7 +2489,7 @@ class App(GpuOfferMixin, UpdateMixin):
         background) that carries the margin; the background tag covers only the words."""
         import tkinter.font as tkfont
 
-        from .core import wrap_bubble
+        from .core import reading_column, wrap_bubble
 
         tx = self.log_text
         n = self.settings["log_font_size"]
@@ -2495,9 +2500,10 @@ class App(GpuOfferMixin, UpdateMixin):
             measure = fnt.measure
         except Exception:  # noqa: BLE001
             measure = lambda s: len(s) * n  # noqa: E731
-        lines = wrap_bubble(text, measure, max(60, int(width * 0.75) - 24))
+        col = reading_column(width)
+        lines = wrap_bubble(text, measure, max(60, col[1] - 24))
         top = max(measure(" " + ln + " ") for ln in lines)
-        margin = 10 if side == "other" else max(10, (width - 8 - 10 - top) // 4 * 4)
+        margin = col[0] if side == "other" else max(10, (width - 8 - 10 - top) // 4 * 4)
         mtag = f"{side}_m{margin}"
         tx.tag_configure(mtag, lmargin1=margin, lmargin2=margin, rmargin=0, justify="left")
         fin = f"{side}_draft" if is_draft else f"{side}_final"
