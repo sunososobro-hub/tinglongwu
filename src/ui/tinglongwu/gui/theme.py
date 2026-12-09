@@ -42,6 +42,20 @@ ACCENT_HOVER = "#4a70ee"  # #2183: the primary Start button under the pointer
 # #455: control-bar status dot: idle / models loading / listening (fully offline) / stopped on an error
 DOT = {"idle": "#8a8a8a", "loading": "#e0a000", "on": "#2ea043", "error": "#d0453a"}
 
+# #2212 (GUI v2, owner-approved look): flat dark card layout; the sidebar uses it first, later PRs move the other pages over
+V2 = {"bg": "#0a1020", "sidebar": "#0d1526", "card": "#111a2e", "card_hi": "#16233f", "border": "#1d2a47",
+      "text": "#e8eefc", "muted": "#8fa0c4", "accent": "#4aa3ff", "primary": "#2f7fe6"}
+V2_RADIUS = 10  # px, Canvas smooth-polygon corners (no gradients / glass / glow)
+BRAND = ("聽攏有", "TingLongWu")  # name per #1020 (a test forbids 聽龍); issue #2212 wrote 聽龍
+
+
+def round_rect_points(x0, y0, x1, y1, r):
+    """Points of a rounded rectangle for Canvas.create_polygon(..., smooth=True); r is capped to half the short side."""
+    r = max(0, min(r, (x1 - x0) // 2, (y1 - y0) // 2))
+    return (x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1, x0, y1,
+            x0, y1 - r, x0, y0 + r, x0, y0)
+
+
 # #1821: type scale (points) and spacing scale (px). app.py takes every font size and gap from here; the user's subtitle
 # size setting (settings["font_size"] / ["log_font_size"]) scales the transcript fonts through small_size / bump.
 FONT_FAMILY = "Microsoft JhengHei UI" if sys.platform == "win32" else "TkDefaultFont"
