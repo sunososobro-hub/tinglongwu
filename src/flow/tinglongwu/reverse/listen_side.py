@@ -28,6 +28,7 @@ class ListenSide:
         self._run = run or cli.run_session
         self.args.listen_side = True  # #2114: timing line under each ◀ line, text-free latency JSONL
         self.saver = None
+        self.complete = False  # #2212: set by proto when the session ended normally (not Ctrl+C)
         if self.args.save is not None:  # #373: one transcript for both sides; opened here so ▶ lines can go in too
             from ..sink import JsonlSaveSink, default_save_path
 
@@ -82,3 +83,5 @@ class ListenSide:
         if self.notes is not None:  # #609: meeting over, finish the last topic and the backlog
             self.notes.close()
             self.notes = None
+        if self.saver is not None and self.complete:
+            self.saver.finish()  # #2212: history page 已完成 filter, same end marker as the single-side saver

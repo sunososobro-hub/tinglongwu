@@ -121,6 +121,7 @@ def _live_main(a, asr, mt, tts, player, previewer, confirm, res) -> None:
         if not stop.is_set():  # #577: the input ended on its own (file / clip), not Quit or Ctrl+C:
             _drain(player, previewer)  # play the queued audio before cleanup() aborts the players (#427)
     except KeyboardInterrupt:
+        a.interrupted = True  # #2212: a session cut by Ctrl+C gets no done marker
         print("\nstopping...", flush=True)
     finally:
         try:
@@ -429,6 +430,8 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
             a.on_record, rec_file = latency_recorder(a.latency_jsonl, dbg)  # #434 (None, None) without the flag
             try:
                 _live_main(a, asr, mt, tts, player, previewer, confirm, res)
+                if listen is not None and not getattr(a, "interrupted", False):
+                    listen.complete = True  # #2212: Stop / end of input: the shared transcript gets its done marker on close
             finally:
                 if rec_file is not None:
                     rec_file.close()
