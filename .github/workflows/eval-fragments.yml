@@ -64,6 +64,10 @@ jobs:
           # #2072: the zh->en debugging verbs case by case, so a glossary PR shows the measured MT before / after.
           python -m tlwu_eval --fragments-diff out/fragments_none.json out/fragments_default.json --case-prefix polysemy-zh | tee out/diff_polysemy_zh.md
           { echo "### zh->en polysemy, term tables off -> on"; echo; cat out/diff_polysemy_zh.md; echo; } >> "$GITHUB_STEP_SUMMARY"
+          # #1799: ru source only (the tech tables are on by default for ru): per-kind chrF / wrong-sense off -> on
+          # and every everyday (non-polysemy) ru line the tables changed, with the count made worse.
+          python -m tlwu_eval --fragments-diff out/fragments_none.json out/fragments_default.json --source-lang ru | tee out/compare_ru.md
+          { echo "### ru source, term tables off -> on (#1799)"; echo; cat out/compare_ru.md; echo; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
