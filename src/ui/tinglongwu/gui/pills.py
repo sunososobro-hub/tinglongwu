@@ -2,7 +2,7 @@
 The width always comes from the measured label, so a pill is never clipped (the old ttk buttons had fixed widths)."""
 from . import theme
 
-PAD_X, PAD_Y = 14, 5  # px around the label
+PAD_X, PAD_Y = 8, 4  # px around the label
 
 
 def pill_size(text_w: int, text_h: int, pad_x: int = PAD_X, pad_y: int = PAD_Y, check: bool = False):
