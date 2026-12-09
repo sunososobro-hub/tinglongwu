@@ -10,6 +10,7 @@ import signal
 import sys
 import threading
 import time
+from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
@@ -794,9 +795,9 @@ class App(GpuOfferMixin, UpdateMixin):
         except Exception:  # noqa: BLE001 - a missing logo must never stop the GUI
             _diag.swallowed(__name__)
         c.bind("<Configure>", lambda _e: self._draw_sidebar())
-        # (label key, glyph, click command, active); history has no page yet (#2212 PR 5), so it is shown but inert
+        # (label key, glyph, click command, active)
         self.side_nav = (("gui_menu_captions", "▤", self._show_captions, False),
-                         ("gui_menu_history", "◷", None, False),
+                         ("gui_menu_history", "◷", self._show_history, False),
                          ("gui_menu_settings", "⚙", None, True), ("gui_menu_about", "ⓘ", self.show_about, False))
 
     def _draw_sidebar(self):
@@ -832,6 +833,17 @@ class App(GpuOfferMixin, UpdateMixin):
 
     def _round_rect(self, x0, y0, x1, y1, r, **kw):
         return self.side.create_polygon(round_rect_points(x0, y0, x1, y1, r), smooth=True, **kw)
+
+    def _show_history(self):
+        """Side nav 歷史: saved transcripts as cards (#2212 PR 5); a second click raises the open page."""
+        from .history_page import HistoryPage
+
+        page = getattr(self, "_history", None)
+        if page is not None and page.win.winfo_exists():
+            page.win.lift()
+            return
+        folder = Path(self.v_save_path.get().strip() or "transcripts").parent
+        self._history = HistoryPage(self.root, folder, t)
 
     def _show_captions(self):
         """Side nav 字幕: bring the main subtitle window forward (no other behaviour)."""

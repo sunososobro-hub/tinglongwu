@@ -45,6 +45,7 @@ DOT = {"idle": "#8a8a8a", "loading": "#e0a000", "on": "#2ea043", "error": "#d045
 # #2212 (GUI v2, owner-approved look): flat dark card layout; the sidebar uses it first, later PRs move the other pages over
 V2 = {"bg": "#0a1020", "sidebar": "#0d1526", "card": "#111a2e", "card_hi": "#16233f", "border": "#1d2a47",
       "text": "#e8eefc", "muted": "#8fa0c4", "accent": "#4aa3ff", "primary": "#2f7fe6"}
+V2_ICONS = ("#4aa3ff", "#3ecf8e", "#f0a64a", "#c78bff", "#ff7a90")  # round history-card icons
 V2_RADIUS = 10  # px, Canvas smooth-polygon corners (no gradients / glass / glow)
 BRAND = ("聽攏有", "TingLongWu")  # name per #1020 (a test forbids 聽龍); issue #2212 wrote 聽龍
 
