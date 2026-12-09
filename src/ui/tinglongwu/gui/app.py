@@ -26,6 +26,7 @@ from .core import (SpeakerColors, SPK_AVATAR_FG, speaker_initial, speaker_text, 
                    save_settings, settings_to_argv, topics_on, topics_model_path, voice_outputs, listen_outputs, mic_inputs, clamp_alpha, run_pack_download, gui_error_text, load_status_text)
 from . import autoupdate, pack_on_demand
 from .topics_panel import notes_float_on
+from .pills import Pill
 from .. import __version__, userdirs
 
 try:  # optional theme; the GUI works without it
@@ -2159,9 +2160,13 @@ class App(GpuOfferMixin, UpdateMixin):
         # main-screen shortcuts: the things you need mid-meeting (they used to sit under Adjust > Advanced); their own
         # row under the font row, so the main window keeps its #1028 width in every UI language
         bar2 = bar
-        ttk.Checkbutton(bar2, text=t("gui_save"), variable=self.v_save).pack(side="left")
-        ttk.Button(bar2, text=t("gui_copy_all"), style="Toolbutton", command=lambda: self._log_copy(True)).pack(side="left", padx=(6, 0))
-        ttk.Button(bar2, text=t("gui_topics_menu"), style="Toolbutton", command=self._topics_toggle).pack(side="left", padx=(6, 0))
+        # #2212: the second row is three rounded pills (save is a toggle with a check mark); each is as wide as its text
+        self.pill_save = self._tx(Pill(bar2, "", variable=self.v_save, bg=self.pal["win"]), "gui_save")
+        self.pill_save.pack(side="left")
+        self.pill_copy = self._tx(Pill(bar2, "", command=lambda: self._log_copy(True), bg=self.pal["win"]), "gui_copy_all")
+        self.pill_copy.pack(side="left", padx=(4, 0))
+        self.pill_topics = self._tx(Pill(bar2, "", command=self._topics_toggle, bg=self.pal["win"]), "gui_topics_menu")
+        self.pill_topics.pack(side="left", padx=(4, 0))
         self.lbl_cpu = self._tok(ttk.Label(bar2, text="", font="TkSmallCaptionFont"), "muted")  # smaller: Linux fonts run wider (#1632)
         self.lbl_cpu.pack(side="left", padx=(6, 0))
         self._cpu_prev = None
