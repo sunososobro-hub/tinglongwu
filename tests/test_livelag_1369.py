@@ -131,3 +131,19 @@ def test_eval_engine_names_are_accepted_by_the_cli_1517():
         assert ll.cli_engine(name) in ENGINES
         args = cli.parse_args(["--file", "x.wav", "--engine", ll.cli_engine(name)])
         assert args.engine == ll.cli_engine(name)
+
+
+def test_report_names_the_runner_cpu_2208(tmp_path):
+    cpuinfo = tmp_path / "cpuinfo"
+    cpuinfo.write_text("processor\t: 0\nmodel name\t: Fake EPYC 7763\n\nprocessor\t: 1\nmodel name\t: Fake EPYC 7763\n")
+    info = ll.cpu_info(str(cpuinfo))
+    assert info == {"cpu_model": "Fake EPYC 7763", "cpu_cores": 2}
+    res = {"lag_60s": 8.0, "pass": True, "fails": [], "lines": 5, "skipped": 0, "music_lines": [], "busy_cores": 1, **info}
+    line = ll.report(res)
+    assert "Fake EPYC 7763" in line and "2 logical cores" in line and "1 busy core(s)" in line
+    assert ll.LAG_AT_60_MAX == 9.5 and ll.GROWTH_MAX == 4.0
+
+
+def test_cpu_info_without_cpuinfo_still_has_fields_2208(tmp_path):
+    info = ll.cpu_info(str(tmp_path / "missing"))
+    assert info["cpu_model"] and info["cpu_cores"] >= 1

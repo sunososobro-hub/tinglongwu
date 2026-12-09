@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import multiprocessing
+import os
 import subprocess
 import sys
 import tempfile
@@ -103,8 +104,10 @@ def report(res: dict) -> str:
     fmt = lambda v: "unavailable" if v is None else f"{v} s"  # noqa: E731
     shown = (f"; median shown after end of speech: source {fmt(res.get('src_shown_s'))}, "
              f"translation {fmt(res.get('mt_shown_s'))}")
+    hw = (f" CPU: {res['cpu_model']}, {res['cpu_cores']} logical cores, {res['busy_cores']} busy core(s)."
+          if "cpu_model" in res else "")
     return (f"Live lag on a busy CPU (#1369): {head}{shown}; {res['lines']} lines, {res['skipped']} shown untranslated "
-            f"to catch up; music-only lines: {len(res['music_lines'])}. {verdict}")
+            f"to catch up; music-only lines: {len(res['music_lines'])}. {verdict}{hw}")
 
 
 def build(data_dir, out, clip_s: float = CLIP_S) -> Path:
@@ -134,6 +137,26 @@ def build(data_dir, out, clip_s: float = CLIP_S) -> Path:
     audio = np.concatenate(parts)[: int(clip_s * SR)]
     sf.write(str(out), audio, SR)
     return Path(out)
+
+
+def cpu_info(cpuinfo_path: str = "/proc/cpuinfo") -> dict:
+    """#2208: which runner hardware produced the numbers (CPU model + logical cores), for the limit decision."""
+    model = None
+    cores = 0
+    try:
+        for line in Path(cpuinfo_path).read_text("utf-8", errors="replace").splitlines():
+            key, _, val = line.partition(":")
+            key = key.strip()
+            if key == "model name" and model is None:
+                model = val.strip()
+            elif key == "processor":
+                cores += 1
+    except OSError:
+        pass
+    if model is None:
+        import platform
+        model = platform.processor() or platform.machine() or "unknown"
+    return {"cpu_model": model, "cpu_cores": cores or os.cpu_count() or 0}
 
 
 def _spin():
@@ -174,7 +197,7 @@ def run(a) -> int:
             return 2
         records = load_jsonl(jsonl)
     res = score(records, a.clip)
-    res.update({"busy_cores": a.busy, "cmd": cmd})
+    res.update({"busy_cores": a.busy, "cmd": cmd, **cpu_info()})
     Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=1), "utf-8")
     print(report(res))
     return 0 if res["pass"] else 1
