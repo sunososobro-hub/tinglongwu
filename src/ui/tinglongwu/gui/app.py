@@ -80,9 +80,9 @@ MAIN_W, MAIN_H, MAIN_MIN_W, MAIN_MIN_H = 560, 640, 380, 480  # #2183: 460 squeez
 # #1644: "latest" = the newest finished line from the other side (brighter, so the eye lands on it first)
 # #1662 Linear-style palette: window / transcript backgrounds differ slightly, 1 px separators, muted secondary text,
 # bright primary text and ONE accent (the existing blue); warn / err are the only other colours
-from .theme import (resolve_theme, BG, BUBBLE, DOT, FG_DRAFT, FG_FINAL, FG_SRC, GRIP, GRIP_HOVER, NOTES, PAL, SIDE,  # noqa: E402
+from .theme import (resolve_theme, BG, BUBBLE, DOT, FG_DRAFT, FG_FINAL, FG_SRC, GRIP, GRIP_HOVER, NOTES, PAL,  # noqa: E402
                     SIDE_ACTIVE_FG, WARNING_LIGHT, BAR_BTN, BAR_BTN_ACTIVE, FONT_FAMILY, bump, font as tfont, small_size,
-                    ACCENT_HOVER)
+                    ACCENT_HOVER, V2, V2_RADIUS, BRAND, round_rect_points)
 # settings-panel sidebar: dragon logo on a lapis-blue -> lavender gradient (mascot palette), nav drawn on the canvas
 SIDE_W = 168
 SIDE_LOGO_PX = 84
@@ -794,49 +794,49 @@ class App(GpuOfferMixin, UpdateMixin):
         except Exception:  # noqa: BLE001 - a missing logo must never stop the GUI
             _diag.swallowed(__name__)
         c.bind("<Configure>", lambda _e: self._draw_sidebar())
-        self.side_nav = (("gui_menu_settings", "⚙", None), ("gui_menu_about", "ⓘ", self.show_about),
-                         ("gui_menu_help", "?", self.show_tour))
+        # (label key, glyph, click command, active); history has no page yet (#2212 PR 5), so it is shown but inert
+        self.side_nav = (("gui_menu_captions", "▤", self._show_captions, False),
+                         ("gui_menu_history", "◷", None, False),
+                         ("gui_menu_settings", "⚙", None, True), ("gui_menu_about", "ⓘ", self.show_about, False))
 
     def _draw_sidebar(self):
+        """#2212: flat v2 sidebar: brand on top, nav (active = settings, this panel), tagline at the bottom."""
         c = self.side
-        pal = SIDE[resolve_theme(self.settings.get("theme"))]
+        c.configure(background=V2["sidebar"])
         c.delete("all")
         h = max(c.winfo_height(), 400)
-        top, bot = (tuple(int(col[i:i + 2], 16) for i in (1, 3, 5)) for col in (pal["top"], pal["bottom"]))
-        steps = 48
-        for i in range(steps):
-            mix = [round(a + (b - a) * i / (steps - 1)) for a, b in zip(top, bot)]
-            y0 = h * i // steps
-            c.create_rectangle(0, y0, SIDE_W, h * (i + 1) // steps + 1, outline="", fill="#%02x%02x%02x" % tuple(mix))
-        # soft sound-wave arcs at the bottom (listening), instead of a picture background
-        for r in (70, 110, 150, 190):
-            c.create_arc(SIDE_W // 2 - r, h - r // 3, SIDE_W // 2 + r, h + r * 5 // 3, start=40, extent=100,
-                         style="arc", outline=pal["wave"], width=2)
+        c.create_line(SIDE_W - 1, 0, SIDE_W - 1, h, fill=V2["border"])
         y = 22
         if self.side_logo is not None:
             c.create_image(SIDE_W // 2, y, image=self.side_logo, anchor="n")
             y += self.side_logo.height() + 6
-        c.create_text(SIDE_W // 2, y, text="聽攏有", fill=pal["fg"], font=tfont("display", True), anchor="n")
-        c.create_text(SIDE_W // 2, y + 30, text="tinglongwu", fill=pal["sub"], font=tfont("caption"), anchor="n")
+        c.create_text(SIDE_W // 2, y, text=BRAND[0], fill=V2["text"], font=tfont("display", True), anchor="n")
+        c.create_text(SIDE_W // 2, y + 30, text=BRAND[1], fill=V2["muted"], font=tfont("caption"), anchor="n")
         y += 74
-        for i, (key, glyph, cmd) in enumerate(self.side_nav):
+        for i, (key, glyph, cmd, active) in enumerate(self.side_nav):
             tag = f"nav{i}"
-            active = cmd is None
             if active:
-                self._round_rect(12, y - 4, SIDE_W - 12, y + 32, 10, fill=pal["pill"], outline="", tags=tag)
-            fg = SIDE_ACTIVE_FG if active else pal["fg"]
-            c.create_text(30, y + 14, text=glyph, fill=fg, font=tfont("title", True), tags=tag)
+                self._round_rect(12, y - 4, SIDE_W - 12, y + 32, V2_RADIUS, fill=V2["card_hi"], outline=V2["accent"],
+                                 tags=tag)
+            fg = V2["text"] if active else V2["muted"]
+            c.create_text(30, y + 14, text=glyph, fill=V2["accent"] if active else fg, font=tfont("title", True),
+                          tags=tag)
             c.create_text(52, y + 14, text=t(key), fill=fg, font=tfont("body"), anchor="w", tags=tag)
             if cmd is not None:
                 c.tag_bind(tag, "<Button-1>", lambda _e, f=cmd: f())
                 c.tag_bind(tag, "<Enter>", lambda _e: c.configure(cursor="hand2"))
                 c.tag_bind(tag, "<Leave>", lambda _e: c.configure(cursor=""))
             y += 44
+        c.create_text(SIDE_W // 2, h - 16, text=t("gui_side_tagline"), fill=V2["muted"], font=tfont("caption"),
+                      anchor="s", width=SIDE_W - 24, justify="center")
 
     def _round_rect(self, x0, y0, x1, y1, r, **kw):
-        pts = (x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1, x0, y1,
-               x0, y1 - r, x0, y0 + r, x0, y0)
-        return self.side.create_polygon(pts, smooth=True, **kw)
+        return self.side.create_polygon(round_rect_points(x0, y0, x1, y1, r), smooth=True, **kw)
+
+    def _show_captions(self):
+        """Side nav 字幕: bring the main subtitle window forward (no other behaviour)."""
+        self.root.deiconify()
+        self.root.lift()
 
     def _toggle_theme(self):
         self.apply_theme("dark" if self.v_dark.get() else "light")
