@@ -1242,7 +1242,10 @@ class App(GpuOfferMixin, UpdateMixin):
         self.chk_live = ttk.Checkbutton(row1, variable=self.v_live, style="Toolbutton", command=self._live_toggled)
         self._tx(self.chk_live, "gui_live_s").pack(side="left", padx=(1, 0))
         # 0.3.8: speaker labels (both scenes); on the toggles row, not the scene row, so the window stays <= 560 px (#1028)
-        self.v_spk = tk.BooleanVar(value=bool(self.settings.get("speaker_id")))
+        from ..models import models_dir
+        from . import speaker_pack
+
+        self.v_spk = tk.BooleanVar(value=speaker_pack.toggle_shown(self.settings, models_dir()))
         self._tx(ttk.Checkbutton(row1, variable=self.v_spk, command=self._spk_toggled), "gui_spk_s").pack(
             side="left", padx=(5, 0))
         # #1020: "Freeze subtitles" only freezes this list and the floating bar (translation keeps running)
