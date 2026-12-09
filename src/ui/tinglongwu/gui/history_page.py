@@ -22,11 +22,18 @@ def open_file(path):
         subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
 
 
+def card_colors(selected, hover):
+    """(fill, outline) of a history card: the selected row gets the highlight fill and the accent outline."""
+    v2 = theme.V2
+    return (v2["card_hi"] if selected or hover else v2["card"]), (v2["accent"] if selected else v2["border"])
+
+
 class HistoryPage:
     def __init__(self, master, folder, t, opener=open_file):
         import tkinter as tk
 
         self.folder, self.t, self.opener, self.mode = folder, t, opener, "all"
+        self.selected = None  # path of the highlighted card
         self.win = w = tk.Toplevel(master)
         w.title(t("gui_menu_history"))
         w.configure(background=theme.V2["bg"])
@@ -65,14 +72,21 @@ class HistoryPage:
             card.bind("<Configure>", lambda e, c=card, s=s: self._draw(c, s, False))
             card.bind("<Enter>", lambda e, c=card, s=s: self._draw(c, s, True))
             card.bind("<Leave>", lambda e, c=card, s=s: self._draw(c, s, False))
-            card.bind("<Button-1>", lambda e, s=s: self.opener(s.path))
+            card.bind("<Button-1>", lambda e, s=s: self.select(s))
+
+    def select(self, s):
+        """Highlight the clicked row and open its saved transcript."""
+        self.selected = s.path
+        self.render()
+        self.opener(s.path)
 
     def _draw(self, c, s, hover):
         v2 = theme.V2
         w = max(c.winfo_width(), 200)
         c.delete("all")
+        fill, line = card_colors(s.path == self.selected, hover)
         c.create_polygon(theme.round_rect_points(1, 1, w - 1, CARD_H - 1, theme.V2_RADIUS), smooth=True,
-                         fill=v2["card_hi"] if hover else v2["card"], outline=v2["border"])
+                         fill=fill, outline=line)
         c.create_oval(14, 14, 42, 42, fill=icon_color(s), outline="")
         c.create_text(56, 18, text=s.title, anchor="w", fill=v2["text"], font=theme.font("body", bold=True))
         c.create_text(56, 38, text=history.subtitle(s), anchor="w", fill=v2["muted"], font=theme.font("caption"))
