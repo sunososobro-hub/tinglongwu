@@ -165,7 +165,7 @@ def test_gui_esc_space_and_stop_button_discard_the_held_line(gui, how):
     if how == "button":
         gui.btn_gate_stop.invoke()
     else:
-        gui.root.focus_force()
+        gui.root.focus_set()  # #2235: focus_force can segfault under xvfb (no window manager)
         gui.root.update()
         gui.root.event_generate(f"<{how}>")
     gui.root.update()
