@@ -706,7 +706,7 @@ def check_voice_listen(a, platform: str | None = None, outputs=_output_names) ->
 
 
 def run_session(a, sink=None, draft_factory=None, stop=None, status=None, notice=None, cpu_line=None,
-                labeler_factory=None, on_topic=None, backlog_line=None, mt_wait_line=None) -> None:
+                labeler_factory=None, on_topic=None, backlog_line=None, mt_wait_line=None, on_save=None) -> None:
     """_run_session; #1254: the CPU threads this session registered are released however it ends, also when
     loading fails before the pipeline starts (a GUI process lives on after a failed start)."""
     from . import instances
@@ -714,13 +714,13 @@ def run_session(a, sink=None, draft_factory=None, stop=None, status=None, notice
     try:
         _run_session(a, sink=sink, draft_factory=draft_factory, stop=stop, status=status, notice=notice,
                      cpu_line=cpu_line, labeler_factory=labeler_factory, on_topic=on_topic, backlog_line=backlog_line,
-                     mt_wait_line=mt_wait_line)
+                     mt_wait_line=mt_wait_line, on_save=on_save)
     finally:
         instances.release()
 
 
 def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notice=None, cpu_line=None,
-                 labeler_factory=None, on_topic=None, backlog_line=None, mt_wait_line=None) -> None:
+                 labeler_factory=None, on_topic=None, backlog_line=None, mt_wait_line=None, on_save=None) -> None:
     """Load models and run the pipeline for parsed args `a`. Shared by the CLI and the GUI.
 
     sink: base sink (default: text on stdout); draft_factory(asr, translator, segmenter, tgt) -> draft engine
@@ -882,6 +882,8 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
 
         save_path = a.save or default_save_path()
         sink = JsonlSaveSink(sink, save_path)
+        if on_save is not None:  # #2212: the GUI writes speaker renames into this file
+            on_save(sink)
         print(f"tlwu: saving final lines to {os.path.abspath(save_path)}", file=sys.stderr)
         if getattr(a, "topics", None):  # #609
             from . import topics

@@ -2360,12 +2360,10 @@ class App(GpuOfferMixin, UpdateMixin):
                 raw, shown = lab
                 tag = f"spk:{raw}"
                 color = self.spk_colors.color(raw)  # first-seen order, stable for the session
-                av = f"spkav:{raw}"  # one tag per speaker, re-configured in place: no images, no widgets
-                tx.insert("end", f" {speaker_initial(self.spk_book, raw)} ", (f"{side}_head", av))
+                self._insert_avatar(side, raw, color)  # #2212: round avatar (Canvas oval), the number inside
                 tx.insert("end", " ", f"{side}_head")
                 tx.insert("end", shown, (f"{side}_head", tag))
                 tx.insert("end", "\n", f"{side}_head")
-                tx.tag_configure(av, background=color, foreground=SPK_AVATAR_FG)
                 tx.tag_configure(tag, foreground=color)  # #1644: no underline; the hand cursor marks the link
                 if tag not in self._spk_tags_bound:  # bind once per tag: every bind leaks a Tcl command
                     self._spk_tags_bound.add(tag)
@@ -2392,6 +2390,23 @@ class App(GpuOfferMixin, UpdateMixin):
         src, dst = self._home_pair()
         return t("gui_chat_hint", src=langs.plain_label(src, ui_lang()), dst=choice_label("target", dst))
 
+    def _insert_avatar(self, side: str, raw: str, color: str) -> None:
+        """#2212: a round avatar in the heading row. Embedded windows go away with tx.delete in render_log, so nothing
+        leaks; a click renames the speaker like a click on the name. Without Tk windows the old coloured badge stays."""
+        from .pills import make_avatar
+
+        tx = self.log_text
+        text = speaker_initial(self.spk_book, raw)
+        try:
+            cv = make_avatar(tx, text, color, SPK_AVATAR_FG, tx.cget("bg"), command=lambda r=raw: self._rename_speaker(r))
+            start = tx.index("end-1c")
+            tx.window_create("end", window=cv, align="center", padx=2)
+            tx.tag_add(f"{side}_head", start, "end-1c")
+        except Exception:  # noqa: BLE001 - never lose the heading over a widget error
+            av = f"spkav:{raw}"
+            tx.insert("end", f" {text} ", (f"{side}_head", av))
+            tx.tag_configure(av, background=color, foreground=SPK_AVATAR_FG)
+
     def _speaker_label(self, row: int):
         """0.3.8: (raw label, text to show) of history row `row`, or None (no speaker ID / not ready / mine)."""
         who = self.state.history_who()
@@ -2415,9 +2430,20 @@ class App(GpuOfferMixin, UpdateMixin):
             return None
         return speaker_prefix(self.spk_book, self.spk_colors, lab[0], lambda n: t("gui_speaker", n=n))
 
+    def _save_rename(self, raw: str, name: str) -> None:
+        """#2212: the new name also goes into the saved transcript as a "fix" line (replayed with the speaker labels).
+        No saving or a write error is ignored: the name still shows in the window."""
+        sink = getattr(self, "save_sink", None)
+        if sink is None:
+            return
+        try:
+            sink.write_fix({"rename": self.spk_book.resolve(raw), "name": name.strip()})
+        except Exception as e:  # noqa: BLE001
+            print(f"tlwu: speaker rename not saved: {e}", file=sys.stderr, flush=True)
+
     def _rename_speaker(self, raw: str):
         """0.3.8: click on a speaker label: ask for a name; it applies to every past and future bubble of that speaker
-        in this session (SpeakerBook, never saved). An empty name goes back to "Speaker N"."""
+        in this session (SpeakerBook) and goes into the saved transcript (#2212). An empty name goes back to "Speaker N"."""
         from tkinter import simpledialog
 
         cur = speaker_text(self.spk_book, raw, lambda n: t("gui_speaker", n=n)) or raw
@@ -2426,6 +2452,7 @@ class App(GpuOfferMixin, UpdateMixin):
         if name is None:
             return
         self.spk_book.rename(raw, name)
+        self._save_rename(raw, name)
         self.render_log()
         if self.overlay.visible:
             self.overlay.render(self.state)  # the floating bar shows the new name at once
@@ -3099,6 +3126,7 @@ class App(GpuOfferMixin, UpdateMixin):
         from ..speakers import SpeakerClusterer
 
         self.spk, self.spk_book = None, SpeakerBook()  # new session: new speakers, new names
+        self.save_sink = None  # #2212: set again by the new session's saver
         self.spk_clusterer = SpeakerClusterer()  # ONE per session: off -> on keeps numbering, names and colors
         self.spk_colors = SpeakerColors()
         self.set_paused(False)
@@ -3207,10 +3235,15 @@ class App(GpuOfferMixin, UpdateMixin):
                         backlog_line=lambda n: q.put(("backlog", n, leg)),  # #1259
                         mt_wait_line=lambda n: q.put(("mtwait", n, leg)),  # #1253; per leg, both legs may hold
                         labeler_factory=self._make_labeler if sink_cls is None and s.get("source") == "system" else None,
-                        on_topic=self.topic_panel if sink_cls is None else None)  # #611
+                        on_topic=self.topic_panel if sink_cls is None else None,  # #611
+                        on_save=self._set_save_sink if sink_cls is None else None)  # #2212: renames reach the transcript
         except (Exception, SystemExit) as e:  # noqa: BLE001  # #1351: a CLI SystemExit must not stop the GUI silently
             print(f"tlwu: {type(e).__name__}: {e}", file=sys.stderr, flush=True)  # raw text for the log
             q.put(("error", gui_error_text(e)))  # #885: localized, no CLI flags
+
+    def _set_save_sink(self, sink) -> None:
+        """#2212 (worker thread): the JSONL transcript writer of the listen leg; write_fix takes its own lock."""
+        self.save_sink = sink
 
     def _bg_defaults_start(self):
         """#1358: one `--default-listen` child per missing default model per run; progress comes back through the queue."""
