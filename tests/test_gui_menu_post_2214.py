@@ -56,7 +56,7 @@ def test_each_menubutton_posts_its_menu(app_, seq):
         win.update()
         for b, menu in zip(_buttons(row), _cascades(mb)):
             assert not menu.winfo_ismapped()
-            b.focus_set()  # #2235: focus_force can segfault under xvfb (no window manager)
+            b.focus_force()
             b.event_generate(seq, x=5, y=5)
             win.update()
             assert menu.winfo_ismapped(), f"{b.cget('text')}: {seq} did not open its menu"
