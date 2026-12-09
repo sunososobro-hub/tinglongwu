@@ -1,7 +1,7 @@
 # Speaker recognition: survey and choice (#2234 child 1)
 
 ## What the repo does today
-- Opt-in setting `speaker_id` (GUI "標示說話者", CLI `--speakers`), default **off**; when off, sherpa-onnx and the speaker model are never loaded (`src/core/tinglongwu/settings.py`).
+- Setting `speaker_id` (GUI "標示說話者", CLI `--speakers`): GUI default **on** since #2240 (gate below passed 10 of 10, eval-diarization run 48340273701); the toggle shows on only once the speaker pack is downloaded, and when off or missing, sherpa-onnx and the speaker model are never loaded (`src/core/tinglongwu/settings.py`). The CLI stays opt-in (`--speakers`).
 - Model: 3D-Speaker CAM++ `3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx` (Apache-2.0, 28.3 MB, zh + en training data), run by `sherpa-onnx` 2.0.1 (hash-pinned in `requirements/requirements-speaker.txt`, fetched by `tlwu-setup --speaker-model`; #219 / #220). CN-Celeb models are banned (non-commercial data).
 - Per finished sentence, `speaker_embed.SpeakerLabeler` computes one embedding (1 thread) and `speakers.SpeakerClusterer` assigns it online by cosine to running centroids: `說話者1`, `說話者2`, ... or `?` for sentences under 1 s with no previous speaker. Short sentences (< 2 s) join at 0.40; clusters closer than 0.65 merge into the older label (#1256 sweep, numbers in `speakers.py`).
 - Meeting mode: lines from the far side are labelled "◀ Them"; with speaker labels on, the label or the user-given name replaces "Them" (`fmt.py`, #384). The GUI shows labels as round avatars, renames are kept in a name book and saved into the transcript (#2212); `--save` files carry the labels and `scripts/eval_diarization.py --transcript` replays them.
