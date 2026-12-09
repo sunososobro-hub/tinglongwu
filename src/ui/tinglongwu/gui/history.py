@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 TITLE_MAX = 40  # chars of the first source line used as the card title
-FILTERS = ("all", "today")  # pill filters; "highlights" / "done" need a notes marker the saver does not write yet
+FILTERS = ("all", "today", "highlights")  # pill filters; "highlights" = a non-empty `<transcript>.topics.md` sits next to it (topics.notes_path)
 
 
 @dataclass(frozen=True)
@@ -18,6 +18,7 @@ class Session:
     lines: int
     when: datetime.datetime
     text: str  # all source + translation text, lower-cased, for the search box
+    has_notes: bool = False  # a non-empty `<stem>.topics.md` exists next to the transcript
 
 
 def summarize(path, now_tz=None):
@@ -48,7 +49,12 @@ def summarize(path, now_tz=None):
         when = None
     when = when or datetime.datetime.fromtimestamp(mtime, now_tz)
     text = " ".join(f"{r.get('src', '')} {r.get('dst', '')}" for r in rows).lower()
-    return Session(path, title, str(rows[0].get("lang") or ""), max(1, round(secs / 60)), len(rows), when, text)
+    notes = path.with_name(path.stem + ".topics.md")  # same name as topics.notes_path (kept here: no Tk / flow import)
+    try:
+        has_notes = notes.stat().st_size > 0
+    except OSError:
+        has_notes = False
+    return Session(path, title, str(rows[0].get("lang") or ""), max(1, round(secs / 60)), len(rows), when, text, has_notes)
 
 
 def scan(folder):
@@ -61,12 +67,14 @@ def scan(folder):
 
 
 def select(sessions, mode="all", query="", now=None):
-    """Filter by pill (`all` / `today`) and by search text (case-insensitive, matches title and every line)."""
+    """Filter by pill (`all` / `today` / `highlights`) and by search text (case-insensitive, matches title and every line)."""
     now = now or datetime.datetime.now().astimezone()
     q = query.strip().lower()
     out = []
     for s in sessions:
         if mode == "today" and s.when.astimezone(now.tzinfo).date() != now.date():
+            continue
+        if mode == "highlights" and not s.has_notes:
             continue
         if q and q not in s.text:
             continue
