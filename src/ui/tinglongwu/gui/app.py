@@ -2173,9 +2173,10 @@ class App(GpuOfferMixin, UpdateMixin):
         # main-screen shortcuts: the things you need mid-meeting (they used to sit under Adjust > Advanced); their own
         # row under the font row, so the main window keeps its #1028 width in every UI language
         bar2 = bar
-        ttk.Checkbutton(bar2, text=t("gui_save"), variable=self.v_save).pack(side="left")
-        ttk.Button(bar2, text=t("gui_copy_all"), style="Toolbutton", command=lambda: self._log_copy(True)).pack(side="left", padx=(6, 0))
-        ttk.Button(bar2, text=t("gui_topics_menu"), style="Toolbutton", command=self._topics_toggle).pack(side="left", padx=(6, 0))
+        from .pills import make_pill  # #2212: rounded pills sized from their label, never clipped
+        make_pill(bar2, t("gui_save"), variable=self.v_save).pack(side="left")
+        make_pill(bar2, t("gui_copy_all"), command=lambda: self._log_copy(True)).pack(side="left", padx=(6, 0))
+        make_pill(bar2, t("gui_topics_menu"), command=self._topics_toggle).pack(side="left", padx=(6, 0))
         self.lbl_cpu = self._tok(ttk.Label(bar2, text="", font="TkSmallCaptionFont"), "muted")  # smaller: Linux fonts run wider (#1632)
         self.lbl_cpu.pack(side="left", padx=(6, 0))
         self._cpu_prev = None
