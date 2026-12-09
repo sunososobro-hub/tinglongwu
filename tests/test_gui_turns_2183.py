@@ -22,3 +22,23 @@ def test_narrow_window_cuts_neither_dropdown_nor_start(app_1644):  # noqa: F811
             a.root.update()
         for w in (a.scene_combo, a.btn):
             assert w.winfo_width() >= w.winfo_reqwidth(), (size, str(w))
+
+
+def test_reading_column_centered_and_capped_2212():
+    from tinglongwu.gui.core_subtitles import READING_COLUMN_PX, reading_column
+
+    side, col = reading_column(1800)
+    assert col == READING_COLUMN_PX and side == (1800 - READING_COLUMN_PX) // 2  # equal margins both sides
+    assert reading_column(500) == (62, 375)  # narrow window: ~75 % of the width, 10 px minimum margin kept
+    assert reading_column(100)[0] >= 10
+
+
+def test_ten_lines_one_speaker_one_header_2212(app_1644):  # noqa: F811
+    a = app_1644
+    for i in range(10):
+        a.state.apply(("final", f"line {i}", f"第{i}句"))
+    a.root.geometry("1280x720")
+    a.root.update()
+    a.render_log()
+    assert len(a.log_text.tag_ranges("other_head")) == 2  # one range: start + end index
+    assert len(a.log_text.tag_ranges("cont")) == 2 * 9

@@ -1246,7 +1246,7 @@ def listen_outputs(names=None) -> list[str]:
 # #1917: subtitle events -> rows (queue sinks, SubtitleState) and the speaker label text live in core_subtitles; same names here
 from .core_subtitles import (  # noqa: F401
     PENDING_MARK, SPEAK_MARK, QueueDraftRenderer, QueueSink, SpeakQueueSink, SubtitleState, _zh_display, speaker_text,
-    strip_silent_hint, wrap_bubble,
+    strip_silent_hint, wrap_bubble, reading_column,
 )
 
 
