@@ -14,7 +14,7 @@ Fully offline; reads local files only.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from .paths import DATA_DIR
 from collections.abc import Callable
