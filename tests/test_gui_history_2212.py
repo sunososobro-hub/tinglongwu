@@ -67,3 +67,14 @@ def test_selected_card_is_highlighted():
     assert sel == (theme.V2["card_hi"], theme.V2["accent"])
     assert history_page.card_colors(False, False) == (theme.V2["card"], theme.V2["border"])
     assert history_page.card_colors(False, True)[0] == theme.V2["card_hi"]
+
+
+def test_highlights_filter_needs_non_empty_topic_notes(tmp_path):
+    _save(tmp_path / "a.jsonl", _rows())
+    _save(tmp_path / "b.jsonl", _rows())
+    _save(tmp_path / "c.jsonl", _rows())
+    (tmp_path / "a.topics.md").write_text("# Topic\n- point\n", encoding="utf-8")
+    (tmp_path / "c.topics.md").write_text("", encoding="utf-8")
+    got = history.scan(tmp_path)
+    assert [s.path.name for s in history.select(got, "highlights")] == ["a.jsonl"]
+    assert "highlights" in history.FILTERS and len(history.select(got, "all")) == 3
