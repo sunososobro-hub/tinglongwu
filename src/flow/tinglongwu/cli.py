@@ -880,11 +880,12 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
     if inner is not None:
         inner.rec = rec
     notes = None  # #609 --topics
+    save_sink = None  # #2212: gets the done marker after a normal end
     if a.save is not None:
         from .sink import JsonlSaveSink, default_save_path
 
         save_path = a.save or default_save_path()
-        sink = JsonlSaveSink(sink, save_path)
+        sink = save_sink = JsonlSaveSink(sink, save_path)
         if on_save is not None:  # #2212: the GUI writes speaker renames into this file
             on_save(sink)
         print(f"tlwu: saving final lines to {os.path.abspath(save_path)}", file=sys.stderr)
@@ -1009,6 +1010,8 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
     finally:
         if notes is not None:  # #609: summarize the last topic and the backlog (Ctrl+C: give up after 0 s)
             notes.close(timeout=0 if interrupted else None)
+        if save_sink is not None and not interrupted:
+            save_sink.finish()  # #2212: Stop / end of input = completed session
         if rec_file is not None:
             rec_file.close()
         if recorder is not None:

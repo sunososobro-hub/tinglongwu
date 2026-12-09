@@ -78,3 +78,25 @@ def test_highlights_filter_needs_non_empty_topic_notes(tmp_path):
     got = history.scan(tmp_path)
     assert [s.path.name for s in history.select(got, "highlights")] == ["a.jsonl"]
     assert "highlights" in history.FILTERS and len(history.select(got, "all")) == 3
+
+
+def test_done_marker_filters_completed_sessions(tmp_path):
+    _save(tmp_path / "open.jsonl", _rows())
+    _save(tmp_path / "ended.jsonl", _rows() + [{"t": 130.0, "done": True}])
+    got = history.scan(tmp_path)
+    assert {s.path.name: s.done for s in got} == {"open.jsonl": False, "ended.jsonl": True}
+    assert [s.path.name for s in history.select(got, "done")] == ["ended.jsonl"]
+    assert next(s for s in got if s.done).lines == 2  # the marker is not a line
+
+
+def test_saver_finish_writes_one_marker_and_summarize_sees_it(tmp_path):
+    from tinglongwu.sink import JsonlSaveSink
+    p = tmp_path / "s.jsonl"
+    sk = JsonlSaveSink(None, p)
+    sk.f.write(json.dumps({"t": 1, "lang": "ja", "src": "a", "dst": "b"}) + "\n")
+    sk.finish()
+    sk.finish()
+    sk.f.close()
+    rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
+    assert [r for r in rows if r.get("done")] == [rows[-1]] and len(rows) == 2
+    assert history.summarize(p).done is True
