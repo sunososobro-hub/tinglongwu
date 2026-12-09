@@ -1,6 +1,7 @@
 """Output sinks. Text goes to stdout only; nothing is logged or persisted."""
 from __future__ import annotations
 
+import os
 import sys
 import threading
 from abc import ABC, abstractmethod
@@ -124,6 +125,7 @@ class JsonlSaveSink(Sink):
         self.resolve_speaker = None  # async labeler token ("spk#N") -> real label (AsyncSpeakerLabeler.resolve)
         self.on_line = None  # #609 --topics: called with every saved record (topics.TopicNotes.on_line)
         self._undo: tuple[int, str] | None = None  # #1395: (file offset, src) of the last line, if nothing followed it
+        self._undo_end = 0  # #2212: file size right after that line
         self._undo_t = 0.0  # #1395: its "t" (the merged line keeps the time the line started)
 
     def write_source(self, src: str, original: str, speaker: str | None = None) -> None:
@@ -153,6 +155,9 @@ class JsonlSaveSink(Sink):
             rec["speaker"] = who  # #384: the auto label; corrections follow as "fix" lines (write_fix)
         with self._lock:
             amend = r.replaces is not None and self._undo is not None and self._undo[1] == r.replaces
+            if amend:
+                self.f.flush()
+                amend = os.path.getsize(self.path) == self._undo_end  # #2212: a line appended from outside (GUI rename fix) stays
             if amend:  # #1395: the merged line takes the place of the line it extends (the file holds it once)
                 self.f.flush()
                 self.f.seek(self._undo[0])
@@ -162,6 +167,7 @@ class JsonlSaveSink(Sink):
             self.f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             self.f.flush()
             self._undo, self._undo_t = (pos, r.original), rec["t"]
+            self._undo_end = self.f.tell()
         if amend:
             return  # topic notes already have this line's start; the tail adds nothing to a topic
         if self.on_line is not None:
@@ -179,6 +185,15 @@ class JsonlSaveSink(Sink):
             self.f.write(json.dumps({"t": round(self.clock() - self.t0, 2), "fix": event}, ensure_ascii=False) + "\n")
             self.f.flush()
             self._undo = None  # #1395: a fix line follows the last result line: it is not rewritten any more
+
+
+def append_fix(path, event: dict, t: float = 0.0) -> None:
+    """#2212: append a speaker correction ({"rename": label, "name": str}) to a saved transcript from outside the
+    sink (the GUI renames a speaker while the session runs). Same line shape as JsonlSaveSink.write_fix."""
+    import json
+
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"t": round(t, 2), "fix": event}, ensure_ascii=False) + "\n")
 
 
 def default_save_path(now=None):

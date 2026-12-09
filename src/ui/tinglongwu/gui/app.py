@@ -2426,9 +2426,23 @@ class App(GpuOfferMixin, UpdateMixin):
         if name is None:
             return
         self.spk_book.rename(raw, name)
+        self._save_rename(raw, name)
         self.render_log()
         if self.overlay.visible:
             self.overlay.render(self.state)  # the floating bar shows the new name at once
+
+    def _save_rename(self, raw: str, name: str) -> None:
+        """#2212: the new name goes into the saved transcript as a "fix" line (replayed by the eval script)."""
+        path = getattr(self, "_save_file", None)
+        if not path:
+            return
+        import time
+        from ..sink import append_fix
+
+        try:
+            append_fix(path, {"rename": raw, "name": name.strip()}, time.monotonic() - getattr(self, "_save_t0", 0.0))
+        except OSError:  # a name must never break the session
+            _diag.swallowed(__name__)
 
     def _close_labeler(self):
         """Stop the speaker-ID worker thread and let go of its model (Stop, restart, quit)."""
@@ -3099,6 +3113,7 @@ class App(GpuOfferMixin, UpdateMixin):
         from ..speakers import SpeakerClusterer
 
         self.spk, self.spk_book = None, SpeakerBook()  # new session: new speakers, new names
+        self._save_file = None  # #2212: set again when the new run starts with --save
         self.spk_clusterer = SpeakerClusterer()  # ONE per session: off -> on keeps numbering, names and colors
         self.spk_colors = SpeakerColors()
         self.set_paused(False)
@@ -3188,6 +3203,12 @@ class App(GpuOfferMixin, UpdateMixin):
 
             a = parse_args(settings_to_argv(s, outputs=voice_outputs() if s.get("voice") else None,
                                             notice=lambda m: q.put(("notice", m))))
+            if a.save is not None:  # #2212: the GUI knows the saved file, so a speaker rename can be written into it
+                from ..sink import default_save_path
+
+                a.save = a.save or default_save_path()
+                self._save_file = a.save
+                self._save_t0 = time.monotonic()
             a.voice_gate = gate  # #833: open_voice routes every spoken line through it
             if sink_cls is not None:  # the speak leg: the mic toggle mutes its capture (#1028)
                 a.mic_mute = self.mic_ev
