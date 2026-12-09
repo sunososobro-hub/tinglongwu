@@ -58,3 +58,8 @@ cell format and repeated spellings. The CI `test` job runs the same check on eve
 `glossary.load_builtin_pair(src, tgt, domains)` builds the `source term = target term` list for any language pair;
 `glossary.scenario_domains(key)` lists the domains of a scenario. On the command line, `--builtin-glossary
 --term-scenario tech` turns the `tech` domains on for the `--lang` -> `--to` pair. User glossary entries always win.
+
+Scenario terms are MT hints only (never Whisper hotwords) unless `--asr-scenario-terms` (#2221, experimental, off by
+default) is added: then a scenario term heard in a finalized line becomes a Whisper hotword for the next lines (the 8
+most recent, at most 80 of the 200 hotword characters, after the user and default hotwords). The default changes only
+after the #2222 A/B.

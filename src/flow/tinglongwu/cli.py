@@ -165,6 +165,9 @@ def parse_args(argv=None):
                    help="#1689: with --builtin-glossary, also use the built-in term files (data/terms/*.tsv) of this "
                         "scenario, e.g. tech, for the --lang -> --to pair (default: tech for a Russian "
                         "source (#1799), else only files marked for every scenario; `none` = only the latter)")
+    p.add_argument("--asr-scenario-terms", action="store_true", dest="asr_scenario_terms",
+                   help="#2221 (experimental): with --builtin-glossary, scenario terms heard in recent lines also "
+                        "become Whisper hotwords (length-capped), not only MT hints")
     p.add_argument("--glossary", metavar="PATH",
                    help="topic glossary: a UTF-8 .txt file or a folder of .txt files, one entry per line "
                         "`source = target` (`#` comments; a line without `=` is a plain hint term). Source terms "
@@ -1126,8 +1129,11 @@ def merge_builtin_terms(glossary, a):
         from .glossary import effective_scenario, load_builtin_pair, scenario_domains
 
         doms = scenario_domains(effective_scenario(getattr(a, "term_scenario", None), getattr(a, "lang", None)))
-        glossary = merge(glossary, load_builtin_pair(getattr(a, "lang", None), getattr(a, "to", None), doms,
-                                                      getattr(a, "zh_variant", None)))
+        pair = load_builtin_pair(getattr(a, "lang", None), getattr(a, "to", None), doms, getattr(a, "zh_variant", None))
+        if getattr(a, "asr_scenario_terms", False):  # #2221: heard scenario terms become Whisper hotwords
+            for e in pair.entries:
+                e.recent_hint = True
+        glossary = merge(glossary, pair)
     return merge(glossary, load_builtin("auto" if getattr(a, "face_to_face", None) else getattr(a, "lang", None)))
 
 

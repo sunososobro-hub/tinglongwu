@@ -20,6 +20,11 @@ from .paths import DATA_DIR
 from collections.abc import Callable
 
 HOTWORDS_MAX_CHARS = 200  # Whisper prompt budget: hotwords + previous text must stay far below 224 tokens
+# #2221 (opt-in --asr-scenario-terms): scenario terms heard in the last finalized lines become hotwords too, newest
+# first. They get this share of HOTWORDS_MAX_CHARS (the default ru acronyms alone fill ~184 of 200 chars) and at most
+# RECENT_TERMS_MAX terms. Unmeasured starting values behind a default-off flag; #2222 A/B decides.
+RECENT_TERMS_CHARS = 80
+RECENT_TERMS_MAX = 8
 MAX_PROMPT_ENTRIES = 8
 _WORD = re.compile(r"\w+", re.UNICODE)
 _NUM_ENTRY = re.compile(r"^(\d+)[.,](\d+)$")
@@ -107,6 +112,7 @@ class Entry:
     ru_noun: bool = False  # #1425: built-in Russian entries match their own noun case forms only
     whole_short: bool = False  # #1396: stems of <= SHORT_LATIN chars match whole words only (прод must not fire on продолжение)
     substr: bool = False  # #1689: ja / ko / zh sources (no spaces between words) match as substrings of the text
+    recent_hint: bool = False  # #2221: scenario term; a Whisper hotword only after it was heard (opt-in flag)
 
     @property
     def main(self) -> str:
@@ -144,21 +150,44 @@ class Entry:
 @dataclass
 class Glossary:
     entries: list[Entry] = field(default_factory=list)
+    recent: list[Entry] = field(default_factory=list, repr=False, compare=False)  # #2221: heard, newest first
 
     def __bool__(self) -> bool:
         return bool(self.entries)
 
     def hotwords(self, max_chars: int = HOTWORDS_MAX_CHARS) -> str | None:
+        """Hint entries in file order (user, then default hotwords) within `max_chars`. #2221: with heard scenario
+        terms, those keep up to RECENT_TERMS_CHARS of the budget, after the hint entries; none heard -> as before."""
+        recent = [e.main for e in self.recent]
         out, size = [], 0
+        limit = max_chars - min(RECENT_TERMS_CHARS, sum(len(t) + 2 for t in recent)) if recent else max_chars
         for e in self.entries:
             term = e.main
             if not e.asr_hint or _NUM_ENTRY.match(term):
+                continue
+            if size + len(term) + 2 > limit:
+                break
+            out.append(term)
+            size += len(term) + 2
+        for term in recent:
+            if term in out or _NUM_ENTRY.match(term):
                 continue
             if size + len(term) + 2 > max_chars:
                 break
             out.append(term)
             size += len(term) + 2
         return ", ".join(out) or None
+
+    def note_heard(self, text: str) -> None:
+        """#2221: remember the opt-in scenario terms (`recent_hint`) that occur in a finalized line, newest first,
+        at most RECENT_TERMS_MAX; the next decodes get them as hotwords. No such entries -> nothing to do."""
+        if not text or not any(e.recent_hint for e in self.entries):
+            return
+        words = [_norm(w) for w in _WORD.findall(text)]
+        hit = [e for e in self.entries if e.recent_hint and e.matches(words)]
+        if hit:
+            ids = {id(e) for e in hit}
+            self.recent = (hit + [e for e in self.recent if id(e) not in ids])[:RECENT_TERMS_MAX]
 
     def relevant(self, *texts: str) -> list[Entry]:
         words = [_norm(w) for t in texts for w in _WORD.findall(t)]
