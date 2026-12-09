@@ -67,16 +67,17 @@ def _norm(w: str) -> str:
     return "".join(c for c in w.lower().replace("ё", "е") if c.isalnum())
 
 
-def dedupe_overlap(tail: list[str], text: str, min_overlap: int = 2) -> str:
+def dedupe_overlap(tail: list[str], text: str, min_overlap: int = 2, single_min: int = 0) -> str:
     """Drop words at the start of `text` that repeat the end of `tail` (the previous words; VAD / forced-cut audio
     overlap makes Whisper say them twice). Exact match of >= min_overlap words; or (#273) a run of >= FUZZY_MIN
     words when one garbled word sits at the seam: a cut-off word at the end of `tail` ("... and mathemat") or a
     misheard word at the start of `text` ("planes linguistic and mathematical" after "... linguistic and
-    mathematical")."""
-    return " ".join(text.split()[_overlap(tail, text, min_overlap)[1]:]) if text.strip() else text
+    mathematical"). #2224: single_min > 0 also drops one word repeated exactly at the seam when it has at least
+    that many letters (0 = off)."""
+    return " ".join(text.split()[_overlap(tail, text, min_overlap, single_min)[1]:]) if text.strip() else text
 
 
-def _overlap(tail: list[str], text: str, min_overlap: int) -> tuple[int, int]:
+def _overlap(tail: list[str], text: str, min_overlap: int, single_min: int = 0) -> tuple[int, int]:
     """-> (garbled words to drop from the end of tail: 0 or 1, words to drop from the start of text)."""
     new = [_norm(w) for w in text.split()]
     old = [_norm(w) for w in tail]
@@ -88,6 +89,8 @@ def _overlap(tail: list[str], text: str, min_overlap: int) -> tuple[int, int]:
             a = old[len(old) - k - skip_old: len(old) - skip_old]
             if len(a) == k and a == new[skip_new: skip_new + k] and all(a):
                 return skip_old, skip_new + k
+    if single_min > 0 and old and new and old[-1] == new[0] and len(new[0]) >= single_min:
+        return 0, 1  # #2224: "... сервер" + "сервер перезапустили" -> the seam word once
     return 0, 0
 
 
@@ -161,8 +164,10 @@ class SentenceMerger:
 
     def __init__(self, max_wait: float = 1.5, max_words: int = 45, min_overlap: int = 2, whole: bool = False,
                  min_words: int = 0, pause_send: float | None = None, amend_window: float = AMEND_WINDOW,
-                 clause_cut: int = 0):
+                 clause_cut: int = 0, seam_word: int = 3):
         self.max_wait, self.max_words, self.min_overlap = max_wait, max_words, min_overlap
+        # #2224: a single word of at least this many letters repeated exactly at a fragment seam is shown once; 0 = off
+        self.seam_word = seam_word
         # #2124: an unfinished sentence of at least this many units is released up to its last clause boundary at
         # once instead of waiting for the sentence end / max_wait (long ru sentences). 0 = off (default).
         self.clause_cut = clause_cut
@@ -201,7 +206,8 @@ class SentenceMerger:
     def _dedupe(self, text: str, min_overlap: int | None = None) -> str:
         """Drop words at the start of `text` that repeat the end of the previous segment (VAD overlap); a garbled
         cut-off word at the end of the still-held buffer is dropped too (the new segment has it whole)."""
-        drop_old, drop_new = _overlap(self._tail, text, self.min_overlap if min_overlap is None else min_overlap)
+        drop_old, drop_new = _overlap(self._tail, text, self.min_overlap if min_overlap is None else min_overlap,
+                                      self.seam_word)
         if drop_old and self._tail and self.buf.endswith(self._tail[-1]):
             self.buf = self.buf[:-len(self._tail[-1])].rstrip()
             self._tail = self._tail[:-1]
