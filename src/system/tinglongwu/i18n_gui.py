@@ -37,7 +37,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "gui_resume": "Resume subtitles",
         "gui_live_s": "Live",
         "gui_overlay_s": "Floating",
-        "gui_pause_s": "Freeze Esc",
+        "gui_pause_s": "Freeze",
         "gui_resume_s": "Resume",
         "gui_stage_voice": "voice",
         "gui_stage_speaker": "speaker model",
