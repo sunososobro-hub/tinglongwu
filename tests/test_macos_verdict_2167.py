@@ -120,7 +120,9 @@ esac
 
 @pytest.mark.parametrize("jobs,others,posted", [
     (REAL_SHAPE, [{"id": RUN["id"]}], True),
-    (REAL_SHAPE, [{"id": RUN["id"] + 5}, {"id": RUN["id"]}], False),
+    (REAL_SHAPE, [{"id": RUN["id"] + 5, "status": "in_progress"}, {"id": RUN["id"]}], False),
+    # #2249: a newer run that already completed does not keep this run red (dev pushes often; e2e 48348494989)
+    (REAL_SHAPE, [{"id": RUN["id"] + 5, "status": "completed"}, {"id": RUN["id"], "status": "completed"}], True),
     ([LINUX, RAN_FAILED, VERDICT_OK], [{"id": RUN["id"]}], False),
 ])
 def test_cli_rerun_posts_only_for_a_no_runner_failure(tmp_path, jobs, others, posted):
