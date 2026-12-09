@@ -2,12 +2,14 @@
 """Speaker-recognition option survey (#2234 child 1): CPU cost + label accuracy per embedding model.
 
 Usage: python scripts/bench_speaker_options.py --tts-dir DIR --model A.onnx [--model B.onnx ...]
-           [--sids 0,50] [--threads 1] [--cache DIR] [--json out.json]
+           [--sids 0,50] [--threads 1] [--cache DIR] [--json out.json] [--gate]
   --tts-dir: a sherpa-onnx multi-speaker VITS/piper model folder (e.g. vits-vctk, CC-BY-4.0 VCTK voices, public,
   GitHub release `tts-models`). Each --sids voice reads the fixed English sentences below in a turn-taking order, so
   the clips are synthetic and public: no private audio is used or stored (#2234).
 Per model it prints the per-sentence embedding time (p50 / p95 ms, real-time factor) at --threads and the label
 accuracy of the shipped SpeakerClusterer defaults plus the best (threshold, short, merge) grid point (#1256 sweep).
+--gate adds one `default-on gate: PASS|FAIL` line per model against the docs/speaker-recognition.md numbers (#2240).
+It is a report, never an exit code: a timing limit only becomes a check after 10 baseline runs (rules section 20).
 """
 from __future__ import annotations
 
@@ -137,6 +139,31 @@ def sherpa_embed(model: Path, threads: int):
     return embed
 
 
+# docs/speaker-recognition.md "Choice" (#2234 child 1): what `speaker_id` must meet before it may become default-on.
+GATE_MIN_ACCURACY = 85.0
+GATE_MAX_LABEL_RATIO = 1.5
+GATE_MAX_P50_MS = 50.0
+
+
+def gate(r: dict) -> list[str]:
+    """Reasons one score() result misses the default-on numbers; empty = meets them (on this set)."""
+    miss = []
+    if r["acc_default"] < GATE_MIN_ACCURACY:
+        miss.append(f"accuracy {r['acc_default']} < {GATE_MIN_ACCURACY}")
+    if r["speakers"] and r["labels_default"] > GATE_MAX_LABEL_RATIO * r["speakers"]:
+        miss.append(f"labels {r['labels_default']} > {GATE_MAX_LABEL_RATIO}x {r['speakers']} speakers")
+    if not r["speakers"]:
+        miss.append("no scored sentences")
+    if r["p50_ms"] > GATE_MAX_P50_MS:
+        miss.append(f"embed p50 {r['p50_ms']} ms > {GATE_MAX_P50_MS}")
+    return miss
+
+
+def gate_line(r: dict) -> str:
+    miss = gate(r)
+    return f"{r['model']}: default-on gate: {'FAIL (' + '; '.join(miss) + ')' if miss else 'PASS'}"
+
+
 def table(results) -> str:
     head = ("| model | MB | p50 ms | p95 ms | RTF | acc (shipped thresholds) | labels | best grid acc | labels |\n"
             "|---|---|---|---|---|---|---|---|---|")
@@ -154,6 +181,7 @@ def main(argv=None) -> int:
     ap.add_argument("--threads", type=int, default=1)
     ap.add_argument("--cache", type=Path)
     ap.add_argument("--json", type=Path)
+    ap.add_argument("--gate", action="store_true", help="print the default-on gate verdict per model (report only)")
     a = ap.parse_args(argv)
     items = synth(a.tts_dir, [int(x) for x in a.sids.split(",")], a.cache)
     results = []
@@ -163,6 +191,10 @@ def main(argv=None) -> int:
         results.append(r)
     print(f"{len(items)} sentences, voices {a.sids}, threads={a.threads}")
     print(table(results))
+    if a.gate:
+        print()
+        for r in results:
+            print(gate_line(r))
     if a.json:
         a.json.write_text(json.dumps(results, indent=1), encoding="utf-8")
     return 0
