@@ -350,8 +350,8 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                     missing.add((lang, tgt))
                     print(f"tlwu: {e}", file=sys.stderr)
                 tr = Translation(None, _msg("mt_pair_missing", src=lang, tgt=tgt))
-            if tr is None:  # the engine echoed the source twice
-                tr = Translation(None, _msg("mt_untranslated"))
+            if tr is None:  # the engine echoed the source twice (#2223: no placeholder text, the source line is shown)
+                tr = Translation(None, "")
             dt = time.monotonic() - t0
             steps = step_times(mt)
         say(f"latency: mt {dt * 1000:.0f} ms{steps} (waited {(t0 - queued) * 1000:.0f} ms in queue)")

@@ -99,7 +99,7 @@ def test_engine_echo_is_retried_then_marked():
     stuck = FakeMT(lambda text, n: "這棟建築物を")  # half-translated, kana left
     got = go([(line, "ja")], stuck)
     assert len(stuck.calls) == 2
-    assert got[0].target == "[not translated]" and got[0].original == line and not has_kana(got[0].target)
+    assert got[0].target == "" and got[0].original == line  # #2223: no placeholder, the source line stays
 
 
 def test_draft_with_kana_is_dropped_without_retry():
@@ -173,3 +173,12 @@ def test_fixed_zh_and_candidates_label_the_line_ja():
     assert r.transcribe(AUDIO).lang == "zh" and r.lang == "zh"  # the user's explicit choice is kept
     c = rec([OWNER_LINES[0], OWNER_LINES[1]], cands=("en", "zh"))
     assert c.transcribe(AUDIO).lang == "ja" and c.partial(AUDIO).lang == "ja"
+
+
+@pytest.mark.parametrize("ui", ["en", "ru", "zh-TW", "ja"])
+def test_untranslated_line_shows_no_placeholder_2223(monkeypatch, ui):
+    monkeypatch.setenv("TLWU_UI_LANG", ui)
+    line = "5月6日までの期間となっています。"
+    got = go([(line, "ja")], FakeMT(lambda text, n: "這棟建築物を"))
+    assert got[0].original == line and got[0].target == ""
+    assert not any(m in got[0].target for m in ("[not translated]", "[未能翻譯]", "[未翻訳]", "[не переведено]"))
