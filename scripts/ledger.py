@@ -367,6 +367,48 @@ def render_tokens(rows: list[dict]) -> str:
     return "\n".join(out)
 
 
+# #1916: 7-day before/after the #1915 call cap (merged 2026-11-25 08:01 UTC); shown once 7 full days of data exist.
+CAP_MERGED = datetime(2026, 11, 25, 8, 1, tzinfo=UTC)
+BA_DAYS = 7
+
+
+def pr_calls(body: str | None) -> int | None:
+    """tool_calls from the LAST non-empty line of a PR body; None when missing or not a plausible value."""
+    lines = [l for l in (body or "").splitlines() if l.strip()]
+    m = CALLS_RE.search(lines[-1]) if lines and lines[-1].startswith("tlwu-usage:") else None
+    return int(m.group(1)) if m and len(m.group(1)) <= 6 and int(m.group(1)) <= MAX_CALLS else None
+
+
+def before_after_line(prs: list[dict], now: datetime, cutoff: datetime = CAP_MERGED) -> str:
+    """prs: dicts with merged_at (datetime), calls (int|None), tokens ((in, out)|None). One line comparing the 7 days
+    before `cutoff` with the 7 days after it; empty string until 7 full days after the cutoff have passed."""
+    if now < cutoff + timedelta(days=BA_DAYS):
+        return ""
+    span = timedelta(days=BA_DAYS)
+
+    def stat(label: str, sel: list[dict]) -> str:
+        calls = [p["calls"] for p in sel if p.get("calls") is not None]
+        toks = [p["tokens"] for p in sel if p.get("tokens")]
+        c = f"{sum(calls) / len(calls):.1f} calls/PR ({len(calls)} PRs)" if calls else "no calls data"
+        t = f"{round(sum(x[0] + x[1] for x in toks) / len(toks))} tokens/PR ({len(toks)} PRs)" if toks else "no tokens data"
+        return f"{label}: {c}, {t}"
+
+    before = [p for p in prs if cutoff - span <= p["merged_at"] < cutoff]
+    after = [p for p in prs if cutoff <= p["merged_at"] < cutoff + span]
+    return f"before/after #1915 cap ({cutoff:%Y-%m-%d}, {BA_DAYS} d each side): " + "; ".join(
+        [stat("before", before), stat("after", after)])
+
+
+def collect_before_after(now: datetime) -> list[dict]:
+    """PRs merged to dev in the fixed window [cutoff - 7 d, cutoff + 7 d), independent of the rolling MODEL_DAYS window."""
+    lo, hi = CAP_MERGED - timedelta(days=BA_DAYS), CAP_MERGED + timedelta(days=BA_DAYS)
+    if now < hi:
+        return []  # before_after_line prints nothing yet; skip the API calls
+    return [{"merged_at": _ts(p["merged_at"]), "calls": pr_calls(p.get("body")), "tokens": pr_tokens(p.get("body"))}
+            for p in _gh_list(f"repos/{REPO}/pulls?state=closed&base=dev&sort=updated&direction=desc&per_page=100")
+            if p.get("merged_at") and lo <= _ts(p["merged_at"]) < hi]
+
+
 def has_review_fail(comment_bodies: list[str]) -> bool:
     return any(REVIEW_FAIL_RE.search(b or "") for b in comment_bodies)
 
@@ -544,7 +586,8 @@ def main() -> int:
     text = render(rows, infra, total, untyped, ok, now)
     models = collect_models(now)
     tok = render_tokens(token_rows(models))
-    text = text.replace("\n\n_posted by", "\n\n" + render_models(model_rows(models)) + (f"\n\n{tok}" if tok else "") + "\n\n_posted by", 1)
+    ba = before_after_line(collect_before_after(now), now)
+    text = text.replace("\n\n_posted by", "\n\n" + render_models(model_rows(models)) + (f"\n\n{tok}" if tok else "") + (f"\n\n{ba}" if ba else "") + "\n\n_posted by", 1)
     if args.dry_run:
         print(text)
         return 0

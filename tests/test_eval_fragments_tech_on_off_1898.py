@@ -54,6 +54,7 @@ def test_step_writes_tech_off_and_on_tables_to_the_summary(tmp_path):
     assert r.returncode == 0, r.stderr
 
     calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    calls = [c for c in calls if "--fragment-cases" in c]
     scen = [c[c.index("--term-scenario") + 1] for c in calls]
     assert scen == ["none", "default"]
 
@@ -66,3 +67,9 @@ def test_step_writes_tech_off_and_on_tables_to_the_summary(tmp_path):
     for name in ("none", "default"):
         rep = json.loads((work / "out" / f"fragments_{name}.json").read_text(encoding="utf-8"))
         assert {"polysemy", "idiom"} <= set(rep["kinds"])
+    # #2072: the zh->en polysemy cases case by case, off and on.
+    diff = text[text.index("### zh->en polysemy, term tables off -> on"):]
+    assert "case | condition | tables off | tables on" in diff
+    for i in range(1, 7):
+        assert f"\npolysemy-zh-0{i} | baseline | " in diff
+

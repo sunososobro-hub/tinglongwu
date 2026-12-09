@@ -25,7 +25,7 @@ Speak mode (`python -m tinglongwu.reverse.proto`) turns your Chinese speech into
 | `--voice` | Russian Vosk voice by gender (`male` / `female`), picked at startup by pitch. `--speaker N` wins when both are given. |
 | `--vosk-python` | With `--to follow`: Python of the Russian voice venv (Vosk or Piper). |
 | `--vosk-model` | With `--to follow`: Russian voice model dir (default: installed Piper ru voice). |
-| `--follow-langs` | With `--to follow`: spoken languages to prepare, a subset of `en,ru,ja` (default `en,ru`). |
+| `--follow-langs` | With `--to follow`: spoken languages to prepare, a subset of `en,ru,ja,de` (default `en,ru`). |
 | `--follow-file` | With `--to follow`: state file written by `tlwu --lang-file` (default: `tlwu_follow_lang` in the runtime or temp dir). |
 | `--out-sr` | Output sample rate (default 48000). |
 | `--no-play` | Do not play the synthesized audio. |

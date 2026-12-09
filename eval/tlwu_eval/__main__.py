@@ -152,12 +152,14 @@ def text_cases_main(a, engines: Engines | None) -> int:
 
 def term_glossary(scenario, src, tgt):
     """#1799: the built-in domain tables the app would load for this pair, exactly as `merge_builtin_terms` does
-    (`scenario` None = the app default, `none` = off, else the named scenario). Cached per (scenario, src, tgt)."""
+    (`scenario` None = the app default, `none` = off, else the named scenario). Cached per (scenario, src, tgt).
+    #2072: `none` is every table off, the always-on (`*`) ones too, so the eval's off/on runs show what they change."""
     key = (scenario, src, tgt)
     if key not in _TERMS:
-        from tinglongwu.glossary import effective_scenario, load_builtin_pair, scenario_domains
+        from tinglongwu.glossary import NO_SCENARIO, effective_scenario, load_builtin_pair, scenario_domains
 
-        doms = scenario_domains(effective_scenario(scenario, src))
+        off = (scenario or "").strip().lower() == NO_SCENARIO
+        doms = [] if off else scenario_domains(effective_scenario(scenario, src))
         _TERMS[key] = load_builtin_pair(src, tgt, doms) if scenario is not None else None
     return _TERMS[key]
 
@@ -214,6 +216,16 @@ def disfluency_cases_main(a, translate=None) -> int:
         json.dump(rep, f, ensure_ascii=False, indent=2)
     print(disfluency.format_report(rep))
     print(f"report: {a.out}")
+    return 0
+
+
+def fragments_diff_main(a) -> int:
+    try:
+        off, on = (json.load(open(f, encoding="utf-8")) for f in a.fragments_diff)
+        print(fragments.format_case_diff(off, on, a.case_prefix))
+    except (OSError, ValueError, KeyError) as e:
+        print(f"tlwu-eval: {e}", file=sys.stderr)
+        return 2
     return 0
 
 
@@ -294,6 +306,10 @@ def main(argv=None, engines: Engines | None = None, totals=None, comet_model=Non
     p.add_argument("--fragment-cases", metavar="FILE.jsonl",
                    help="Hy-MT2 on cut-off lines / idioms / split numbers: chrF + invented-content rate for the "
                         "line alone, with the previous line as context, and with cut-off lines marked (#1258)")
+    p.add_argument("--fragments-diff", nargs=2, metavar=("OFF.json", "ON.json"),
+                   help="#2072: per-case MT output of two --fragment-cases reports (term tables off / on), as a table")
+    p.add_argument("--case-prefix", default="", metavar="ID",
+                   help="with --fragments-diff: only cases whose id starts with this (e.g. polysemy-zh)")
     p.add_argument("--disfluency-cases", metavar="FILE.jsonl",
                    help="#2062: pre-MT disfluency cleaner on stuttered lines: source and MT chrF with vs without, "
                         "glossary-term survival, ms per line (report only)")
@@ -311,6 +327,8 @@ def main(argv=None, engines: Engines | None = None, totals=None, comet_model=Non
         return text_cases_main(a, engines)
     if a.disfluency_cases:
         return disfluency_cases_main(a, translate)
+    if a.fragments_diff:
+        return fragments_diff_main(a)
     if a.fragment_cases:
         return fragment_cases_main(a, translate)
     if a.trend:

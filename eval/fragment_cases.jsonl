@@ -77,3 +77,9 @@
 {"id": "polysemy-ru-21", "kind": "polysemy", "pair": "ru->zh", "prev": "Я пишу скрипт для миграции.", "src": "Он почти готов, осталось причесать.", "ref": "快好了，只剩整理一下。", "bad": ["梳頭", "梳"]}
 {"id": "polysemy-ru-22", "kind": "polysemy", "pair": "ru->zh", "prev": "Мы нашли причину утечки памяти.", "src": "Виноват кривой драйвер.", "ref": "是有問題的驅動程式造成的。", "bad": ["彎曲", "歪"]}
 {"id": "polysemy-ru-23", "kind": "polysemy", "pair": "ru->zh", "prev": "Мобильное приложение собирается на CI.", "src": "Сборка висит уже час.", "ref": "建置已經卡住一小時了。", "bad": ["掛著", "懸掛", "吊"]}
+{"id": "polysemy-zh-01", "kind": "polysemy", "pair": "zh->en", "prev": "懷疑是 use-after-free。", "src": "我懷疑是 timer 在釋放之後又被呼叫，所以要加上 KASAN 再重現一次。", "ref": "I suspect the timer is called again after it is freed, so we need to add KASAN and reproduce it again.", "bad": ["repeat"]}
+{"id": "polysemy-zh-02", "kind": "polysemy", "pair": "zh->en", "prev": "這個 crash 只在客戶那邊出現。", "src": "我們在實驗室一直重現不了。", "ref": "We still cannot reproduce it in the lab.", "bad": ["repeat", "reappear"]}
+{"id": "polysemy-zh-03", "kind": "polysemy", "pair": "zh->en", "prev": "昨天 code review 有人提到這段。", "src": "我們今天又踩到 bug 了。", "ref": "We hit a bug again today.", "bad": ["stepped on", "step on"]}
+{"id": "polysemy-zh-04", "kind": "polysemy", "pair": "zh->en", "prev": "上線之後 log 一直在報錯。", "src": "程式掛掉了，要重開。", "ref": "The program crashed and needs a restart.", "bad": ["hung up", "died"]}
+{"id": "polysemy-zh-05", "kind": "polysemy", "pair": "zh->en", "prev": "跑壓力測試的時候。", "src": "畫面卡死了，滑鼠動不了。", "ref": "The screen froze and the mouse does not move.", "bad": ["stuck to death", "dead"]}
+{"id": "polysemy-zh-06", "kind": "polysemy", "pair": "zh->en", "prev": "斷點已經設好了。", "src": "我們單步執行看看變數怎麼變。", "ref": "Let us step through it and see how the variable changes.", "bad": ["single step execution"]}

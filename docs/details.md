@@ -46,7 +46,8 @@ Unattended Linux (apt yes + default models): `curl -fsSL https://github.com/suno
 | Japanese | `ja` | focus | Listen, Speak, Meeting |
 | English | `en` | focus | Listen, Speak, Meeting |
 | Russian | `ru` | focus | Listen, Speak, Meeting |
-| Korean, German, French, Spanish, Italian, Portuguese, Vietnamese, Thai, Indonesian | `ko` `de` `fr` `es` `it` `pt` `vi` `th` `id` | experimental | Listen only |
+| German | `de` | experimental | Listen, Speak, Meeting (voice: `tlwu-setup --piper-de`) |
+| Korean, French, Spanish, Italian, Portuguese, Vietnamese, Thai, Indonesian | `ko` `fr` `es` `it` `pt` `vi` `th` `id` | experimental | Listen only |
 
 Details: [models](models.md).
 

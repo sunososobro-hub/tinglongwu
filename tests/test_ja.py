@@ -211,3 +211,22 @@ def test_setup_has_hymt_pin():
     assert dl.HYMT_GGUF[0] == hymt.HYMT_REPO and dl.HYMT_GGUF[1] == hymt.HYMT_FILE
     pins = json.loads(dl.PINS_FILE.read_text("utf-8"))["models"]
     assert pins[hymt.HYMT_DIR]["files"][hymt.HYMT_FILE]
+
+
+def test_follow_langs_help_and_docs_list_german():
+    """#2157: help text and docs agree with the validator that accepts de."""
+    import io
+    from pathlib import Path
+    from contextlib import redirect_stdout
+    import pytest
+    from tinglongwu.reverse import args as rargs
+    root = Path(__file__).resolve().parent.parent
+    parser_fn = getattr(rargs, "build_parser", None) or getattr(rargs, "make_parser", None)
+    assert parser_fn is not None
+    buf = io.StringIO()
+    with redirect_stdout(buf), pytest.raises(SystemExit):
+        parser_fn().parse_args(["--help"])
+    flat = " ".join(buf.getvalue().split())
+    assert "subset of en,ru,ja,de" in flat
+    assert "en,ru,ja,de" in (root / "docs/speak-cli.md").read_text()
+    assert "`tlwu-setup --piper-de`" in (root / "docs/details.md").read_text()
