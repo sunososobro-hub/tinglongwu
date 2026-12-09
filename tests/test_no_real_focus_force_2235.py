@@ -3,8 +3,7 @@ import ast
 from pathlib import Path
 
 TESTS = Path(__file__).parent
-# keyboard-post test needs real focus; move it off focus_force in a follow-up (#2235 Refs)
-KNOWN = {"test_gui_menu_post_2214.py"}
+KNOWN: set[str] = set()
 
 
 def _focus_force_calls(src: str) -> list[int]:

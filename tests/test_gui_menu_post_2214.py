@@ -56,8 +56,12 @@ def test_each_menubutton_posts_its_menu(app_, seq):
         win.update()
         for b, menu in zip(_buttons(row), _cascades(mb)):
             assert not menu.winfo_ismapped()
-            b.focus_force()
-            b.event_generate(seq, x=5, y=5)
+            if seq == "<Button-1>":
+                b.event_generate(seq, x=5, y=5)
+            else:  # xvfb has no window manager: real focus_force can segfault (#2235), so run the class binding itself
+                script = b.bind_class("Menubutton", seq)
+                assert script, f"Menubutton has no {seq} binding"
+                b.tk.eval(script.replace("%W", str(b)))
             win.update()
             assert menu.winfo_ismapped(), f"{b.cget('text')}: {seq} did not open its menu"
             menu.unpost()
