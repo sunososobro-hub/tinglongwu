@@ -41,7 +41,7 @@ def test_score_separates_two_fake_voices_and_reports_table():
     rng = np.random.default_rng(0)
     va, vb = rng.normal(size=64), rng.normal(size=64)
     items = []
-    for i, k in enumerate(bso.turn_plan(2)):
+    for k in bso.turn_plan(2):
         seg = np.full(bso.SR * 2, 0.1 if k == 0 else -0.1, dtype=np.float32)
         items.append((f"S{k + 1}", seg))
 
