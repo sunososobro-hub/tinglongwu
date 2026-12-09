@@ -58,3 +58,12 @@ def test_select_today_and_search(tmp_path):
     assert [s.path.name for s in history.select(got, "today", now=now)] == ["new.jsonl"]
     assert len(history.select(got, "all", "謝謝", now=now)) == 2
     assert history.select(got, "all", "nothing here", now=now) == []
+
+
+def test_selected_card_is_highlighted():
+    from tinglongwu.gui import history_page, theme
+
+    sel = history_page.card_colors(True, False)
+    assert sel == (theme.V2["card_hi"], theme.V2["accent"])
+    assert history_page.card_colors(False, False) == (theme.V2["card"], theme.V2["border"])
+    assert history_page.card_colors(False, True)[0] == theme.V2["card_hi"]
