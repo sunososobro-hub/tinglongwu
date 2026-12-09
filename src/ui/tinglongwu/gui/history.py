@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 TITLE_MAX = 40  # chars of the first source line used as the card title
-FILTERS = ("all", "today", "highlights")  # pill filters; "highlights" = a non-empty `<transcript>.topics.md` sits next to it (topics.notes_path)
+FILTERS = ("all", "today", "highlights", "done")  # "done" = the saver wrote its `{"done": true}` end marker (sink.JsonlSaveSink.finish); pill filters; "highlights" = a non-empty `<transcript>.topics.md` sits next to it (topics.notes_path)
 
 
 @dataclass(frozen=True)
@@ -18,13 +18,14 @@ class Session:
     lines: int
     when: datetime.datetime
     text: str  # all source + translation text, lower-cased, for the search box
+    done: bool = False  # the session ended normally (end marker row)
     has_notes: bool = False  # a non-empty `<stem>.topics.md` exists next to the transcript
 
 
 def summarize(path, now_tz=None):
     """Session for one transcript file, or None when it holds no saved line. `fix` rows (speaker renames) are not lines."""
     path = Path(path)
-    rows = []
+    rows, done = [], False
     try:
         with open(path, encoding="utf-8") as f:
             for raw in f:
@@ -34,6 +35,8 @@ def summarize(path, now_tz=None):
                     continue  # a half-written last line must not hide the session
                 if isinstance(row, dict) and "src" in row:
                     rows.append(row)
+                elif isinstance(row, dict) and row.get("done") is True:
+                    done = True
         mtime = path.stat().st_mtime
     except OSError:
         return None
@@ -54,7 +57,7 @@ def summarize(path, now_tz=None):
         has_notes = notes.stat().st_size > 0
     except OSError:
         has_notes = False
-    return Session(path, title, str(rows[0].get("lang") or ""), max(1, round(secs / 60)), len(rows), when, text, has_notes)
+    return Session(path, title, str(rows[0].get("lang") or ""), max(1, round(secs / 60)), len(rows), when, text, has_notes=has_notes, done=done)
 
 
 def scan(folder):
@@ -67,7 +70,7 @@ def scan(folder):
 
 
 def select(sessions, mode="all", query="", now=None):
-    """Filter by pill (`all` / `today` / `highlights`) and by search text (case-insensitive, matches title and every line)."""
+    """Filter by pill (`all` / `today` / `highlights` / `done`) and by search text (case-insensitive, matches title and every line)."""
     now = now or datetime.datetime.now().astimezone()
     q = query.strip().lower()
     out = []
@@ -75,6 +78,8 @@ def select(sessions, mode="all", query="", now=None):
         if mode == "today" and s.when.astimezone(now.tzinfo).date() != now.date():
             continue
         if mode == "highlights" and not s.has_notes:
+            continue
+        if mode == "done" and not s.done:
             continue
         if q and q not in s.text:
             continue

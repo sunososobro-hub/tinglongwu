@@ -170,6 +170,18 @@ class JsonlSaveSink(Sink):
             except Exception as e:  # noqa: BLE001 - topic notes must never break the transcript
                 print(f"tlwu: topic notes: {e}", file=sys.stderr)
 
+    def finish(self) -> None:
+        """#2212: append the `{"done": true}` end marker once (the history page's 已完成 filter); a session cut by Ctrl+C never gets one."""
+        import json
+
+        with self._lock:
+            if getattr(self, "_done", False) or self.f.closed:
+                return
+            self._done = True
+            self.f.write(json.dumps({"t": round(self.clock() - self.t0, 2), "done": True}) + "\n")
+            self.f.flush()
+            self._undo = None
+
     def write_fix(self, event: dict) -> None:
         """#384: append a speaker correction (speakers.SpeakerBook.apply format); a "relabel" index counts the
         result lines of this file from 0. Replayed by scripts/eval_diarization.py --transcript."""
