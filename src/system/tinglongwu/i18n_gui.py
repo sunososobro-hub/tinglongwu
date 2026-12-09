@@ -307,7 +307,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "gui_resume": "繼續更新字幕",
         "gui_live_s": "即時",
         "gui_overlay_s": "浮動字幕",
-        "gui_pause_s": "凍結",
+        "gui_pause_s": "凍結 Esc",
         "gui_resume_s": "繼續",
         "gui_stage_voice": "語音",
         "gui_stage_speaker": "說話者模型",

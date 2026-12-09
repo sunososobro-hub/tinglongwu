@@ -933,6 +933,9 @@ class App(GpuOfferMixin, UpdateMixin):
                 self.root.focus_get(), (tk.Entry, ttk.Entry, ttk.Combobox, ttk.Button)):
             self._gate_do(action)
             return "break"
+        if action == "stop" and self.btn_pause.winfo_exists():  # #2212: Esc = Freeze when no speak line is held
+            self.toggle_pause()
+            return "break"
 
     def _gate_do(self, action):
         if self.gate is not None:
