@@ -4,7 +4,8 @@ name: macos-rerun
 # When that is the run's only failure, re-run its failed jobs (scripts/macos_verdict.py --rerun, at most 3 attempts,
 # never when a newer run of the same workflow exists). A real macOS failure or any other red job is left red.
 # Rules only: checks out dev and reads the run through the API; never runs PR code.
-# workflow_run starts only once this file is on the default branch (main).
+# workflow_run starts only once this file is on the default branch (main): #2249, dev runs stay red until the
+# release that ships this file (v0.5.16 was cut before #2171, so it is not on main yet).
 on:
   workflow_run:
     workflows: [e2e, install-test, install-clean]

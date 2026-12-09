@@ -97,10 +97,16 @@ def rerun_decision(run: dict, jobs: list[dict], newer_run: bool,
         return False, f"not only a never-acquired macOS job failed ({names}): no re-run"
     if newer_run:
         # a re-run joins the workflow's concurrency group and would cancel the newer run, which tests macOS anyway
-        return False, f"{NO_RUNNER_LINE}; a newer run of this workflow covers macOS: no re-run"
+        return False, f"{NO_RUNNER_LINE}; a newer run of this workflow is still running and a re-run would cancel it: no re-run"
     if attempt >= max_attempts:
         return False, f"{NO_RUNNER_LINE} on attempt {attempt} of {max_attempts}: no more re-runs"
     return True, f"{NO_RUNNER_LINE} on attempt {attempt}: re-running the failed jobs (attempt {attempt + 1} of {max_attempts})"
+
+
+def newer_run_active(others: list[dict], run_id: str | int) -> bool:
+    """#2249: only a newer run that is still queued / running blocks a re-run (the re-run would join its concurrency
+    group and cancel it). A newer run that already completed leaves this run red forever unless it is re-run."""
+    return any(int(r.get("id", 0)) > int(run_id) and r.get("status") != "completed" for r in others)
 
 
 def _gh(*args: str) -> str:
@@ -115,7 +121,7 @@ def live_rerun(run_id: str) -> tuple[int, list[str]]:
     others = json.loads(_gh("-X", "GET", f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs",
                             "-f", f"branch={run.get('head_branch') or ''}", "-f", f"event={run.get('event') or ''}",
                             "-f", "per_page=5")).get("workflow_runs", [])
-    newer = any(int(r.get("id", 0)) > int(run_id) for r in others)
+    newer = newer_run_active(others, run_id)
     go, reason = rerun_decision(run, jobs, newer)
     line = f"{run.get('name')} run {run_id}: {reason}"
     if go:
