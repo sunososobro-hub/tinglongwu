@@ -14,7 +14,7 @@ Fully offline; reads local files only.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from .paths import DATA_DIR
 from collections.abc import Callable
@@ -320,7 +320,8 @@ def load_default_hotwords(lang: str) -> Glossary:
 
 def add_hotwords(g: Glossary | None, defaults: Glossary) -> Glossary:
     """Append default hotwords after the existing entries (#1397). An entry that already has the spelling wins: a
-    user entry stays as it is; a built-in MT entry (asr_hint False) keeps its translation and becomes a hotword too."""
+    user entry stays as it is; a built-in MT entry (asr_hint False) keeps its translation, and the default hotword is
+    appended beside it so Whisper still gets the acronym spelling (#2228)."""
     entries = list(g.entries) if g else []
     have = {}
     for i, e in enumerate(entries):
@@ -331,7 +332,7 @@ def add_hotwords(g: Glossary | None, defaults: Glossary) -> Glossary:
         if hit is None:
             entries.append(d)
         elif not entries[hit].asr_hint:
-            entries[hit] = replace(entries[hit], asr_hint=True)
+            entries.append(d)  # #2228: the built-in MT entry keeps its translation; Whisper gets the default's own spelling
     return Glossary(entries)
 
 
