@@ -537,8 +537,10 @@ def snapshot(version="0.3.2", tags=TAGS, ahead=3, branches=None, pulls=(), runs=
 def test_snapshot_is_cut_at_the_bump_commit_with_every_required_dispatch():
     out = snapshot()
     assert out["cut"] and out["pr"] and out["branch"] == "release/v0.3.2" and out["sha"] == BUMP
-    assert out["dispatch"] == ["e2e", "audio-routing", "hw-tests", "install-clean"] and not out["close"] and not out["delete"]
-    assert set(rn.SNAPSHOT_DISPATCH) <= set(rn.REQUIRED_CHECKS) and set(rn.SNAPSHOT_DISPATCH) == set(rn.WORKFLOW_FILES)
+    assert out["dispatch"] == ["e2e", "audio-routing", "hw-tests", "install-clean", "windows-build"]
+    assert not out["close"] and not out["delete"]
+    both = set(rn.SNAPSHOT_DISPATCH) | set(rn.SNAPSHOT_REDISPATCH)
+    assert both <= set(rn.REQUIRED_CHECKS) and both == set(rn.WORKFLOW_FILES)
 
 
 def test_snapshot_dispatch_skips_green_runs_and_a_running_hw_tests_only():
@@ -546,8 +548,33 @@ def test_snapshot_dispatch_skips_green_runs_and_a_running_hw_tests_only():
             {"id": 2, "name": "audio-routing", "status": "in_progress", "conclusion": None},  # dev push may cancel it
             {"id": 3, "name": "hw-tests", "status": "in_progress", "conclusion": None},       # never cancelled
             {"id": 4, "name": "install-clean", "status": "completed", "conclusion": "success"}]
-    assert snapshot(runs=runs)["dispatch"] == ["audio-routing"]
-    assert snapshot(runs=[{**runs[2], "status": "queued"}])["dispatch"] == ["e2e", "audio-routing", "hw-tests", "install-clean"]
+    wb = {"id": 5, "name": "windows-build", "status": "in_progress", "conclusion": None}
+    assert snapshot(runs=[*runs, wb])["dispatch"] == ["audio-routing"]
+    assert snapshot(runs=[{**runs[2], "status": "queued"}, wb])["dispatch"] == ["e2e", "audio-routing", "hw-tests",
+                                                                               "install-clean"]
+
+
+def test_snapshot_redispatches_windows_build_only_when_the_dev_push_run_was_cancelled():
+    # #2210: v0.5.16's dev-push windows-build (run 48102360836) was cancelled; nothing re-ran it on the snapshot
+    green = [{**r, "id": i} for i, r in enumerate(GREEN) if r["name"] != "windows-build"]
+    wb = {"id": 50, "name": "windows-build", "status": "completed", "conclusion": "cancelled"}
+    assert snapshot(runs=[*green, wb])["dispatch"] == ["windows-build"]
+    for keep in ({"conclusion": "success"}, {"status": "in_progress", "conclusion": None},
+                 {"status": "queued", "conclusion": None}, {"conclusion": "failure"}):  # failure = a real bug: fix on dev
+        assert snapshot(runs=[*green, {**wb, **keep}])["dispatch"] == [], keep
+    # a newer dispatched success replaces the cancelled run
+    assert snapshot(runs=[*green, wb, {**wb, "id": 51, "conclusion": "success"}])["dispatch"] == []
+
+
+def test_release_pr_with_a_cancelled_windows_build_is_neither_merged_nor_published():
+    # #2210: #2194 was merged by hand with this state; both code paths refuse it
+    runs = [r for r in GREEN if r["name"] != "windows-build"] + [
+        {"id": 48102360836, "name": "windows-build", "status": "completed", "conclusion": "cancelled"}]
+    out = auto_snap(runs=runs)
+    assert out["merge"] == "false" and "windows-build: completed/cancelled" in out["reason"], out
+    with pytest.raises(SystemExit, match="windows-build: completed/cancelled"):
+        rn.plan("push", "main", SHA, "0.3.2", TAGS, [{**SNAP, "merged_at": "x"}], REPO,
+                lambda h: runs if h == HEAD else [])
 
 
 def test_no_snapshot_when_the_tag_exists_or_main_has_the_bump():
