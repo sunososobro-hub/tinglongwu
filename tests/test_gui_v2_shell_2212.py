@@ -37,3 +37,7 @@ def test_sidebar_labels_exist_in_every_ui_language():
             assert i18n.MESSAGES[lang][key].strip(), (lang, key)
     assert i18n.MESSAGES["zh-TW"]["gui_menu_captions"] == "字幕"
     assert i18n.MESSAGES["zh-TW"]["gui_menu_history"] == "歷史"
+
+
+def test_brand_keeps_the_1020_name():
+    assert theme.BRAND[0] == "聽攏有" and "聽龍" not in theme.BRAND
