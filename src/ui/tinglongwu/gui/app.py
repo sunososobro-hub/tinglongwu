@@ -1940,12 +1940,26 @@ class App(GpuOfferMixin, UpdateMixin):
         if win is self.root:  # #2183: the name leads the top band (the version stays in the Help menu, #687)
             ttk.Label(row, text="tinglongwu", font=tfont("body", True)).pack(side="left", padx=(6, 10))
         for i in range(mb.index("end") + 1):  # plain text, no box, no arrow; a soft fill only under the pointer
-            tk.Menubutton(row, text=mb.entrycget(i, "label"), font=tfont("caption"), bd=0, relief="flat",
-                          padx=10, pady=5, cursor="hand2", takefocus=1,
-                          menu=mb.nametowidget(mb.entrycget(i, "menu"))).pack(side="left")
+            # #2214: no `menu=`: Tk needs that menu to be a child of the menubutton, and on Windows a cascade of `mb`
+            # silently never posts. The button posts its menu itself (click, Enter, Space) on every platform.
+            btn = tk.Menubutton(row, text=mb.entrycget(i, "label"), font=tfont("caption"), bd=0, relief="flat",
+                                padx=10, pady=5, cursor="hand2", takefocus=1)
+            menu = mb.nametowidget(mb.entrycget(i, "menu"))
+            for seq in ("<Button-1>", "<Return>", "<space>", "<Down>"):
+                btn.bind(seq, lambda e, b=btn, m=menu: self._post_menu(b, m))
+            btn.pack(side="left")
         self._style_menu(mb)
         self._style_menu_row(row)
         getattr(self, sepname).configure(bg=self.pal["sep"])
+
+    @staticmethod
+    def _post_menu(btn, menu):
+        """#2214: drop `menu` down under `btn` (tk_popup works for any menu, child of the button or not)."""
+        try:
+            menu.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
+        finally:
+            menu.grab_release()
+        return "break"  # skip the Menubutton class binding (it would post the empty `-menu`)
 
     def _style_menu_row(self, row):
         """Flat text menu bar (File / Settings / Help): window colour, hover fill from the palette."""
