@@ -57,3 +57,25 @@ def make_pill(parent, text, command=None, variable=None, bg=None):
         variable.trace_add("write", draw)
     draw()
     return cv
+
+
+AVATAR_PX = 22  # #2212: diameter of the round speaker avatar next to a speaker's first line
+
+
+def avatar_box(size: int = AVATAR_PX, pad: int = 1):
+    """(x0, y0, x1, y1) of the avatar circle inside a square Canvas of `size` px (a `pad` px margin keeps the edge crisp)."""
+    return pad, pad, size - pad, size - pad
+
+
+def make_avatar(parent, text, color, fg, bg, size: int = AVATAR_PX, command=None):
+    """#2212: a round, coloured avatar with the speaker number / first letter inside. Canvas oval, stdlib Tk only; the
+    caller embeds it in the log with Text.window_create (deleting the log text destroys it with the rows)."""
+    import tkinter as tk
+
+    cv = tk.Canvas(parent, width=size, height=size, highlightthickness=0, bd=0, bg=bg,
+                   cursor="hand2" if command else "")
+    cv.create_oval(*avatar_box(size), fill=color, outline=color, tags="avatar")
+    cv.create_text(size // 2, size // 2, text=text, fill=fg, font=theme.font("caption", bold=True), tags="avatar")
+    if command is not None:
+        cv.bind("<Button-1>", lambda _e: command())
+    return cv

@@ -42,3 +42,48 @@ def test_ten_lines_one_speaker_one_header_2212(app_1644):  # noqa: F811
     a.render_log()
     assert len(a.log_text.tag_ranges("other_head")) == 2  # one range: start + end index
     assert len(a.log_text.tag_ranges("cont")) == 2 * 9
+
+
+def test_avatar_is_a_round_canvas_with_the_number_2212(app_1644):  # noqa: F811
+    from tinglongwu.gui.pills import AVATAR_PX, avatar_box
+
+    a = app_1644
+    a.log_text.configure(state="normal")
+    a._insert_avatar("other", "說話者1", "#E69F00")
+    cv = a.log_text.window_names()
+    a.log_text.configure(state="disabled")
+    assert len(cv) == 1
+    w = a.root.nametowidget(cv[0])
+    assert w.winfo_class() == "Canvas" and int(w.cget("width")) == AVATAR_PX
+    assert [w.type(i) for i in w.find_all()] == ["oval", "text"]
+    assert w.itemcget(w.find_all()[1], "text") == "1"  # the speaker number
+    x0, y0, x1, y1 = avatar_box()
+    assert x1 - x0 == y1 - y0  # a circle, not an ellipse
+
+
+def test_rename_reaches_the_saved_transcript_2212(app_1644, tmp_path, monkeypatch):  # noqa: F811
+    import json
+    from tkinter import simpledialog
+
+    from tinglongwu.sink import JsonlSaveSink, TextSink
+    from tinglongwu.speakers import SpeakerBook
+
+    a = app_1644
+    path = tmp_path / "t.jsonl"
+    sink = JsonlSaveSink(TextSink(), path)
+    a._set_save_sink(sink)
+    monkeypatch.setattr(simpledialog, "askstring", lambda *args, **kw: "  Anna ")
+    a._rename_speaker("說話者2")
+    sink.f.close()
+    fixes = [json.loads(ln)["fix"] for ln in path.read_text(encoding="utf-8").splitlines()]
+    assert fixes == [{"rename": "說話者2", "name": "Anna"}]
+    book = SpeakerBook()  # the saved fix line replays to the same name
+    book.apply(fixes[0])
+    assert book.display("說話者2") == "Anna" and a.spk_book.display("說話者2") == "Anna"
+
+
+def test_avatar_box_is_square_and_inside_2212():
+    from tinglongwu.gui.pills import AVATAR_PX, avatar_box
+
+    x0, y0, x1, y1 = avatar_box()
+    assert (x1 - x0) == (y1 - y0) and 0 <= x0 and x1 <= AVATAR_PX and 0 <= y0 and y1 <= AVATAR_PX
