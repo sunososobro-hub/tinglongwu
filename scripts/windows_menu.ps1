@@ -138,14 +138,31 @@ function Test-Vosk {
     if ($d -and (Test-Path "$d")) { $script:voskModel = "$d"; return $true }
     return $false
 }
-$voskOff = $false
-if ($mode -eq "2" -and ($speak -eq "ru" -or ($speak -eq "follow" -and $followLangs -match "ru")) -and -not (Test-Vosk)) {
-    Write-Host (T 'VOSK_LICENSE')
-    $vans = ""
-    try { $vans = Read-Host (T 'ASK_VOSK') } catch { $vans = "" }
-    if ($vans -match '^(y|yes)$') { & $setupExe --vosk-tts-ru }
-    if (-not (Test-Vosk)) { Write-Host (T 'VOSK_OPTIN'); $voskOff = $true }
+# #2269: an installed Piper Russian voice (CC0, `tlwu-setup --piper-engine --piper-ru`) counts as "Russian voice present"
+# too; the speak branches below hand it to the engine auto-pick (reverse args) when the Vosk model is absent.
+$piperRu = ""
+function Test-Piper {
+    $d = & $py -c "from tinglongwu.models import default_piper_ru; d = default_piper_ru(None); print(d or '')" 2>$null
+    if ($d -and (Test-Path "$d")) { $script:piperRu = "$d"; return $true }
+    return $false
 }
+function Test-RuVoice { return ((Test-Vosk) -or (Test-Piper)) }
+$voskOff = $false
+if ($mode -eq "2" -and ($speak -eq "ru" -or ($speak -eq "follow" -and $followLangs -match "ru")) -and -not (Test-RuVoice)) {
+    # neither voice: Piper first (CC0, no licence warning), Vosk (licence not stated upstream) as the alternative
+    $pans = ""
+    try { $pans = Read-Host (T 'ASK_PIPER') } catch { $pans = "" }
+    if ($pans -match '^(y|yes)$') { & $setupExe --piper-engine --piper-ru }
+    if (-not (Test-RuVoice)) {
+        Write-Host (T 'VOSK_LICENSE')
+        $vans = ""
+        try { $vans = Read-Host (T 'ASK_VOSK') } catch { $vans = "" }
+        if ($vans -match '^(y|yes)$') { & $setupExe --vosk-tts-ru }
+        if (-not (Test-RuVoice)) { Write-Host (T 'VOSK_OPTIN'); $voskOff = $true }
+    }
+}
+$ruVosk = Test-Path $voskModel
+$ruModel = if ($ruVosk -or -not $piperRu) { $voskModel } else { $piperRu }   # Vosk wins when both exist, as before
 $hyNote = T 'HY_NOTE'
 # Listen side extras (#42): --glossary when the user glossary folder has .txt files; on CPU with Hy-MT2 installed,
 # ask whether to use it instead of OPUS (tinglongwu.menuopts: questions on stderr, one argument per line on stdout)
@@ -192,7 +209,7 @@ if ($speak -eq "follow") {
     $rev = @("-m", "tinglongwu.reverse.proto", "--mic", "--to", "follow", "--follow-file", $followFile, "--mt", "auto",
              "--follow-langs", $followLangs,
              "--tts-engine", "kokoro", "--tts-python", $kokoroPy, "--tts-model", $kokoroModel,
-             "--vosk-python", $voskPy, "--vosk-model", $voskModel) + $wS
+             "--vosk-python", $voskPy, "--vosk-model", $ruModel) + $wS
     $txt = @()
 } elseif ($speak -eq "ja") {
     # zh->ja and the back-translation ja->zh are both direct Hy-MT2; Kokoro speaks with misaki phonemes
@@ -214,8 +231,12 @@ if ($speak -eq "follow") {
              "--tts-python", $kokoroPy, "--tts-model", $kokoroModel, "--speaker", $kokoroVoice) + $wS
     $txt = @("-m", "tinglongwu.reverse.proto", "--mic", "--no-tts", "--to", "en", "--mt", "auto") + $wS
 } else {
-    $rev = @("-m", "tinglongwu.reverse.proto", "--mic", "--tts-engine", "vosk", "--tts-python", $voskPy,
-             "--tts-model", $voskModel, "--speaker", $voice) + $wS
+    if ($ruVosk -or -not $piperRu) {
+        $rev = @("-m", "tinglongwu.reverse.proto", "--mic", "--tts-engine", "vosk", "--tts-python", $voskPy,
+                 "--tts-model", $voskModel, "--speaker", $voice) + $wS
+    } else {
+        $rev = @("-m", "tinglongwu.reverse.proto", "--mic", "--tts-engine", "piper", "--tts-model", $piperRu) + $wS
+    }
     $txt = @("-m", "tinglongwu.reverse.proto", "--mic", "--no-tts", "--to", "ru") + $wS
     if ($voskOff -and -not $both) { & $py @txt; exit }   # no Russian voice: subtitles only
 }
