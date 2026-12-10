@@ -181,13 +181,25 @@ have_vosk() {
   [ -d "$d" ] && { VOSK_MODEL="$d"; return 0; }
   return 1
 }
+# #2268: an installed Piper Russian voice (CC0, `tlwu-setup --piper-ru`) counts as "Russian voice present" too; the
+# worker takes the model dir from VOSK_MODEL and picks Piper or Vosk itself (--tts-engine auto / ru_engine)
+have_ru_voice() {
+  have_vosk && return 0
+  local d; d="$(python -c "from tinglongwu.models import default_piper_ru; d = default_piper_ru(None); print(d or '')" 2>/dev/null)" || return 1
+  [ -n "$d" ] && [ -d "$d" ] && { VOSK_MODEL="$d"; return 0; }
+  return 1
+}
 VOSK_OFF=0
 if [ "$mode" = "2" ] && { [ "$SPEAK" = "ru" ] || { [ "$SPEAK" = "follow" ] && printf '%s' ",$FOLLOW_LANGS," | grep -q ,ru,; }; }; then
-  if ! have_vosk; then
+  if ! have_ru_voice; then
+    pans=""; read -rp "$(mp M_ASK_PIPER_RU)" pans || pans=""
+    case "$pans" in y|Y|yes|YES|Yes) tlwu-setup --piper-ru || true ;; esac
+  fi
+  if ! have_ru_voice; then
     m M_VOSK_LICENSE
     vans=""; read -rp "$(mp M_ASK_VOSK)" vans || vans=""
     case "$vans" in y|Y|yes|YES|Yes) tlwu-setup --vosk-tts-ru || true ;; esac
-    have_vosk || { m M_VOSK_OPTIN; VOSK_OFF=1; }
+    have_ru_voice || { m M_VOSK_OPTIN; VOSK_OFF=1; }
   fi
 fi
 LISTEN_LANG=(--lang "$L"); [ "$L" = "auto" ] && LISTEN_LANG=(--lang auto --lang-candidates "$CANDS")
@@ -264,7 +276,7 @@ elif [ "$SPEAK" = "en" ]; then
   TXT=(python -m tinglongwu.reverse.proto --mic --no-tts --no-vmic --compute cpu --mt "$SMT" --to en "${W_SPEAK[@]}")
 else
   REV=(python -m tinglongwu.reverse.proto --mic --compute cpu --mt "$SMT"
-       --tts-engine vosk --tts-python "$VOSK_PY" --tts-model "$VOSK_MODEL" --speaker "$VOICE" "${W_SPEAK[@]}")
+       --tts-engine auto --tts-python "$VOSK_PY" --tts-model "$VOSK_MODEL" --speaker "$VOICE" "${W_SPEAK[@]}")
   TXT=(python -m tinglongwu.reverse.proto --mic --no-tts --no-vmic --compute cpu --mt "$SMT" --to ru "${W_SPEAK[@]}")
   [ "$VOSK_OFF" = "1" ] && [ "$BOTH" != "1" ] && exec "${TXT[@]}" "${MG[@]}"   # no Russian voice: subtitles only
 fi
