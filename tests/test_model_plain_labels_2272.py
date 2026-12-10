@@ -19,7 +19,7 @@ def _mk(tmp_path, *sizes):
 def test_plain_labels_when_tech_off(tmp_path):
     labels = core.model_labels(tmp_path, tech=False)
     joined = " | ".join(labels)
-    assert "Fast" in joined and "More accurate" in joined and "Most accurate, after the meeting" in joined
+    assert "Fast" in joined and "More accurate" in joined and "Best, after meeting" in joined
     assert not any("large-v3" in l or "whisper" in l.lower() for l in labels)
 
 
@@ -30,13 +30,14 @@ def test_tech_labels_when_tech_on(tmp_path):
     assert "large-v3-turbo" in labels and not any("download" in l for l in labels)
 
 
-def test_missing_model_shows_download_size_only_in_plain(tmp_path):
+def test_missing_model_has_a_size_note_not_a_long_label(tmp_path):
     _mk(tmp_path, "small")
     plain = core.model_labels(tmp_path, tech=False)
-    assert plain[0] == core._MARK_OK + "Balanced"  # downloaded: check mark, no size note
-    big = next(l for l in plain if l.startswith("Most accurate"))
-    assert "about 3.1 GB to download" in big
-    assert any("about 75 MB to download" in l for l in plain)
+    assert plain[0] == core._MARK_OK + "Balanced"
+    assert max(len(l) for l in plain) <= 26  # the dropdown stays narrow (#886)
+    note = core.model_download_note("Best, after meeting", tmp_path)
+    assert "about" in note and ("GB" in note or "MB" in note)
+    assert core.model_download_note(core._MARK_OK + "Balanced", tmp_path) == ""
 
 
 @pytest.mark.parametrize("tech", [False, True])
@@ -57,7 +58,7 @@ def test_old_saved_labels_and_plain_ids_still_parse():
     assert core.model_from_label(core._MARK_OK + "small") == "small"
     assert core.model_from_label("large-v3-turbo (not downloaded)") == "large-v3-turbo"
     assert core.model_from_label("medium") == "medium"
-    assert core.model_from_label("Fast (about 145 MB to download)") == "base"
+    assert core.model_from_label("Fast") == "base"
 
 
 def test_default_model_mapping_unchanged():

@@ -771,34 +771,38 @@ def drop_cpu_mode_notice(notice: str, status: str) -> str:
 
 
 _MODEL_PLAIN = {  # #2272: plain recognizer wording (tech_labels off); the model ids stay the technical names
-    "tiny": "Fastest, least accurate", "base": "Fast", "small": "Balanced", "medium": "More accurate",
-    "large-v3-turbo": "Very accurate", "large-v3": "Most accurate, after the meeting"}
-_MODEL_MB = {"tiny": 75, "base": 145, "small": 480, "medium": 1500, "large-v3-turbo": 1600, "large-v3": 3100}  # approx. download size
+    "tiny": "Fastest, rough", "base": "Fast", "small": "Balanced", "medium": "More accurate",
+    "large-v3-turbo": "Very accurate", "large-v3": "Best, after meeting"}  # short: the dropdown must stay narrow (#886)
 _MODEL_PLAIN_ID = {v: k for k, v in _MODEL_PLAIN.items()}
-_MODEL_SIZE_RE = re.compile(r" \(about [\d.]+ (?:MB|GB) to download\)")
 
 
-def _model_size_note(m: str) -> str:
-    mb = _MODEL_MB[m]
-    return f" (about {mb / 1000:g} GB to download)" if mb >= 1000 else f" (about {mb} MB to download)"
+def model_download_note(label: str, mdir=None) -> str:
+    """#2272: one line for a picked dropdown entry whose model is not downloaded: its download size before Start;
+    "" when it is on disk or the size is unknown."""
+    from ..models import whisper_installed
+
+    m = model_from_label(label)
+    size = download_size_text(m)
+    if not size or m in whisper_installed(mdir):
+        return ""
+    return f"Not downloaded yet: the next Start downloads it first (about {size})."
 
 
 def model_labels(mdir=None, ram_gb: float | None = None, tech: bool | None = None) -> list[str]:
     """Dropdown entries: downloaded Whisper models first, marked with a check; the rest plain (#739: a missing model
     downloads on the first Start with a progress bar, so the list shows no "not downloaded" state).
     ram_gb (CPU mode, #780): heavy models get a "too heavy for this PC" mark when RAM is below 24 GB.
-    #2272: with the technical switch off the entries are plain words ("Fast" / "More accurate" / ...) and a model that
-    is not downloaded shows its download size; with it on, the technical names as before."""
+    #2272: with the technical switch off the entries are plain words ("Fast" / "More accurate" / ...) (the download size
+    of a missing one is model_download_note); with it on, the technical names as before."""
     from ..hwprobe import too_heavy
     from ..models import whisper_installed
 
     have = whisper_installed(mdir)
     plain = not (tech_labels() if tech is None else tech)
     name = (lambda m: _MODEL_PLAIN[m]) if plain else (lambda m: m)
-    note = (lambda m: "" if m in have else _model_size_note(m)) if plain else (lambda m: "")
     heavy = lambda m: _MARK_HEAVY if too_heavy(m, ram_gb) else ""  # noqa: E731
     return ([_MARK_OK + name(m) + heavy(m) for m in MODELS if m in have]
-            + [name(m) + note(m) + heavy(m) for m in MODELS if m not in have])  # #739: a missing model downloads on the first Start
+            + [name(m) + heavy(m) for m in MODELS if m not in have])  # #739: a missing model downloads on the first Start
 
 
 _ENGINE_DIR = {"hymt": "hymt2-1.8b", "hymt7b": "hymt2-7b"}  # models/<dir> per engine (auto needs no model of its own); #471: no opus
@@ -842,7 +846,7 @@ def model_from_label(label: str) -> str:
     label = label.replace(_MARK_OK, "", 1).replace(_MARK_HEAVY, "")
     for mark in (_MARK_MISSING_OLD, *_MARK_MISSING.values()):  # old saved labels (#739 / #884)
         label = label.replace(mark, "")
-    label = _MODEL_SIZE_RE.sub("", label).strip()  # #2272: the plain download-size note
+    label = label.strip()
     return _MODEL_PLAIN_ID.get(label, label)  # #2272: a plain label maps back to its model id
 
 
