@@ -12,8 +12,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from collections.abc import Callable
 
+from . import speak_langs
+
 OK, WARN, FAIL = "ok", "warn", "FAIL"
-VOICE_LANGS = ("ru", "en", "ja", "zh")
+VOICE_LANGS = speak_langs.voice_codes()
 KOKORO_FILES = ("kokoro-v1.0.int8.onnx", "voices-v1.0.bin")  # keep in sync with tinglongwu_setup.downloader
 
 

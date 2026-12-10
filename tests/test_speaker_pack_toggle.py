@@ -6,13 +6,24 @@ MISSING = dict(pkg_ok=lambda: False, model_ok=lambda d: False)
 PRESENT = dict(pkg_ok=lambda: True, model_ok=lambda d: True)
 
 
-def test_toggle_persists_default_off(tmp_path):
+def test_toggle_persists_default_on(tmp_path):
+    # #2240: default-on after the eval-diarization gate passed 10 of 10; an explicit "off" is kept
     p = tmp_path / "gui.json"
-    assert DEFAULTS["speaker_id"] is False and load_settings(p)["speaker_id"] is False
+    assert DEFAULTS["speaker_id"] is True and load_settings(p)["speaker_id"] is True
     s = load_settings(p)
-    s["speaker_id"] = True
+    s["speaker_id"] = False
     save_settings(s, p)
-    assert load_settings(p)["speaker_id"] is True
+    assert load_settings(p)["speaker_id"] is False
+
+
+def test_toggle_shown_on_only_with_the_model(tmp_path):
+    # #2240: default-on but no speaker pack yet -> the toggle shows off (clicking it offers the download)
+    on = load_settings(tmp_path / "gui.json")
+    assert sp.toggle_shown(on, tmp_path) is False
+    (tmp_path / sp.SPEAKER_DIR).mkdir()
+    (tmp_path / sp.SPEAKER_DIR / sp.MODEL_NAME).write_bytes(b"x")
+    assert sp.toggle_shown(on, tmp_path) is True
+    assert sp.toggle_shown({**on, "speaker_id": False}, tmp_path) is False
 
 
 def test_off_means_no_labeler_even_if_installed(tmp_path):

@@ -113,6 +113,13 @@ def on_toggle(want: bool, mdir, ask, start, ui_lang: str = "en", **kw) -> str:
     return "downloading"
 
 
+def toggle_shown(settings: dict, mdir, model_ok=model_installed) -> bool:
+    """#2240: the toggle's state at window start. speaker_id is default-on, but without the downloaded speaker model
+    nothing is labelled, so the toggle shows off until the pack is there (clicking it offers the download). A file
+    check only: sherpa-onnx is not imported here."""
+    return bool(settings.get("speaker_id")) and model_ok(mdir)
+
+
 def make_labeler(settings: dict, mdir, on_ready=None, factory=None, clusterer=None):
     """The listen-leg labeler, or None. Toggle off -> None WITHOUT importing or loading sherpa / the model."""
     if not settings.get("speaker_id"):

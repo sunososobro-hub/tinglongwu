@@ -9,10 +9,13 @@ Usage:
       (real time, like live audio) and scores the records it wrote.
   python scripts/eval_livelag.py score --jsonl records.jsonl
       Scores an existing --latency-jsonl file.
+  python scripts/eval_livelag.py baseline LOG... [--repo OWNER/REPO]
+      #2236: reads saved eval `low-end-cpu` job logs (file name = run id) and prints a table: run link, CPU model,
+      lag(60), lag(180), growth, p50 / p95 (rules section 20 baseline for the limits).
 
 Lag at T s = T minus the audio position (end of speech) of the newest translated line on screen at T, averaged over
 the 20 s before T (lines come once per segment, so one instant swings by a segment). Lines written untranslated to
-catch up (`mt_skipped`) do not count as translated. Pass: lag at 60 s <= 9.5 s, lag at 180 s no more than 4 s above
+catch up (`mt_skipped`) do not count as translated. Pass: lag at 60 s <= 11 s, lag at 180 s no more than 4.5 s above
 lag at 60 s, and no shown line is a music sound tag ("Music.", "[MUSIC PLAYING]"). Exit 0 pass, 1 fail, 2 error.
 """
 from __future__ import annotations
@@ -20,6 +23,8 @@ from __future__ import annotations
 import argparse
 import json
 import multiprocessing
+import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -31,8 +36,11 @@ sys.path.insert(0, str(ROOT))
 # #2008 / rules section 20: limits = baseline p95 + margin. Baseline: 15 low-end-cpu runs on dev PRs, 2026-11-24 to
 # 11-26 (run links in the #2008 PR): lag at 60 s min 7.31 / max 8.37 / p95 8.37 s; growth lag(180) - lag(60) max 3.27
 # / p95 2.74 s. The old 8.0 s (#1369 Acceptance) sat below the baseline max, so noise failed non-ASR PRs (8.05, 8.07).
-LAG_AT_60_MAX = 9.5  # p95 8.37 + 1.13 s margin
-GROWTH_MAX = 4.0  # p95 2.74 + 1.26 s margin; the field-test bug (#1369) grew ~25 s, so 4 s still catches it
+# #2236: the current build is slower (runner mix: Xeon 6975P-C, EPYC 7763 / 9V45 / 9V74). Baseline: 13 completed
+# low-end-cpu runs on PRs, 2026-12-09 (run links in the #2236 PR): lag at 60 s min 7.31 / p50 8.07 / p95 9.81 / max 10.37 s;
+# growth p50 2.21 / p95 3.32 / max 4.11 s. EPYC 7763 runs peak at 10.37 s, so the 9.5 s limit failed GUI-only PRs.
+LAG_AT_60_MAX = 11.0  # p95 9.81 + 1.19 s margin (the #2008 margin was 1.13 s)
+GROWTH_MAX = 4.5  # p95 3.32 + 1.18 s margin; the field-test bug (#1369) grew ~25 s, so 4.5 s still catches it
 WINDOW_S = 20
 CLIP_S = 180.0
 MUSIC_AT_S, MUSIC_S = 90.0, 8.0
@@ -103,8 +111,53 @@ def report(res: dict) -> str:
     fmt = lambda v: "unavailable" if v is None else f"{v} s"  # noqa: E731
     shown = (f"; median shown after end of speech: source {fmt(res.get('src_shown_s'))}, "
              f"translation {fmt(res.get('mt_shown_s'))}")
+    hw = (f" CPU: {res['cpu_model']}, {res['cpu_cores']} logical cores, {res['busy_cores']} busy core(s)."
+          if "cpu_model" in res else "")
     return (f"Live lag on a busy CPU (#1369): {head}{shown}; {res['lines']} lines, {res['skipped']} shown untranslated "
-            f"to catch up; music-only lines: {len(res['music_lines'])}. {verdict}")
+            f"to catch up; music-only lines: {len(res['music_lines'])}. {verdict}{hw}")
+
+
+LOG_RE = re.compile(r"60 s: ([\d.]+) s, 180 s: ([\d.]+) s.*?(PASS|FAIL).*?CPU: (.+?), (\d+) logical")
+
+
+def parse_log_line(line: str) -> dict | None:
+    """#2236: the numbers of one `report()` line in a CI job log (CPU model, lag at 60 / 180 s, growth); None for
+    any other line."""
+    m = LOG_RE.search(line)
+    if not m:
+        return None
+    l60, lend = float(m.group(1)), float(m.group(2))
+    return {"lag_60": l60, "lag_180": lend, "growth": round(lend - l60, 2), "verdict": m.group(3),
+            "cpu": m.group(4)}
+
+
+def percentile(xs: list[float], q: float) -> float:
+    """Linear-interpolated percentile (q in 0..100), like numpy's default."""
+    xs = sorted(xs)
+    k = (len(xs) - 1) * q / 100
+    lo = int(k)
+    hi = min(lo + 1, len(xs) - 1)
+    return xs[lo] + (xs[hi] - xs[lo]) * (k - lo)
+
+
+def baseline_table(logs: dict[str, str], repo: str = "sunososobro-hub/tinglongwu") -> str:
+    """Markdown table over {run id: log text}: one row per run with a report line, then p50 / p95."""
+    rows = []
+    for run_id, text in logs.items():
+        for line in text.splitlines():
+            rec = parse_log_line(line)
+            if rec:
+                rows.append((run_id, rec))
+                break
+    out = ["| run | CPU | lag(60) s | lag(180) s | growth s | verdict |", "|---|---|---|---|---|---|"]
+    for run_id, r in rows:
+        out.append(f"| https://github.com/{repo}/actions/runs/{run_id} | {r['cpu']} | {r['lag_60']} | "
+                   f"{r['lag_180']} | {r['growth']} | {r['verdict']} |")
+    if rows:
+        for name, q in (("p50", 50), ("p95", 95)):
+            vals = [percentile([r[k] for _, r in rows], q) for k in ("lag_60", "lag_180", "growth")]
+            out.append(f"| {name} ({len(rows)} runs) | | {vals[0]:.2f} | {vals[1]:.2f} | {vals[2]:.2f} | |")
+    return "\n".join(out)
 
 
 def build(data_dir, out, clip_s: float = CLIP_S) -> Path:
@@ -134,6 +187,26 @@ def build(data_dir, out, clip_s: float = CLIP_S) -> Path:
     audio = np.concatenate(parts)[: int(clip_s * SR)]
     sf.write(str(out), audio, SR)
     return Path(out)
+
+
+def cpu_info(cpuinfo_path: str = "/proc/cpuinfo") -> dict:
+    """#2208: which runner hardware produced the numbers (CPU model + logical cores), for the limit decision."""
+    model = None
+    cores = 0
+    try:
+        for line in Path(cpuinfo_path).read_text("utf-8", errors="replace").splitlines():
+            key, _, val = line.partition(":")
+            key = key.strip()
+            if key == "model name" and model is None:
+                model = val.strip()
+            elif key == "processor":
+                cores += 1
+    except OSError:
+        pass
+    if model is None:
+        import platform
+        model = platform.processor() or platform.machine() or "unknown"
+    return {"cpu_model": model, "cpu_cores": cores or os.cpu_count() or 0}
 
 
 def _spin():
@@ -174,7 +247,7 @@ def run(a) -> int:
             return 2
         records = load_jsonl(jsonl)
     res = score(records, a.clip)
-    res.update({"busy_cores": a.busy, "cmd": cmd})
+    res.update({"busy_cores": a.busy, "cmd": cmd, **cpu_info()})
     Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=1), "utf-8")
     print(report(res))
     return 0 if res["pass"] else 1
@@ -195,6 +268,9 @@ def main(argv=None) -> int:
     r.add_argument("--busy", type=int, default=1, help="background cores kept busy (default 1)")
     r.add_argument("--clip", type=float, default=CLIP_S)
     r.add_argument("--out", default="livelag.json")
+    t = sub.add_parser("baseline")
+    t.add_argument("logs", nargs="+", help="saved job logs, file stem = run id")
+    t.add_argument("--repo", default="sunososobro-hub/tinglongwu")
     s = sub.add_parser("score")
     s.add_argument("--jsonl", required=True)
     s.add_argument("--clip", type=float, default=CLIP_S)
@@ -204,6 +280,9 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "run":
         return run(a)
+    if a.cmd == "baseline":
+        print(baseline_table({Path(f).stem: Path(f).read_text("utf-8", errors="replace") for f in a.logs}, a.repo))
+        return 0
     res = score(load_jsonl(a.jsonl), a.clip)
     print(report(res))
     return 0 if res["pass"] else 1

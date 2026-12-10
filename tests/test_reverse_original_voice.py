@@ -1,12 +1,16 @@
-"""#2104: --original-voice N mixes the real microphone into tlwu_sink at N% (voice-over), Linux virtual mic only."""
+"""#2104 / #24: --original-voice N mixes the real microphone under the translation (voice-over): Linux pactl loopback into tlwu_sink, Windows / macOS in-process MicMix into the virtual cable."""
 import os
+import queue
 import subprocess
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from tinglongwu.reverse import proto, vmic
+from tinglongwu.reverse.player import MicMix, Player
 from tinglongwu.reverse.args import build_parser
 
 COMMON = Path(__file__).resolve().parent.parent / "scripts" / "tlwu_common.sh"
@@ -89,9 +93,80 @@ def test_original_voice_volume_failure_rolls_back():
 def test_original_voice_skip_reasons():
     assert vmic.original_voice_skip_reason(0, True, True, True) is None
     assert vmic.original_voice_skip_reason(25, True, True, True) is None
-    for linux, vm in ((False, False), (True, False)):  # Windows / macOS, or --no-vmic / --device
-        assert "Linux virtual-mic only" in vmic.original_voice_skip_reason(25, linux, vm, True)
+    for linux, vm in ((False, False), (True, False)):  # Windows / macOS on speakers, or --no-vmic / --device
+        assert "needs the virtual mic" in vmic.original_voice_skip_reason(25, linux, vm, True)
     assert "--mic" in vmic.original_voice_skip_reason(25, True, True, False)
+    # #24: Windows / macOS with VB-CABLE / BlackHole 16ch mix in-process; Linux keeps needing tlwu_mic
+    assert vmic.original_voice_skip_reason(25, False, False, True, virtual_out=True) is None
+    assert "--mic" in vmic.original_voice_skip_reason(25, False, False, False, virtual_out=True)
+    assert vmic.original_voice_skip_reason(25, True, False, True, virtual_out=True) is not None
+
+
+@pytest.mark.parametrize("platform,device", [("win32", "CABLE Input (VB-Audio Virtual Cable)"),
+                                             ("darwin", "BlackHole 16ch")])
+def test_original_voice_mixes_in_process_on_windows_macos(monkeypatch, capsys, platform, device):
+    monkeypatch.setattr(vmic.sys, "platform", platform)
+    a, vm = _args(device=device, preview_device=None, out_sr=48000), []
+    assert proto._start_original_voice(a, vm, False, True, factory=_OV)
+    assert vm == [] and isinstance(a.mic_mix, MicMix) and a.mic_mix.gain == 0.25  # no pactl loopback
+    assert "25%" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("device,preview", [("Speakers (Realtek)", None), ("CABLE Input", "Headphones")])
+def test_original_voice_never_mixed_into_audible_output(monkeypatch, capsys, device, preview):
+    monkeypatch.setattr(vmic.sys, "platform", "win32")
+    a = _args(device=device, preview_device=preview)
+    assert not proto._start_original_voice(a, [], False, True, factory=_OV)
+    assert not hasattr(a, "mic_mix") and "ignored" in capsys.readouterr().out
+
+
+def test_micmix_resamples_scales_and_caps_backlog():
+    m = MicMix(50, out_sr=48000, backlog_s=0.3)
+    m.feed(np.full(1600, 0.4, np.float32))  # 0.1 s at 16 kHz -> 4800 samples at 48 kHz
+    got = m.take(6000)
+    assert np.allclose(got[100:4700], 0.2, atol=1e-3) and np.all(got[4800:] == 0)  # silence when the mic is behind
+    for _ in range(10):  # 1 s fed, nothing read: only the newest 0.3 s is kept
+        m.feed(np.full(1600, 0.4, np.float32))
+    assert len(m.take(48000).nonzero()[0]) <= int(48000 * 0.3)
+
+
+class _Gate:
+    def __init__(self):
+        self.ended = 0
+
+    def end(self):
+        self.ended += 1
+
+
+def _mixed_player(mix, ch=1):
+    p = Player.__new__(Player)
+    p.out_sr, p.ch, p.mix, p.q, p.gate, p._abort = 1000, ch, mix, queue.Queue(), _Gate(), threading.Event()
+    return p
+
+
+def test_mixed_player_adds_tts_on_top_of_mic_and_plays_queue_before_stopping():
+    mix = MicMix(10, out_sr=1000)
+    mix.feed(np.full(1000, 1.0, np.float32), sr=1000)  # 0.3 s backlog cap -> 300 samples of 0.1
+    p = _mixed_player(mix)
+    p.q.put(np.full(150, 0.5, np.float32))
+    p.q.put(None)
+    blocks = []
+    p._mixed_loop(lambda b: blocks.append(b[:, 0].copy()))
+    out = np.concatenate(blocks)
+    assert np.allclose(out[:100], 0.6)  # block 1 (PLAY_BLOCK_S = 100 samples): TTS 0.5 + mic 0.1
+    assert np.allclose(out[100:150], 0.6) and np.allclose(out[150:200], 0.1)  # TTS ends mid-block, mic goes on
+    assert p.gate.ended == 1 and len(out) == 200  # the sentinel ends the stream after the queued piece
+
+
+def test_mixed_player_abort_drops_queue_and_releases_gate():
+    p = _mixed_player(MicMix(25, out_sr=1000))
+    p.q.put(np.zeros(500, np.float32))
+    p.q.put(np.zeros(500, np.float32))
+    p._abort.set()
+    p.q.put(None)
+    played = []
+    p._mixed_loop(played.append)
+    assert played == [] and p.gate.ended == 2 and p.q.empty()
 
 
 class _OV:

@@ -128,15 +128,19 @@ def step_times(translator) -> str:
 def _record(item, t_shown: float) -> dict:
     """#323: one latency record for a final line from its MT queue item and the time it was shown."""
     text, lang, _ep, released = item[:4]
-    eos, cut, asr_done = item[6]
+    eos, cut, asr_done = item[6][:3]
+    diag = item[6][3] if len(item[6]) > 3 else None  # #2123 --stream: the final ASR section's lock / contention
     r = lambda v: round(v, 3)  # noqa: E731
-    return {"vad": r(cut - eos), "asr": r(asr_done - cut), "merge": r(released - asr_done),
-            "mt": r(t_shown - released), "total": r(t_shown - eos),
-            "t_source_shown": None if item[7] is None else r(item[7] - eos),
-            # #1532: ASR result -> source line handed to a sink that shows it (target <= 100 ms), None otherwise.
-            # Handoff time: the GUI draws it on its next poll (POLL_MS = 50), which this field does not include.
-            "src_shown_ms": None if item[7] is None else round(max(0.0, item[7] - asr_done) * 1000),
-            "lang": lang, "text": text}
+    out = {"vad": r(cut - eos), "asr": r(asr_done - cut), "merge": r(released - asr_done),
+           "mt": r(t_shown - released), "total": r(t_shown - eos),
+           "t_source_shown": None if item[7] is None else r(item[7] - eos),
+           # #1532: ASR result -> source line handed to a sink that shows it (target <= 100 ms), None otherwise.
+           # Handoff time: the GUI draws it on its next poll (POLL_MS = 50), which this field does not include.
+           "src_shown_ms": None if item[7] is None else round(max(0.0, item[7] - asr_done) * 1000),
+           "lang": lang, "text": text}
+    if diag:  # part of "asr": waited on a draft ASR pass / final ASR call / draft MT running during that call
+        out.update(asr_lock_wait=r(diag["wait"]), asr_call=r(diag["held"]), asr_draft_mt=r(diag["other_draft"]))
+    return out
 
 
 def sink_shows_source(sink) -> bool:
@@ -346,8 +350,8 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                     missing.add((lang, tgt))
                     print(f"tlwu: {e}", file=sys.stderr)
                 tr = Translation(None, _msg("mt_pair_missing", src=lang, tgt=tgt))
-            if tr is None:  # the engine echoed the source twice
-                tr = Translation(None, _msg("mt_untranslated"))
+            if tr is None:  # the engine echoed the source twice (#2223: no placeholder text, the source line is shown)
+                tr = Translation(None, "")
             dt = time.monotonic() - t0
             steps = step_times(mt)
         say(f"latency: mt {dt * 1000:.0f} ms{steps} (waited {(t0 - queued) * 1000:.0f} ms in queue)")
@@ -608,6 +612,12 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                     queued_s[0] += len(tail) / SAMPLE_RATE
             last_asr[0] = time.monotonic() - t0
             marks = (t_eos, t_cut, t0 + last_asr[0])
+            fin = getattr(draft, "last_final", None) if draft is not None else None
+            diag = fin.get("asr") if isinstance(fin, dict) else None
+            if diag:  # #2123 diagnosis: final ASR blocked on the draft lock vs slowed by a draft MT running meanwhile
+                marks += (diag,)
+                say(f"latency: asr lock wait {diag['wait'] * 1000:.0f} ms, call {diag['held'] * 1000:.0f} ms,"
+                    f" draft mt {diag['other_draft'] * 1000:.0f} ms during it")
             last_len[0] = len(seg) / SAMPLE_RATE
             if not audio_clock:  # #1247: a budget-cut call counts with the audio it decoded (its tail comes next)
                 cut = len(tail) / SAMPLE_RATE if tail is not None and len(tail) else 0.0

@@ -134,9 +134,12 @@ def test_merge_dedupes_vad_overlap():
     m2 = SentenceMerger()
     m2.add("Всё серая зима.", "ru", 0)  # overlap across an already-emitted sentence boundary
     assert texts(m2.add("серая зима и снег.", "ru", 1)) == ["и снег."]
-    m3 = SentenceMerger()  # one-word repeat is kept (min_overlap=2)
+    m3 = SentenceMerger()  # #2224: a one-word (>= 3 letters) repeat at the seam is shown once
     m3.add("очень", "ru", 0)
-    assert texts(m3.add("очень хорошо.", "ru", 1)) == ["очень очень хорошо."]
+    assert texts(m3.add("очень хорошо.", "ru", 1)) == ["очень хорошо."]
+    m4 = SentenceMerger(seam_word=0)  # seam_word=0 restores the old behaviour: the repeat is kept
+    m4.add("очень", "ru", 0)
+    assert texts(m4.add("очень хорошо.", "ru", 1)) == ["очень очень хорошо."]
 
 
 def test_merge_language_change_flushes():
@@ -253,9 +256,9 @@ def test_join_dedupes_single_word_after_forced_cut():
     m = SentenceMerger()
     m.add("нужна австралийскую...", "ru", 0, forced_cut=True)
     assert texts(m.add("австралийскую визу.", "ru", 1)) == ["нужна австралийскую визу."]
-    m2 = SentenceMerger()  # without a cut a single repeated word is kept
+    m2 = SentenceMerger()  # #2224: without a cut a single repeated word (>= 3 letters) at the seam is dropped too
     m2.add("очень", "ru", 0)
-    assert texts(m2.add("очень хорошо.", "ru", 1)) == ["очень очень хорошо."]
+    assert texts(m2.add("очень хорошо.", "ru", 1)) == ["очень хорошо."]
 
 
 def test_zh_convert_keeps_tongguo_zhichi_but_taiwan_terms():

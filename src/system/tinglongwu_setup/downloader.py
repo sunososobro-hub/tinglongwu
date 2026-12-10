@@ -28,6 +28,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from . import setupmsg
+
 
 def _repo_root() -> Path:
     """Repo root in a source checkout (nearest parent holding pyproject.toml), else the frozen app dir."""
@@ -127,11 +129,11 @@ def pin_or_verify(man: dict, key: str, d: Path, source: dict, pin_files: dict | 
         if man[key]["files"] != files:
             bad = [k for k in set(files) | set(man[key]["files"])
                    if files.get(k) != man[key]["files"].get(k)]
-            sys.exit(f"SHA256 MISMATCH for {key}: {bad[:5]} - refusing. Delete {d} to re-download.")
-        print(f"verified {key} ({len(files)} files)")
+            sys.exit(setupmsg.t("i18n_setup_dl", "dl_mismatch_local", key=key, bad=bad[:5], path=d))
+        print(setupmsg.t("i18n_setup_dl", "dl_verified", key=key, n=len(files)))
     else:
         man[key] = {**source, "files": files}
-        print(f"pinned {key} ({len(files)} files)")
+        print(setupmsg.t("i18n_setup_dl", "dl_pinned", key=key, n=len(files)))
 
 
 MANUAL_INSTALL_DOC = "https://github.com/sunososobro-hub/tinglongwu/blob/dev/docs/install.md#manual-model-install"
@@ -149,7 +151,7 @@ def resolve_hf(man: dict, key: str, repo: str) -> tuple[str, str, dict | None]:
         return pin["repo"], pin["revision"], pin["files"]
     from huggingface_hub import HfApi
 
-    print(f"WARNING: {key} is not in the committed pin manifest; pinning to the current HF revision on first use.")
+    print(setupmsg.t("i18n_setup_dl", "dl_warn_unpinned_hf", key=key))
     return repo, man.get(key, {}).get("revision") or HfApi().model_info(repo).sha, None
 
 
@@ -208,7 +210,7 @@ def get_whisper_cpp(man, mdir, size, fetch=None, pins=None):
         dest.unlink()
         sys.exit(f"SHA256 MISMATCH vs committed pin for {key}: {fname} - refusing (deleted; re-run to download again).")
     man[key] = {"repo": pin["repo"], "revision": pin["revision"], "files": {fname: got}}
-    print(f"verified {key}")
+    print(setupmsg.t("i18n_setup_dl", "dl_verified_one", key=key))
 
 
 def extract_argos(z: Path, dest: Path, work: Path) -> None:
@@ -241,8 +243,7 @@ def get_pair(man, mdir, pair, allow_unpinned=False):
                  f"index. Re-run with --allow-unpinned to pin-on-first-download anyway.")
     url = pin["url"] if pin else man.get(key, {}).get("url")
     if not pin:
-        print(f"WARNING: {key} is not in the committed pin manifest; trusting the mutable Argos index "
-              f"(pin-on-first-download only).")
+        print(setupmsg.t("i18n_setup_dl", "dl_warn_unpinned_argos", key=key))
     if not url:
         with _open(ARGOS_INDEX) as r:
             index = json.load(r)
@@ -347,7 +348,7 @@ def get_gguf(man, mdir, name, repo, fname, extras=()):
             try:
                 snapshot_download(src["repo"], revision=src["revision"], local_dir=str(dest), allow_patterns=missing)
             except Exception as e:  # noqa: BLE001 - a missing license file must not break an installed model
-                print(f"WARNING: could not fetch {missing} for {name}: {e}")
+                print(setupmsg.t("i18n_setup_dl", "dl_warn_fetch", missing=missing, name=name, err=e))
     pin_or_verify(man, name, dest, {k: src[k] for k in ("repo", "revision")}, pf, skip=tuple(extras))
 
 
@@ -374,7 +375,7 @@ def get_vosk_tts_ru(man, mdir, opener=_open):
     dest = mdir / VOSK_TTS_RU
     if dest.exists() and VOSK_TTS_RU in man:
         return pin_or_verify(man, VOSK_TTS_RU, dest, {})
-    print(f"WARNING: {VOSK_TTS_RU} has no committed pin; trusting {VOSK_TTS_RU_URL} (pin-on-first-download only).")
+    print(setupmsg.t("i18n_setup_dl", "dl_warn_vosk_nopin", key=VOSK_TTS_RU, url=VOSK_TTS_RU_URL))
     with tempfile.TemporaryDirectory() as tmp:
         z, work = Path(tmp) / "m.zip", Path(tmp) / "x"
         with opener(VOSK_TTS_RU_URL, 600) as r, open(z, "wb") as f:
@@ -406,9 +407,9 @@ def ensure_vosk_tts(find=None, run=None) -> bool:
     if find("vosk_tts") is not None:
         return True
     run = run or (lambda cmd: subprocess.call(cmd))
-    print(f"installing {VOSK_TTS_PIP} (Russian voice engine) into {sys.executable}")
+    print(setupmsg.t("i18n_setup_dl", "dl_vosk_installing", pip=VOSK_TTS_PIP, python=sys.executable))
     if run([sys.executable, "-m", "pip", "install", VOSK_TTS_PIP]) != 0:
-        print(f"WARNING: pip install {VOSK_TTS_PIP} failed; run it yourself, else speak mode shows subtitles only")
+        print(setupmsg.t("i18n_setup_dl", "dl_vosk_pip_fail", pip=VOSK_TTS_PIP))
         return False
     return True
 
@@ -462,7 +463,7 @@ def _get_piper(man, mdir, name, files):
         pf = (load_pins()["models"].get(name) or {}).get("files")
     missing = [f for f in files if not (dest / f).is_file()]
     if missing:
-        sys.exit(f"{name}: download incomplete, missing {missing}")
+        sys.exit(setupmsg.t("i18n_setup_dl", "dl_incomplete", name=name, missing=missing))
     pin_or_verify(man, name, dest, {k: src[k] for k in ("repo", "revision")}, pf)
 
 
@@ -485,17 +486,16 @@ def get_kokoro(man, mdir, opener=_open):
         if f.is_file() and f.stat().st_size == size and sha256(f) == sha:
             continue
         if f.exists():
-            print(f"{name}: size/SHA256 does not match the pin, downloading it again")
+            print(setupmsg.t("i18n_setup_dl", "dl_redownload", name=name))
             f.unlink()
         part = f.with_name(name + ".part")
-        print(f"downloading {name} (~{size // 1_000_000} MB)")
+        print(setupmsg.t("i18n_setup_dl", "dl_downloading", name=name, mb=size // 1_000_000))
         with opener(f"{KOKORO_BASE}/{name}", 600) as r, open(part, "wb") as out:
             shutil.copyfileobj(r, out)
         got = part.stat().st_size
         if got != size or sha256(part) != sha:
             part.unlink()
-            sys.exit(f"SHA256 MISMATCH vs committed pin for {name} ({got} bytes, expected {size}) - deleted, "
-                     f"refusing. Check your connection and run setup again.")
+            sys.exit(setupmsg.t("i18n_setup_dl", "dl_mismatch_pin", name=name, got=got, size=size))
         part.replace(f)
     pin_or_verify(man, KOKORO_DIR, dest, {"url": KOKORO_BASE}, KOKORO_PINS)
 
@@ -530,14 +530,13 @@ def get_speaker_model(man, mdir, opener=_open, files=None):
         if f.exists():
             f.unlink()
         part = f.with_name(name + ".part")
-        print(f"downloading {name} (~{size // 1_000_000} MB)")
+        print(setupmsg.t("i18n_setup_dl", "dl_downloading", name=name, mb=size // 1_000_000))
         with opener(f"{SPEAKER_BASE}/{name}", 600) as r, open(part, "wb") as out:
             shutil.copyfileobj(r, out)
         got = part.stat().st_size
         if got != size or sha256(part) != sha:
             part.unlink()
-            sys.exit(f"SHA256 MISMATCH vs committed pin for {name} ({got} bytes, expected {size}) - deleted, "
-                     f"refusing. Check your connection and run setup again.")
+            sys.exit(setupmsg.t("i18n_setup_dl", "dl_mismatch_pin", name=name, got=got, size=size))
         part.replace(f)
     pin_or_verify(man, SPEAKER_DIR, dest, {"url": SPEAKER_BASE}, {n: h for n, (_, h) in files.items()})
 
@@ -579,7 +578,7 @@ def get_speaker_pylib(mdir, opener=_open, tag=None, wheels=None, core=None):
     core = SPEAKER_CORE_WHEEL if core is None else core
     tag = tag or f"cp{sys.version_info.major}{sys.version_info.minor}"
     if tag not in wheels:
-        sys.exit(f"no pinned sherpa-onnx wheel for Python {tag} (win_amd64)")
+        sys.exit(setupmsg.t("i18n_setup_dl", "dl_no_wheel", tag=tag))
     dest = mdir / SPEAKER_DIR / "pylib"
     marker = dest / ".pins"
     pins = f"{wheels[tag][2]} {core[2]}"
@@ -592,7 +591,7 @@ def get_speaker_pylib(mdir, opener=_open, tag=None, wheels=None, core=None):
     got = []
     for name, size, sha, base in (wheels[tag], core):
         f = tmp / name
-        print(f"downloading {name} (~{size // 1_000_000} MB)")
+        print(setupmsg.t("i18n_setup_dl", "dl_downloading", name=name, mb=size // 1_000_000))
         with opener(base + name, 600) as r, open(f, "wb") as out:
             shutil.copyfileobj(r, out)
         if f.stat().st_size != size or sha256(f) != sha:
@@ -680,8 +679,8 @@ def main(argv=None) -> int:
                 f = mdir / WHISPER_CPP_DIR / fname
                 pf = (pins["models"].get(key) or man[key])["files"]
                 if not f.is_file() or sha256(f) != pf.get(fname):
-                    sys.exit(f"SHA256 MISMATCH for {key}: ['{fname}'] - refusing. Delete {f} to re-download.")
-                print(f"verified {key} (1 files)")
+                    sys.exit(setupmsg.t("i18n_setup_dl", "dl_mismatch_local", key=key, bad=[fname], path=f))
+                print(setupmsg.t("i18n_setup_dl", "dl_verified", key=key, n=1))
                 continue
             d = mdir / ("opus/" + key[5:] if key.startswith("opus-") else key)
             pf = (pins["models"].get(key) or pins["argos"].get(key) or {}).get("files")

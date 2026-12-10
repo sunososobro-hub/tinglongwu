@@ -52,7 +52,7 @@ def test_run_setup_check_reports_a_crashing_probe():
 
 
 def test_doctor_lang_follows_the_source_language():
-    assert [core.doctor_lang(x) for x in ("ru", "en", "ja", "auto", "de", None)] == ["ru", "en", "ja", "ru", "ru", "ru"]
+    assert [core.doctor_lang(x) for x in ("ru", "en", "ja", "auto", "de", None)] == ["ru", "en", "ja", "ru", "de", "ru"]
 
 
 def test_check_setup_runs_real_doctor_probes_on_an_empty_models_dir(tmp_path, monkeypatch):

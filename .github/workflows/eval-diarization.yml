@@ -5,6 +5,10 @@ name: eval-diarization
 # meeting turns; scripts/eval_diarization.py feeds them in order through the SpeakerLabeler that `tlwu --speakers`
 # uses (shipped CAM++ model) and fails when the labels a user sees are more than 1.5x the real speakers.
 # Runs on GitHub-hosted CPU runners because the cloud agent sandbox cannot reach openslr or the model host.
+# #2240 (#2234 child 3): a second report runs scripts/bench_speaker_options.py on two public VCTK TTS voices
+# (sherpa-onnx tts-models/vits-vctk, CC-BY-4.0, SHA256-pinned below) and prints accuracy, labels/speakers, embed p50
+# at 1 thread on one core and the default-on gate verdict from docs/speaker-recognition.md. Report only: the gate
+# never fails the job until 10 baseline runs exist (rules section 20).
 # Only runs when this workflow, the clustering / embedding code or the eval scripts change, or by hand.
 on:
   pull_request:
@@ -13,12 +17,18 @@ on:
       - .github/workflows/eval-diarization.yml
       - scripts/eval_diarization.py
       - scripts/bench/diarization_clip.py
+      - scripts/bench_speaker_options.py
       - src/core/tinglongwu/speakers.py
       - src/core/tinglongwu/speaker_embed.py
       - requirements/requirements-speaker.txt
       - src/system/tinglongwu_setup/manifest.json
       - src/system/tinglongwu_setup/downloader.py
   workflow_dispatch:
+    inputs:
+      runs:
+        description: "Repeat the job N times (1-10) on separate runners: the rules section 20 baseline for #2240"
+        required: false
+        default: "1"
 
 permissions:
   contents: read
@@ -32,9 +42,33 @@ env:
   PYTHONUTF8: "1"
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      runs: ${{ steps.runs.outputs.runs }}
+    steps:
+      # #2240: workflow_dispatch runs=N -> matrix [1..N] so one dispatch yields the 10 baseline runs (rules section 20);
+      # pull_request and an empty input -> one run.
+      - id: runs
+        env:
+          RUNS: ${{ inputs.runs }}
+        run: |
+          n="${RUNS:-1}"
+          case "$n" in ''|*[!0-9]*) echo "::error::runs must be 1-10, got '$n'"; exit 1;; esac
+          n=$((10#$n))
+          if [ "$n" -lt 1 ] || [ "$n" -gt 10 ]; then echo "::error::runs must be 1-10, got $n"; exit 1; fi
+          echo "runs=[$(seq -s, 1 "$n")]" >> "$GITHUB_OUTPUT"
+
   labels:
+    needs: plan
+    name: labels (run ${{ matrix.run }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ${{ fromJSON(needs.plan.outputs.runs) }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -76,20 +110,48 @@ jobs:
           python scripts/eval_diarization.py clip clip/labels.csv --model-dir "$TLWU_MODELS" \
             --png diarization_eval.png --max-label-ratio 1.5 --min-speakers 8 \
             --dump-embeddings embeddings.npz --sweep | tee report.txt
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: vits-vctk
+          key: eval-diarization-vits-vctk-${{ env.VCTK_SHA256 }}
+        env:
+          VCTK_SHA256: 4f0a02db66914b3760b144cebc004e65dd4d1aeef43379f2b058849e74002490
+      - name: Public TTS voices (VCTK, pinned)
+        if: always()
+        env:
+          VCTK_URL: https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-vctk.tar.bz2
+          VCTK_SHA256: 4f0a02db66914b3760b144cebc004e65dd4d1aeef43379f2b058849e74002490
+        run: |
+          if [ ! -f vits-vctk/tokens.txt ]; then
+            curl -fsSL --retry 3 -o vits-vctk.tar.bz2 "$VCTK_URL"
+            echo "$VCTK_SHA256  vits-vctk.tar.bz2" | sha256sum -c -
+            tar xjf vits-vctk.tar.bz2 && rm vits-vctk.tar.bz2
+          fi
+      - name: Synthetic two-speaker report (report only)
+        if: always()
+        run: |
+          set -o pipefail
+          taskset -c 0 python scripts/bench_speaker_options.py --tts-dir vits-vctk --sids 0,10 --threads 1 \
+            --model "$TLWU_MODELS/speaker/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx" \
+            --cache tts-clips --json synth.json --gate | tee synth.txt
       - name: Summary
         if: always()
         run: |
-          { echo "## Speaker labels (#1256)"; echo; echo '```'
+          { echo "## Speaker labels (#1256), run ${{ matrix.run }}"; echo; echo '```'
             if [ -f report.txt ]; then cat report.txt; else echo "no report"; fi
-            echo '```'
+            echo '```'; echo
+            echo "## Synthetic two-speaker set, VCTK TTS voices 0,10 (#2240, report only)"; echo
+            if [ -f synth.txt ]; then cat synth.txt; else echo "no report"; fi
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: diarization-eval
+          name: diarization-eval-${{ matrix.run }}
           path: |
             report.txt
             clip/labels.csv
             diarization_eval.png
             embeddings.npz
+            synth.txt
+            synth.json
           if-no-files-found: warn

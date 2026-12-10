@@ -11,9 +11,10 @@ import queue
 import threading
 from pathlib import Path
 
+from . import speak_langs
 from .sink import Result, Sink, pass_source
 
-VOICE_LANGS = ("zh", "en", "ja", "ru", "de")  # built-in voices: Kokoro (zh/en/ja), Piper dmitri (ru, CC0), Piper thorsten (de)
+VOICE_LANGS = speak_langs.voice_codes()  # built-in voices: Kokoro (zh/en/ja), Piper dmitri (ru, CC0), Piper thorsten (de)
 # Outputs that feed a capture path or are not a real speaker: TTS played there is recorded again (feedback loop).
 _LOOP_DEVICES = ("cable input", "cable output", "vb-audio", "blackhole", "tlwu_sink", "tlwu_mic", "multi-output",
                  "aggregate", "monitor of", "loopback")

@@ -63,9 +63,9 @@ def test_builtin_mt_entry_keeps_its_translation_and_becomes_a_hotword():
     for e in base.entries:
         e.asr_hint = False
     g = glossary.add_hotwords(base, glossary.load_default_hotwords("ru"))
-    cpu = [e for e in g.entries if "CPU" in e.sources]
-    assert len(cpu) == 1 and cpu[0].target == "處理器" and cpu[0].asr_hint
-    assert "kernel" not in g.hotwords() and "CPU" in g.hotwords()
+    cpu = [e for e in g.entries if "CPU" in e.sources and e.mt_hint]  # #2228: the default hotword sits beside it
+    assert len(cpu) == 1 and cpu[0].target == "處理器"
+    assert "kernel" not in g.hotwords() and g.hotwords().split(", ").count("CPU") == 1
     assert base.entries[0].asr_hint is False  # the loaded built-in list is not changed in place
 
 
@@ -165,3 +165,21 @@ class _Audio(dict):
 
     def __len__(self):
         return 16000
+
+
+def test_builtin_glossary_keeps_default_acronym_hotwords_2228():
+    """#2228: a built-in pair entry sharing a spelling with a default hotword must not replace the acronym."""
+    from tinglongwu import cli
+
+    a = SimpleNamespace(lang="ru", to="zh-TW", face_to_face=None, term_scenario=None, zh_variant=None)
+    merged = cli.merge_builtin_terms(None, a)
+    g = glossary.with_default_hotwords(merged, "ru", env=ON)
+    assert g.hotwords() == glossary.load_default_hotwords("ru").hotwords()
+    ram = [e for e in merged.entries if _is_ram(e)]
+    if ram:  # the MT entry keeps its translation
+        kept = [e for e in g.entries if e.mt_hint and _is_ram(e)]
+        assert kept and all(e.target for e in kept)
+
+
+def _is_ram(e):
+    return any(s.lower() == "ram" or "оперативная память" in s.lower() for s in e.sources)

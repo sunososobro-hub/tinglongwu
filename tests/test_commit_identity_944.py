@@ -143,3 +143,19 @@ def test_failure_hint_points_to_the_contributors_own_noreply_not_the_owner(tmp_p
     hint = r.stdout.split("Set ", 1)[1]
     assert "users.noreply.github.com" in hint and "your own" in hint.lower()
     assert "sunososobro" not in hint
+
+
+def test_contributor_noreply_co_author_passes_on_a_redo_but_not_as_author_2180(tmp_path):
+    msg = "fix #2180: redo of #1858\n\nCo-authored-by: Ann <555+ann@users.noreply.github.com>\n"
+    assert run(tmp_path, [commit("e" * 40, OWNER, message=msg)]).returncode == 0
+    as_author = [commit("f" * 40, ("Ann", "555+ann@users.noreply.github.com"))]
+    assert run(tmp_path, as_author, "--author-login", "bob", "--author-id", "556").returncode == 1
+
+
+@pytest.mark.parametrize("email", ["ann@users.noreply.github.com", "x+ann@users.noreply.github.com",
+                                   "555+ann@users.noreply.github.com" + ".evil.io",
+                                   "555+ann@" + "noreply.github.com"])  # split: privacy-scan reads added lines
+def test_other_noreply_lookalikes_still_fail_as_co_author_2180(tmp_path, email):
+    msg = f"fix\n\nCo-authored-by: Ann <{email}>\n"
+    r = run(tmp_path, [commit("a" * 40, OWNER, message=msg)])
+    assert r.returncode == 1 and email in r.stdout

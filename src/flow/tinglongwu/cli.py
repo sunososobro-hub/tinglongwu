@@ -165,6 +165,9 @@ def parse_args(argv=None):
                    help="#1689: with --builtin-glossary, also use the built-in term files (data/terms/*.tsv) of this "
                         "scenario, e.g. tech, for the --lang -> --to pair (default: tech for a Russian "
                         "source (#1799), else only files marked for every scenario; `none` = only the latter)")
+    p.add_argument("--asr-scenario-terms", action="store_true", dest="asr_scenario_terms",
+                   help="#2221 (experimental): with --builtin-glossary, scenario terms heard in recent lines also "
+                        "become Whisper hotwords (length-capped), not only MT hints")
     p.add_argument("--glossary", metavar="PATH",
                    help="topic glossary: a UTF-8 .txt file or a folder of .txt files, one entry per line "
                         "`source = target` (`#` comments; a line without `=` is a plain hint term). Source terms "
@@ -706,7 +709,7 @@ def check_voice_listen(a, platform: str | None = None, outputs=_output_names) ->
 
 
 def run_session(a, sink=None, draft_factory=None, stop=None, status=None, notice=None, cpu_line=None,
-                labeler_factory=None, on_topic=None, backlog_line=None, mt_wait_line=None) -> None:
+                labeler_factory=None, on_topic=None, backlog_line=None, mt_wait_line=None, on_save=None) -> None:
     """_run_session; #1254: the CPU threads this session registered are released however it ends, also when
     loading fails before the pipeline starts (a GUI process lives on after a failed start)."""
     from . import instances
@@ -714,13 +717,13 @@ def run_session(a, sink=None, draft_factory=None, stop=None, status=None, notice
     try:
         _run_session(a, sink=sink, draft_factory=draft_factory, stop=stop, status=status, notice=notice,
                      cpu_line=cpu_line, labeler_factory=labeler_factory, on_topic=on_topic, backlog_line=backlog_line,
-                     mt_wait_line=mt_wait_line)
+                     mt_wait_line=mt_wait_line, on_save=on_save)
     finally:
         instances.release()
 
 
 def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notice=None, cpu_line=None,
-                 labeler_factory=None, on_topic=None, backlog_line=None, mt_wait_line=None) -> None:
+                 labeler_factory=None, on_topic=None, backlog_line=None, mt_wait_line=None, on_save=None) -> None:
     """Load models and run the pipeline for parsed args `a`. Shared by the CLI and the GUI.
 
     sink: base sink (default: text on stdout); draft_factory(asr, translator, segmenter, tgt) -> draft engine
@@ -877,11 +880,14 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
     if inner is not None:
         inner.rec = rec
     notes = None  # #609 --topics
+    save_sink = None  # #2212: gets the done marker after a normal end
     if a.save is not None:
         from .sink import JsonlSaveSink, default_save_path
 
         save_path = a.save or default_save_path()
-        sink = JsonlSaveSink(sink, save_path)
+        sink = save_sink = JsonlSaveSink(sink, save_path)
+        if on_save is not None:  # #2212: the GUI writes speaker renames into this file
+            on_save(sink)
         print(f"tlwu: saving final lines to {os.path.abspath(save_path)}", file=sys.stderr)
         if getattr(a, "topics", None):  # #609
             from . import topics
@@ -1004,6 +1010,8 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
     finally:
         if notes is not None:  # #609: summarize the last topic and the backlog (Ctrl+C: give up after 0 s)
             notes.close(timeout=0 if interrupted else None)
+        if save_sink is not None and not interrupted:
+            save_sink.finish()  # #2212: Stop / end of input = completed session
         if rec_file is not None:
             rec_file.close()
         if recorder is not None:
@@ -1124,8 +1132,11 @@ def merge_builtin_terms(glossary, a):
         from .glossary import effective_scenario, load_builtin_pair, scenario_domains
 
         doms = scenario_domains(effective_scenario(getattr(a, "term_scenario", None), getattr(a, "lang", None)))
-        glossary = merge(glossary, load_builtin_pair(getattr(a, "lang", None), getattr(a, "to", None), doms,
-                                                      getattr(a, "zh_variant", None)))
+        pair = load_builtin_pair(getattr(a, "lang", None), getattr(a, "to", None), doms, getattr(a, "zh_variant", None))
+        if getattr(a, "asr_scenario_terms", False):  # #2221: heard scenario terms become Whisper hotwords
+            for e in pair.entries:
+                e.recent_hint = True
+        glossary = merge(glossary, pair)
     return merge(glossary, load_builtin("auto" if getattr(a, "face_to_face", None) else getattr(a, "lang", None)))
 
 

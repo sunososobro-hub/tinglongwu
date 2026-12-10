@@ -28,7 +28,7 @@ DEFAULTS = {
     "usage_asked": False,  # #680: the one-time "what do you mainly use it for?" question was answered or skipped
     "usage_use": "",  # #680: the answer (one of USAGE_CHOICES, "" = none); local only, never sent anywhere
     "scene": "video",  # 0.3.8: the 情境 row: "meeting" (listen + speak) or "video" (listen only); last choice kept
-    "speaker_id": False,  # 0.3.8: 標示說話者; off = sherpa-onnx and the speaker model are never loaded
+    "speaker_id": True,  # 0.3.8: 標示說話者; #2240: default-on (eval-diarization gate passed 10 of 10); off or pack missing = sherpa-onnx and the speaker model are never loaded
     "notes_float": False,  # #1705: meeting notes popped out into their own floating window (False = side panel)
     "notes_x": None, "notes_y": None, "notes_w": None, "notes_h": None,  # #1705: that window's place and size
     "topics": None,  # #611: topic notes side panel; None = default (on with CUDA, off on CPU-only), True/False = chosen

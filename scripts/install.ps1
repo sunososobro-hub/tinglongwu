@@ -35,14 +35,30 @@ function Loc($zh, $en, $both = $null) {
     if ($Lang -like 'zh*') { return $zh }
     return $en
 }
+# #2191: ru / ja step titles come from scripts\i18n\<lang>.psd1 key INST_STEP<n>; a missing file or key falls back to the English text.
+function Get-InstText($key, $fallback) {
+    if ($Lang -like 'ru*' -or $Lang -like 'ja*') {
+        $f = Join-Path (Join-Path (Join-Path $Root 'scripts') 'i18n') ("$($Lang.Substring(0, 2)).psd1")
+        try { $d = Import-PowerShellDataFile -LiteralPath $f; if ($d.ContainsKey($key)) { return $d[$key] } } catch { }
+    }
+    return $fallback
+}
 function Step($n, $zh, $en) {
-    Write-Host ""; Write-Host "[$n/8] $(Loc $zh $en)" -ForegroundColor Cyan
+    Write-Host ""; Write-Host "[$n/8] $(Get-InstText "INST_STEP$n" (Loc $zh $en))" -ForegroundColor Cyan
     Write-Host "      $(Format-TlwuEstimate (Get-TlwuStepEstimate $n $Gpu $ModelGB))" -ForegroundColor DarkCyan
 }
 function Ok($m)   { Write-Host "  OK  $m" -ForegroundColor Green }
 function Info($m) { Write-Host "      $m" }
-function Warn($m) { Write-Host "  !!  $m" -ForegroundColor Yellow; [void]$Warnings.Add($m) }
-function Die($zh, $en) {
+function Test-InstLoc { return ($Lang -like 'ru*' -or $Lang -like 'ja*') }
+function Warn($m, $key = $null, [object[]]$fmt = @()) {   # #2191: ru / ja text from the psd1 (key INST_WARN<n>), else the inline text
+    if ($key -and (Test-InstLoc)) { $t = Get-InstText $key $null; if ($t) { $m = if ($fmt.Count -gt 0) { $t -f $fmt } else { $t } } }
+    Write-Host "  !!  $m" -ForegroundColor Yellow; [void]$Warnings.Add($m)
+}
+function Die($zh, $en, $key = $null, [object[]]$fmt = @()) {
+    if ($key -and ($Lang -like 'ru*' -or $Lang -like 'ja*')) {   # #2191: ru / ja text from the psd1, English if the key is missing
+        $en = (Get-InstText $key $en); if ($fmt.Count -gt 0 -and $en -ne $null) { $en = $en -f $fmt }
+        $zh = $en
+    }
     Write-Host ""; if ($Lang) { Write-Host "  XX  $(Loc $zh $en)" -ForegroundColor Red } else { Write-Host "  XX  $zh" -ForegroundColor Red; Write-Host "      $en" -ForegroundColor Red }
     exit 1
 }
@@ -120,8 +136,8 @@ if ($smi -and -not $Cpu) {
     $g = Get-TlwuGpu (Capture 'nvidia-smi' @('--query-gpu=name,memory.total,memory.free,driver_version', '--format=csv,noheader,nounits'))
     if ($g -and $g.DriverOld) {   # #95: CUDA 12 cannot run on it -> CPU tier now, not a surprise "switched to CPU" later
         $DriverOld = $true
-        Warn ("NVIDIA driver {0} on {1} is too old for CUDA 12 (needs {2}+): CPU path. Update the driver to use the GPU, then re-run install.bat: {3}" -f $g.Driver, $g.Name, $TlwuMinDriver, $TlwuDriverUrl)
-        Warn ("NVIDIA 驅動程式 {0} 太舊（CUDA 12 需要 {1} 以上），先走 CPU 路線。更新驅動程式後重跑 install.bat 即可使用 GPU：{2}" -f $g.Driver, $TlwuMinDriver, $TlwuDriverUrl)
+        Warn ("NVIDIA driver {0} on {1} is too old for CUDA 12 (needs {2}+): CPU path. Update the driver to use the GPU, then re-run install.bat: {3}" -f $g.Driver, $g.Name, $TlwuMinDriver, $TlwuDriverUrl) 'INST_WARN1' @($g.Driver, $g.Name, $TlwuMinDriver, $TlwuDriverUrl)
+        if (-not (Test-InstLoc)) { Warn ("NVIDIA 驅動程式 {0} 太舊（CUDA 12 需要 {1} 以上），先走 CPU 路線。更新驅動程式後重跑 install.bat 即可使用 GPU：{2}" -f $g.Driver, $TlwuMinDriver, $TlwuDriverUrl) }
     } elseif ($g) { $GpuName = $g.Name; $TotalMB = $g.TotalMB; $FreeMB = $g.FreeMB; $Gpu = $true }
 }
 if ($Cpu) { Info "-Cpu given: forcing CPU path / 已指定 -Cpu，走 CPU 路線" }
@@ -134,12 +150,12 @@ if ($Gpu) {
     Info "Tip: close GPU-heavy apps (games, browsers with video, other tlwu) before the first run. 首次執行前請關閉佔用 GPU 的程式。"
     Ok "GPU path / GPU 路線: whisper=$Whisper, translation=$MtTxt"
 } else {
-    if (-not $Cpu -and -not $DriverOld) { Warn "No NVIDIA GPU / nvidia-smi not found: CPU path (slower). 找不到 NVIDIA 顯示卡，走 CPU 路線。" }
+    if (-not $Cpu -and -not $DriverOld) { Warn "No NVIDIA GPU / nvidia-smi not found: CPU path (slower). 找不到 NVIDIA 顯示卡，走 CPU 路線。" 'INST_WARN2' }
     # #276/#301: Hy-MT2 is the only default engine, also on the CPU (CPU llama-cpp-python build + the GGUF)
     $Whisper = 'small'; $MtFlag = $null; $HyCpu = $true; $MtTxt = 'Hy-MT2 1.8B on the CPU (~1.1 GB)'; $SizeGB = '~2 GB'; $ModelGB = 2
     $RamMB = Get-TlwuRamMB
     if (-not (Test-TlwuCpuJapanese $RamMB)) {
-        Warn "Only ${RamMB} MB RAM: the Hy-MT2 translator needs about 4 GB, translation may be very slow or fail on this PC. 記憶體不足 4 GB：翻譯可能很慢或無法執行。"
+        Warn "Only ${RamMB} MB RAM: the Hy-MT2 translator needs about 4 GB, translation may be very slow or fail on this PC. 記憶體不足 4 GB：翻譯可能很慢或無法執行。" 'INST_WARN3' @(${RamMB})
     }
     Ok "CPU path / CPU 路線: whisper=$Whisper, translation=$MtTxt"
 }
@@ -151,15 +167,15 @@ Write-Host "  Whole install / 全部安裝: $(Format-TlwuEstimate (Get-TlwuTotal
 Step 3 '建立 .venv 並安裝套件' 'Create .venv and install packages'
 if (Test-Path $VPy) { Ok ".venv already exists / .venv 已存在，沿用" }
 else {
-    if (-not (Run $Py @('-m', 'venv', $Venv))) { Die '建立 .venv 失敗' 'venv creation failed' }
+    if (-not (Run $Py @('-m', 'venv', $Venv))) { Die '建立 .venv 失敗' 'venv creation failed' 'INST_DIE1' }
     [void]$Installed.Add('.venv')
 }
-if (-not $DryRun -and -not (Test-Path $VPy)) { Die '.venv 不完整' '.venv is incomplete; delete the .venv folder and re-run' }
+if (-not $DryRun -and -not (Test-Path $VPy)) { Die '.venv 不完整' '.venv is incomplete; delete the .venv folder and re-run' 'INST_DIE2' }
 $ok = Run $VPy @('-m', 'pip', 'install', '--upgrade', 'pip', 'setuptools', 'wheel')
 if ($ok) { $ok = Run $VPy @('-m', 'pip', 'install', '-r', 'requirements/requirements.txt') }
 if ($ok) { $ok = Run $VPy @('-m', 'pip', 'install', '-e', '.', '--no-deps') }
-if (-not $ok) { Die 'pip 安裝失敗（請確認網路連線後重跑）' 'pip install failed (check your internet connection, then re-run install.bat)' }
-if (-not $DryRun -and -not (Test-Path $VSet)) { Die '找不到 tlwu-setup.exe' 'entry points were not created' }
+if (-not $ok) { Die 'pip 安裝失敗（請確認網路連線後重跑）' 'pip install failed (check your internet connection, then re-run install.bat)' 'INST_DIE3' }
+if (-not $DryRun -and -not (Test-Path $VSet)) { Die '找不到 tlwu-setup.exe' 'entry points were not created' 'INST_DIE4' }
 [void]$Installed.Add('Python packages + tlwu / tlwu-gui / tlwu-setup')
 Ok "Packages installed / 套件完成"
 
@@ -172,14 +188,14 @@ if ($VcMissing.Count -gt 0) {
     Info "Microsoft Visual C++ runtime is missing ($($VcMissing -join ', ')); the translation engine needs it. Installing it now: Windows asks for permission once, please answer Yes. 缺少 Microsoft Visual C++ 執行階段（翻譯引擎需要它），現在安裝；Windows 會詢問一次權限，請按「是」。"
     if ($DryRun) { Write-Host "  [dry-run] download $TlwuVcRedistUrl, require a valid Microsoft Corporation signature, run it /install /quiet /norestart" -ForegroundColor DarkGray }
     elseif (Install-TlwuVcRuntime) { Ok "Microsoft Visual C++ runtime installed / 已安裝"; [void]$Installed.Add('Microsoft Visual C++ 2015-2022 runtime') }
-    else { Warn "Could not install the Microsoft Visual C++ runtime ($TlwuVcRedistUrl). 無法安裝 Microsoft Visual C++ 執行階段。" }
+    else { Warn "Could not install the Microsoft Visual C++ runtime ($TlwuVcRedistUrl). 無法安裝 Microsoft Visual C++ 執行階段。" 'INST_WARN4' @($TlwuVcRedistUrl) }
 }
 if ($Gpu) {
     if (Run $VSet @('--gpu')) { [void]$Installed.Add('CUDA 12 libs (cuBLAS, cuDNN)') }
-    else { Warn "tlwu-setup --gpu failed; Whisper will run on CPU. 失敗，將用 CPU 跑語音辨識。" }
+    else { Warn "tlwu-setup --gpu failed; Whisper will run on CPU. 失敗，將用 CPU 跑語音辨識。" 'INST_WARN5' }
     if (-not $DryRun) {   # #95: nvidia-smi said GPU; ask CTranslate2 itself (what tlwu will actually use)
         $n = Capture $VPy @('-c', 'import ctranslate2; print(ctranslate2.get_cuda_device_count())')
-        if ($n -eq '0') { Warn "nvidia-smi sees $GpuName but CTranslate2 sees no CUDA device: tlwu will run on the CPU. Run '.venv\Scripts\tlwu.exe --probe' for the reason; updating the NVIDIA driver usually fixes it ($TlwuDriverUrl). 顯示卡偵測到了但 CUDA 無法使用，執行時會改用 CPU；通常更新 NVIDIA 驅動程式即可。" }
+        if ($n -eq '0') { Warn "nvidia-smi sees $GpuName but CTranslate2 sees no CUDA device: tlwu will run on the CPU. Run '.venv\Scripts\tlwu.exe --probe' for the reason; updating the NVIDIA driver usually fixes it ($TlwuDriverUrl). 顯示卡偵測到了但 CUDA 無法使用，執行時會改用 CPU；通常更新 NVIDIA 驅動程式即可。" 'INST_WARN6' @($GpuName, $TlwuDriverUrl) }
         elseif ($n) { Ok "CTranslate2 sees $n CUDA device(s) / CUDA 可用" }
     }
     if ($MtFlag) {
@@ -194,11 +210,11 @@ if ($Gpu) {
                     [void](Run $VPy @('-m', 'pip', 'install', '-r', 'requirements/requirements-llama-cuda.txt', '--only-binary=:all:', '--force-reinstall', '--no-deps'))
                     $ok = ((Capture $VPy @('-c', $LlamaChk)) -eq 'True')
                 }
-                if (-not $ok) { Warn "llama-cpp-python installed but failed the self-check: $(Capture $VPy @('-c', $LlamaWhy))" }
+                if (-not $ok) { $why = Capture $VPy @('-c', $LlamaWhy); Warn "llama-cpp-python installed but failed the self-check: $why" 'INST_WARN7' @($why) }
             }
             if ($ok) { $Engine = 'hymt2'; [void]$Installed.Add('llama-cpp-python (CUDA wheel)') }
             else {
-                Warn "No usable prebuilt llama-cpp-python CUDA wheel for this PC: Hy-MT2 runs on the CPU instead. 找不到合適的預編譯 wheel，Hy-MT2 改用 CPU 執行。"
+                Warn "No usable prebuilt llama-cpp-python CUDA wheel for this PC: Hy-MT2 runs on the CPU instead. 找不到合適的預編譯 wheel，Hy-MT2 改用 CPU 執行。" 'INST_WARN8'
                 $MtFlag = $null; $HyCpu = $true
             }
             if ($DryRun) { $Engine = 'hymt2 (if the wheel installs)' }
@@ -219,14 +235,14 @@ if ($HyCpu) {   # #126/#301: CPU build of llama-cpp-python for Hy-MT2 (no GPU, s
                 $ok = ((Capture $VPy @('-c', $LlamaChkCpu)) -eq 'True')
             }
             if (-not $ok) {   # never leave a build behind that would crash tlwu on this CPU
-                Warn "llama-cpp-python failed the self-check: $(Capture $VPy @('-c', $LlamaWhyCpu))"
+                $why = Capture $VPy @('-c', $LlamaWhyCpu); Warn "llama-cpp-python failed the self-check: $why" 'INST_WARN9' @($why)
                 [void](Run $VPy @('-m', 'pip', 'uninstall', '-y', 'llama-cpp-python'))
             }
         }
         if ($ok) { $Engine = 'hymt2'; [void]$Installed.Add('llama-cpp-python (CPU build)') }
         else {
             $HyCpu = $false
-            Warn "No usable llama-cpp-python CPU build: tlwu cannot translate until it is fixed (run '.venv\Scripts\tlwu-setup.exe --check-llama', or re-run install.bat). 翻譯引擎安裝失敗，請重跑 install.bat。"
+            Warn "No usable llama-cpp-python CPU build: tlwu cannot translate until it is fixed (run '.venv\Scripts\tlwu-setup.exe --check-llama', or re-run install.bat). 翻譯引擎安裝失敗，請重跑 install.bat。" 'INST_WARN10'
         }
         if ($DryRun) { $Engine = 'hymt2 (if the wheel installs)' }
     }
@@ -235,7 +251,7 @@ if ($HyCpu) {   # #126/#301: CPU build of llama-cpp-python for Hy-MT2 (no GPU, s
 # #705: without the VC++ runtime the engine cannot load; stop here instead of downloading 2 GB of models for a tlwu
 # that cannot translate. The last log lines are what the setup wizard shows on its finish page.
 if ($VcMissing.Count -gt 0 -and -not $DryRun -and $Engine -ne 'hymt2') {
-    Die "缺少 Microsoft Visual C++ 執行階段，翻譯引擎無法載入，安裝已停止（尚未下載模型）。請先安裝 $TlwuVcRedistUrl ，再從開始選單執行「重新安裝」。" "The Microsoft Visual C++ 2015-2022 runtime is missing and could not be installed, so the translation engine cannot load. Stopped before the model download. Install it from $TlwuVcRedistUrl, then run the repair install."
+    Die "缺少 Microsoft Visual C++ 執行階段，翻譯引擎無法載入，安裝已停止（尚未下載模型）。請先安裝 $TlwuVcRedistUrl ，再從開始選單執行「重新安裝」。" "The Microsoft Visual C++ 2015-2022 runtime is missing and could not be installed, so the translation engine cannot load. Stopped before the model download. Install it from $TlwuVcRedistUrl, then run the repair install." 'INST_DIE5' @($TlwuVcRedistUrl)
 }
 
 # ---------------------------------------------------------------- 5. models
@@ -247,10 +263,10 @@ else {
     $Packs = if ($env:TLWU_PACKS) { $env:TLWU_PACKS } else { 'zh,en' }
     $ok = Run $VSet @('--whisper', $Whisper, '--packs', $Packs, '--allow-unpinned')
     if ($ok) { [void]$Installed.Add("Whisper '$Whisper' + language packs $Packs") }
-    else { Die '模型下載失敗（請確認網路後重跑）' 'model download failed (check internet, then re-run install.bat; finished parts are kept)' }
+    else { Die '模型下載失敗（請確認網路後重跑）' 'model download failed (check internet, then re-run install.bat; finished parts are kept)' 'INST_DIE6' }
     if ($MtFlag -or $HyCpu) {   # #301: every path gets Hy-MT2, the only default engine (#276)
         if (Run $VSet @('--hymt')) { [void]$Installed.Add("Hy-MT2 translation model ($MtTxt)") }
-        else { Warn "Hy-MT2 download failed: tlwu cannot translate until you re-run install.bat (finished parts are kept). Hy-MT2 下載失敗，請重跑 install.bat。"; $Engine = 'none' }
+        else { Warn "Hy-MT2 download failed: tlwu cannot translate until you re-run install.bat (finished parts are kept). Hy-MT2 下載失敗，請重跑 install.bat。" 'INST_WARN11'; $Engine = 'none' }
     }
 }
 
@@ -265,12 +281,12 @@ else {
     $tm = 'auto'   # #331: Hy-MT2 is the only speak-mode engine
     if (Run $VSet @('--talk', '--talk-whisper', $Whisper, '--talk-compute', $tc, '--talk-mt', $tm)) {
         [void]$Installed.Add('Talk mode: Kokoro voice (~\tts-kokoro, models\kokoro, SHA256 verified) + tlwu-talk.ps1')
-    } else { Warn "Talk mode setup failed (see above); listening still works. Re-run install.bat to retry. 說話模式安裝失敗，重跑 install.bat 即可。" }
+    } else { Warn "Talk mode setup failed (see above); listening still works. Re-run install.bat to retry. 說話模式安裝失敗，重跑 install.bat 即可。" 'INST_WARN12' }
 }
 $Cable = $false
 try { $Cable = [bool](Get-CimInstance Win32_SoundDevice -ErrorAction Stop | Where-Object { $_.Name -match 'VB-Audio' }) } catch { }
 if ($Cable) { Ok "VB-CABLE found / 已偵測到 VB-CABLE" }
-else { Warn "VB-CABLE not found: talk mode needs it (free: https://vb-audio.com/Cable/), then Meet microphone = 'CABLE Output'. 說話模式需要 VB-CABLE。" }
+else { Warn "VB-CABLE not found: talk mode needs it (free: https://vb-audio.com/Cable/), then Meet microphone = 'CABLE Output'. 說話模式需要 VB-CABLE。" 'INST_WARN13' }
 
 # ---------------------------------------------------------------- 7. shortcuts
 Step 7 '建立桌面捷徑' 'Create desktop shortcuts'
@@ -285,7 +301,7 @@ function Make-Shortcut($name, $target, $arguments) {
         if (Test-Path $ico) { $s.IconLocation = $ico }
         $s.Save()
         Ok "Shortcut: $lnk"; [void]$Installed.Add("Desktop shortcut '$name'")
-    } catch { Warn "Could not create the shortcut $lnk ($_). Start it from $target $arguments instead." }
+    } catch { Warn "Could not create the shortcut $lnk ($_). Start it from $target $arguments instead." 'INST_WARN14' @($lnk, "$_", "$target $arguments") }
 }
 if ($SkipShortcut) { Info "-SkipShortcut: skipped / 略過" }
 else {
@@ -314,7 +330,7 @@ else {
         $SelfTest = Invoke-TlwuSelftest $VSet $StArgs
         if ($SelfTest -eq 'ok') { Ok "Self-test passed / 自我測試通過" }
         elseif ($SelfTest -eq 'failed') {
-            Warn "Install finished but the self-test failed, see install.log (Report a problem attaches it); nothing was deleted. 安裝完成但自我測試失敗，詳見 install.log，已安裝的檔案都保留。"
+            Warn "Install finished but the self-test failed, see install.log (Report a problem attaches it); nothing was deleted. 安裝完成但自我測試失敗，詳見 install.log，已安裝的檔案都保留。" 'INST_WARN15'
         } else { Info "This version has no self-test yet: skipped / 此版本尚無自我測試，略過" }
     }
 }

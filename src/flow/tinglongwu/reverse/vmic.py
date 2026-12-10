@@ -181,13 +181,16 @@ class OriginalVoice:
                 _diag.swallowed(__name__)
 
 
-def original_voice_skip_reason(percent: int, linux: bool, vmic_on: bool, live: bool) -> str | None:
-    """None = load the loopback; otherwise the one line printed when --original-voice N > 0 is ignored."""
+def original_voice_skip_reason(percent: int, linux: bool, vmic_on: bool, live: bool,
+                               virtual_out: bool = False) -> str | None:
+    """None = mix it in (Linux virtual mic: pactl loopback; #24 Windows / macOS with a virtual output: in-process
+    MicMix); otherwise the one line printed when --original-voice N > 0 is ignored. virtual_out: the speech goes
+    only to VB-CABLE "CABLE Input" / "BlackHole 16ch", never to speakers (the mic would hear itself)."""
     if percent <= 0:
         return None
-    if not linux or not vmic_on:
-        return ("--original-voice is Linux virtual-mic only (tlwu_mic); ignored "
-                "(not on Linux, --no-vmic, --device, or no voice output)")
+    if not (linux and vmic_on) and (linux or not virtual_out):
+        return ("--original-voice needs the virtual mic (Linux tlwu_mic, Windows 'CABLE Input', macOS "
+                "'BlackHole 16ch'); ignored (--no-vmic, another --device, or no voice output)")
     if not live:
         return "--original-voice needs live input (--mic); ignored"
     return None

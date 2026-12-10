@@ -401,6 +401,13 @@ class DraftEngine:
         self.lock = self.asr_lock  # older name (ASR model)
         self.final_waiting = 0  # finals queued on the lock: drafts step aside so they cannot starve a final
         self._fw_lock = threading.Lock()
+        # #2123 diagnosis (measures only, changes no timing): wall seconds each draft model pass ran, so a final can
+        # tell waiting on the draft's lock apart from CPU contention with the other model's draft running meanwhile
+        self.wall = time.monotonic
+        self._busy_lock = threading.Lock()
+        self._busy_acc = {"asr": 0.0, "mt": 0.0}
+        self._busy_since: dict[str, float | None] = {"asr": None, "mt": None}
+        self.last_final: dict[str, dict] = {}  # kind -> {"wait", "held", "other_draft"} of the newest final section
         self.agree = LocalAgreement()
         self.epoch: int | None = None
         self.shown: tuple | None = None
@@ -441,12 +448,41 @@ class DraftEngine:
         one (#2123: one shared lock made ru finals 15 % slower at p50 with --stream on CPU)."""
         with self._fw_lock:
             self.final_waiting += 1
+        other = "asr" if kind == "mt" else "mt"
         try:
+            t0 = self.wall()
             with (self.mt_lock if kind == "mt" else self.asr_lock):
-                yield
+                t1 = self.wall()
+                b0 = self.draft_busy(other)
+                try:
+                    yield
+                finally:
+                    # #2123 diagnosis: wait = blocked on a draft pass of this model; other_draft = seconds the other
+                    # model's draft ran while this final held its model (CPU contention, no lock involved)
+                    self.last_final[kind] = {"wait": t1 - t0, "held": self.wall() - t1,
+                                             "other_draft": self.draft_busy(other) - b0}
         finally:
             with self._fw_lock:
                 self.final_waiting -= 1
+
+    @contextlib.contextmanager
+    def _draft_pass(self, kind: str):
+        """#2123 diagnosis: count the wall time of one draft pass of model `kind` ("asr" / "mt")."""
+        with self._busy_lock:
+            self._busy_since[kind] = self.wall()
+        try:
+            yield
+        finally:
+            with self._busy_lock:
+                since, self._busy_since[kind] = self._busy_since[kind], None
+                if since is not None:
+                    self._busy_acc[kind] += self.wall() - since
+
+    def draft_busy(self, kind: str) -> float:
+        """#2123 diagnosis: total wall seconds draft passes of model `kind` have run so far, including a running one."""
+        with self._busy_lock:
+            since = self._busy_since[kind]
+            return self._busy_acc[kind] + (self.wall() - since if since is not None else 0.0)
 
     def can_translate(self, lang: str) -> bool:
         return self.translator is not None and lang != self.tgt
@@ -476,7 +512,8 @@ class DraftEngine:
                 if getattr(self, "commit", None) is not None:
                     self.commit = AgreementCommit()
             self.starts.setdefault(epoch, now - len(audio) / SAMPLE_RATE)
-            t = self.asr.partial(np.asarray(audio))
+            with self._draft_pass("asr"):
+                t = self.asr.partial(np.asarray(audio))
         finally:
             self.asr_lock.release()
         if t is not None and is_hallucination(t.text, rms, t.no_speech):
@@ -580,7 +617,8 @@ class DraftEngine:
                 return True
             try:
                 prefix = inc.prefix_for(committed) if inc is not None else ""
-                tr = translate_checked(self.translator, text, lang, self.tgt, draft=True, prefix=prefix or None)
+                with self._draft_pass("mt"):
+                    tr = translate_checked(self.translator, text, lang, self.tgt, draft=True, prefix=prefix or None)
             except Exception:  # noqa: BLE001 - a failed draft must never break the pipeline
                 return True
             if tr is None:

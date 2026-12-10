@@ -10,6 +10,11 @@ and a release without it stays a draft.
 - Subtitles appear faster on laptops without an NVIDIA card.
 -->
 
+## v0.5.17
+- Ru meeting ASR breakdown: missed / extra words by cause (child 1 tool).
+- A completed newer run no longer blocks the macOS no-runner re-run.
+- Speaker_id default-on after the gate passed 10 of 10.
+
 ## v0.5.16
 - MacOS no-runner cancels no longer turn e2e / install-test / install-clean red.
 - Run_pwsh retries a pwsh abort.

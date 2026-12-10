@@ -10,6 +10,7 @@ import signal
 import sys
 import threading
 import time
+from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
@@ -20,7 +21,7 @@ from ..langs import from_label as lang_from_label, label as lang_label, labels a
 from ..i18n import SILENT_CLEAR
 from .core import scene_of as scene_mode_name
 from . import core
-from .core import (SpeakerColors, SPK_AVATAR_FG, speaker_initial, speaker_text, SCENES, WATCH_MODE, scene_mode, scene_runs, mic_toggle_visible, toggled_source, strip_silent_hint, GUI_SEND_MODES, BOTH_MODE, SPEAK_MARK, SpeakQueueSink, start_button, cpu_ram_gb, choice_label, choice_labels, choice_value, SPEAK_HINT_CABLE, meeting_cable, quick_settings, SameLanguageError, SEND_MODES, send_mode_notice_key, restart_needed, send_gate_line, speak_route, speak_start_view, tour_on_start, USAGE_CHOICES, usage_answer, usage_should_ask, tour_text, ALPHA_STEP, FONT_MAX, FONT_MIN, ROWS_MAX, ROWS_MIN, HISTORY_LINES, PRESETS, QUALITIES, SOURCES, TARGETS, QueueDraftRenderer,
+from .core import (SpeakerColors, reading_column, SPK_AVATAR_FG, speaker_initial, speaker_text, SCENES, WATCH_MODE, scene_mode, scene_runs, mic_toggle_visible, toggled_source, strip_silent_hint, GUI_SEND_MODES, BOTH_MODE, SPEAK_MARK, SpeakQueueSink, start_button, cpu_ram_gb, choice_label, choice_labels, choice_value, SPEAK_HINT_CABLE, meeting_cable, quick_settings, SameLanguageError, SEND_MODES, send_mode_notice_key, restart_needed, send_gate_line, speak_route, speak_start_view, tour_on_start, USAGE_CHOICES, usage_answer, usage_should_ask, tour_text, ALPHA_STEP, FONT_MAX, FONT_MIN, ROWS_MAX, ROWS_MIN, HISTORY_LINES, PRESETS, QUALITIES, SOURCES, TARGETS, QueueDraftRenderer,
                    QueueSink, SubtitleState, engine_from_label, engine_labels, clamp_font, clamp_rows, follow_newest, load_settings,
                    combo_width, doctor_lang, is_downloaded, label_for_model, model_from_label, model_labels, rows_after_drag, run_download, run_setup_check, missing_start_model, StartDownload, quality_hint, quality_speech_model,
                    save_settings, settings_to_argv, topics_on, topics_model_path, voice_outputs, listen_outputs, mic_inputs, clamp_alpha, run_pack_download, gui_error_text, load_status_text)
@@ -71,15 +72,18 @@ UI_LANGS = {"繁體中文": "zh-TW", "English": "en", "Русский": "ru", "�
 STATUS_WRAP_MIN_PX = 200  # #1241: status / notice wrap at the panel width, never narrower than this
 BAR_WIDE_PX = 1200  # #1241: from this bar width the 情境 dropdown and the toggles share one row
 UI_PAD = (6, 1)  # the ONE place that sets the inner padding (x, y px) of every dropdown / button: smaller = tighter
+EMPTY_MARK = "\u2582\u2585\u2587\u2585\u2582"  # #2183: voice bars over the empty subtitle area
+TOOLBAR_ONE_ROW_MAX = 560  # #1603: widest the narrow-window top row may ask for
 FONT_INLINE_PX = 900  # chat toolbar: languages + toolbar + font controls share ONE row from this width
 BAR_ONE_ROW_PX = 1200  # the whole bottom bar (情境, toggles, Adjust / Freeze / Start) on one row from this width
-MAIN_W, MAIN_H, MAIN_MIN_W, MAIN_MIN_H = 460, 640, 380, 480  # #1028: the chat-style main window
+MAIN_W, MAIN_H, MAIN_MIN_W, MAIN_MIN_H = 560, 640, 380, 480  # #2183: 460 squeezed the top dropdown  # #1028: the chat-style main window
 # chat bubbles (#1028): other side on the left, me on the right; (bubble background, text) per theme
 # #1644: "latest" = the newest finished line from the other side (brighter, so the eye lands on it first)
 # #1662 Linear-style palette: window / transcript backgrounds differ slightly, 1 px separators, muted secondary text,
 # bright primary text and ONE accent (the existing blue); warn / err are the only other colours
-from .theme import (resolve_theme, BG, BUBBLE, DOT, FG_DRAFT, FG_FINAL, FG_SRC, GRIP, GRIP_HOVER, NOTES, PAL, SIDE,  # noqa: E402
-                    SIDE_ACTIVE_FG, WARNING_LIGHT, BAR_BTN, BAR_BTN_ACTIVE, FONT_FAMILY, bump, font as tfont, small_size)
+from .theme import (resolve_theme, BG, BUBBLE, DOT, FG_DRAFT, FG_FINAL, FG_SRC, GRIP, GRIP_HOVER, NOTES, PAL,  # noqa: E402
+                    SIDE_ACTIVE_FG, WARNING_LIGHT, BAR_BTN, BAR_BTN_ACTIVE, FONT_FAMILY, bump, font as tfont, small_size,
+                    ACCENT_HOVER, V2, V2_RADIUS, BRAND, round_rect_points)
 # settings-panel sidebar: dragon logo on a lapis-blue -> lavender gradient (mascot palette), nav drawn on the canvas
 SIDE_W = 168
 SIDE_LOGO_PX = 84
@@ -719,6 +723,7 @@ class App(GpuOfferMixin, UpdateMixin):
         st.configure("Menu.TMenubutton", padding=(8, 0), background=pal["win"], foreground=pal["fg"])
         st.configure("Card.TFrame", background=pal["win"])
         st.configure("Start.Accent.TButton", font=tfont("title", True), padding=(14, 8))  # #1028: the big Start
+        self._style_start(st)
         self._retint()
         if sv_ttk is not None and not getattr(self, "_retint_bound", False):
             # #1644: sv_ttk recolours every tk widget on <<ThemeChanged>> (tk_setPalette), after this method has
@@ -728,6 +733,19 @@ class App(GpuOfferMixin, UpdateMixin):
                            lambda e: self.root.after_idle(self._retint) if e.widget is self.root else None, add="+")
         if getattr(self, "side", None) is not None:
             self._draw_sidebar()
+
+    def _style_start(self, st):
+        """#2183: the one primary action, solid accent in both themes."""
+        name, pal = "Start.Accent.TButton", self.pal
+        if "Start.border" not in st.element_names():  # elements belong to the ttk theme in use
+            st.element_create("Start.border", "from", "clam", "Button.border")
+        st.layout(name, [("Start.border", {"sticky": "nswe", "children": [
+            ("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})]})])
+        st.configure(name, anchor="center", relief="flat")
+        fills = [("disabled", pal["sep"]), ("active", ACCENT_HOVER), ("!disabled", pal["accent"])]
+        for opt in ("background", "bordercolor", "lightcolor", "darkcolor"):
+            st.map(name, **{opt: fills})
+        st.map(name, foreground=[("disabled", pal["muted"]), ("!disabled", SIDE_ACTIVE_FG)])
 
     def _retint(self):
         """Our own colours on the plain tk.Text widgets (chat log, notes window) for the current theme."""
@@ -756,7 +774,7 @@ class App(GpuOfferMixin, UpdateMixin):
             row = getattr(self, name + "_row", None)
             if row is not None and row.winfo_exists():
                 self._style_menu_row(row)
-        for name in ("menu_sep", "panel_menubar_sep"):
+        for name in ("menu_sep", "panel_menubar_sep", "top_sep", "bar_sep"):
             w = getattr(self, name, None)
             if w is not None and w.winfo_exists():
                 w.configure(bg=pal["sep"])
@@ -777,49 +795,60 @@ class App(GpuOfferMixin, UpdateMixin):
         except Exception:  # noqa: BLE001 - a missing logo must never stop the GUI
             _diag.swallowed(__name__)
         c.bind("<Configure>", lambda _e: self._draw_sidebar())
-        self.side_nav = (("gui_menu_settings", "⚙", None), ("gui_menu_about", "ⓘ", self.show_about),
-                         ("gui_menu_help", "?", self.show_tour))
+        # (label key, glyph, click command, active)
+        self.side_nav = (("gui_menu_captions", "▤", self._show_captions, False),
+                         ("gui_menu_history", "◷", self._show_history, False),
+                         ("gui_menu_settings", "⚙", None, True), ("gui_menu_about", "ⓘ", self.show_about, False))
 
     def _draw_sidebar(self):
+        """#2212: flat v2 sidebar: brand on top, nav (active = settings, this panel), tagline at the bottom."""
         c = self.side
-        pal = SIDE[resolve_theme(self.settings.get("theme"))]
+        c.configure(background=V2["sidebar"])
         c.delete("all")
         h = max(c.winfo_height(), 400)
-        top, bot = (tuple(int(col[i:i + 2], 16) for i in (1, 3, 5)) for col in (pal["top"], pal["bottom"]))
-        steps = 48
-        for i in range(steps):
-            mix = [round(a + (b - a) * i / (steps - 1)) for a, b in zip(top, bot)]
-            y0 = h * i // steps
-            c.create_rectangle(0, y0, SIDE_W, h * (i + 1) // steps + 1, outline="", fill="#%02x%02x%02x" % tuple(mix))
-        # soft sound-wave arcs at the bottom (listening), instead of a picture background
-        for r in (70, 110, 150, 190):
-            c.create_arc(SIDE_W // 2 - r, h - r // 3, SIDE_W // 2 + r, h + r * 5 // 3, start=40, extent=100,
-                         style="arc", outline=pal["wave"], width=2)
+        c.create_line(SIDE_W - 1, 0, SIDE_W - 1, h, fill=V2["border"])
         y = 22
         if self.side_logo is not None:
             c.create_image(SIDE_W // 2, y, image=self.side_logo, anchor="n")
             y += self.side_logo.height() + 6
-        c.create_text(SIDE_W // 2, y, text="聽攏有", fill=pal["fg"], font=tfont("display", True), anchor="n")
-        c.create_text(SIDE_W // 2, y + 30, text="tinglongwu", fill=pal["sub"], font=tfont("caption"), anchor="n")
+        c.create_text(SIDE_W // 2, y, text=BRAND[0], fill=V2["text"], font=tfont("display", True), anchor="n")
+        c.create_text(SIDE_W // 2, y + 30, text=BRAND[1], fill=V2["muted"], font=tfont("caption"), anchor="n")
         y += 74
-        for i, (key, glyph, cmd) in enumerate(self.side_nav):
+        for i, (key, glyph, cmd, active) in enumerate(self.side_nav):
             tag = f"nav{i}"
-            active = cmd is None
             if active:
-                self._round_rect(12, y - 4, SIDE_W - 12, y + 32, 10, fill=pal["pill"], outline="", tags=tag)
-            fg = SIDE_ACTIVE_FG if active else pal["fg"]
-            c.create_text(30, y + 14, text=glyph, fill=fg, font=tfont("title", True), tags=tag)
+                self._round_rect(12, y - 4, SIDE_W - 12, y + 32, V2_RADIUS, fill=V2["card_hi"], outline=V2["accent"],
+                                 tags=tag)
+            fg = V2["text"] if active else V2["muted"]
+            c.create_text(30, y + 14, text=glyph, fill=V2["accent"] if active else fg, font=tfont("title", True),
+                          tags=tag)
             c.create_text(52, y + 14, text=t(key), fill=fg, font=tfont("body"), anchor="w", tags=tag)
             if cmd is not None:
                 c.tag_bind(tag, "<Button-1>", lambda _e, f=cmd: f())
                 c.tag_bind(tag, "<Enter>", lambda _e: c.configure(cursor="hand2"))
                 c.tag_bind(tag, "<Leave>", lambda _e: c.configure(cursor=""))
             y += 44
+        c.create_text(SIDE_W // 2, h - 16, text=t("gui_side_tagline"), fill=V2["muted"], font=tfont("caption"),
+                      anchor="s", width=SIDE_W - 24, justify="center")
 
     def _round_rect(self, x0, y0, x1, y1, r, **kw):
-        pts = (x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1, x0, y1,
-               x0, y1 - r, x0, y0 + r, x0, y0)
-        return self.side.create_polygon(pts, smooth=True, **kw)
+        return self.side.create_polygon(round_rect_points(x0, y0, x1, y1, r), smooth=True, **kw)
+
+    def _show_history(self):
+        """Side nav 歷史: saved transcripts as cards (#2212 PR 5); a second click raises the open page."""
+        from .history_page import HistoryPage
+
+        page = getattr(self, "_history", None)
+        if page is not None and page.win.winfo_exists():
+            page.win.lift()
+            return
+        folder = Path(self.v_save_path.get().strip() or "transcripts").parent
+        self._history = HistoryPage(self.root, folder, t)
+
+    def _show_captions(self):
+        """Side nav 字幕: bring the main subtitle window forward (no other behaviour)."""
+        self.root.deiconify()
+        self.root.lift()
 
     def _toggle_theme(self):
         self.apply_theme("dark" if self.v_dark.get() else "light")
@@ -915,6 +944,9 @@ class App(GpuOfferMixin, UpdateMixin):
         if self.gate is not None and self.gate.view().state != "idle" and not isinstance(
                 self.root.focus_get(), (tk.Entry, ttk.Entry, ttk.Combobox, ttk.Button)):
             self._gate_do(action)
+            return "break"
+        if action == "stop" and self.btn_pause.winfo_exists():  # #2212: Esc = Freeze when no speak line is held
+            self.toggle_pause()
             return "break"
 
     def _gate_do(self, action):
@@ -1171,10 +1203,14 @@ class App(GpuOfferMixin, UpdateMixin):
         r = self.root
         self.toolbar = ttk.Frame(r, padding=(12, 6, 12, 0))  # #1603: one top row (pair, swap, situation, badge, A-/A+, settings)
         self.toolbar.pack(side="top", fill="x")
-        self.top_frame = ttk.Frame(r, padding=(12, 0, 12, 2))
+        self.top_frame = ttk.Frame(r, padding=(12, 4, 12, 6))
         self.top_frame.pack(side="top", fill="x")
-        self.bar = ttk.Frame(r, padding=(12, 2, 12, 6))
+        self.top_sep = tk.Frame(r, height=1, bd=0, bg=self.pal["sep"])  # #2183: hairlines frame the subtitle area
+        self.top_sep.pack(side="top", fill="x")
+        self.bar = ttk.Frame(r, padding=(12, 8, 12, 10))
         self.bar.pack(side="bottom", fill="x")
+        self.bar_sep = tk.Frame(r, height=1, bd=0, bg=self.pal["sep"])
+        self.bar_sep.pack(side="bottom", fill="x")
         self.status_holder = ttk.Frame(r, padding=(12, 0, 12, 0))
         self.status_holder.pack(side="bottom", fill="x")
         self.chat_holder = ttk.Frame(r, padding=(8, 0, 8, 2))
@@ -1206,7 +1242,10 @@ class App(GpuOfferMixin, UpdateMixin):
         self.chk_live = ttk.Checkbutton(row1, variable=self.v_live, style="Toolbutton", command=self._live_toggled)
         self._tx(self.chk_live, "gui_live_s").pack(side="left", padx=(1, 0))
         # 0.3.8: speaker labels (both scenes); on the toggles row, not the scene row, so the window stays <= 560 px (#1028)
-        self.v_spk = tk.BooleanVar(value=bool(self.settings.get("speaker_id")))
+        from ..models import models_dir
+        from . import speaker_pack
+
+        self.v_spk = tk.BooleanVar(value=speaker_pack.toggle_shown(self.settings, models_dir()))
         self._tx(ttk.Checkbutton(row1, variable=self.v_spk, command=self._spk_toggled), "gui_spk_s").pack(
             side="left", padx=(5, 0))
         # #1020: "Freeze subtitles" only freezes this list and the floating bar (translation keeps running)
@@ -1233,9 +1272,12 @@ class App(GpuOfferMixin, UpdateMixin):
         left with the right side empty); narrower, they stack. The action row (Adjust / Freeze / Start) spans both."""
         wide = int(width) >= BAR_WIDE_PX
         one_row = int(width) >= BAR_ONE_ROW_PX  # wide enough: scene, toggles and Adjust / Freeze / Start on ONE row
-        if (wide, one_row) == self.bar_wide:
+        # #2183: toggles + Freeze / Start wider than the window: two rows, so Start is never cut
+        stack = not wide and width > 1 and (self.toggle_row.winfo_reqwidth()
+                                            + self.action_row.winfo_reqwidth() + 24 > width)
+        if (wide, one_row, stack) == self.bar_wide:
             return
-        self.bar_wide = (wide, one_row)
+        self.bar_wide = (wide, one_row, stack)
         if one_row:
             self.scene_row.grid(row=0, column=0, columnspan=1, sticky="w", pady=0, padx=(0, 24))
             self.toggle_row.grid(row=0, column=1, columnspan=1, sticky="w", pady=0)
@@ -1252,6 +1294,8 @@ class App(GpuOfferMixin, UpdateMixin):
             self.toggle_row.grid(row=1, column=0, sticky="w", pady=0)
             self.source_row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(3, 0))
             self.action_row.grid(row=1, column=1, sticky="e", pady=0)
+            if stack:
+                self.action_row.grid(row=3, column=0, columnspan=2, sticky="e", pady=(6, 0))
         self.scene_row.grid_remove()  # #1603: the situation dropdown is in the toolbar
         self._source_sync()  # #1544: the grid() above would show the row again in the meeting scene
 
@@ -1412,6 +1456,7 @@ class App(GpuOfferMixin, UpdateMixin):
         """#1603: one row: language pair + swap, situation (scene_combo, packed in _build_bar), offline badge, A- / A+,
         settings. Replaces the two full-width dropdowns, the A-/A+ row and the "Ready. Fully offline." line."""
         tb = self.toolbar
+        self.scene_line = ttk.Frame(tb)  # #2183: second row for the situation on a narrow window
         ttk.Style(self.root).configure("Pair.TButton", font="TkSmallCaptionFont")  # small: Linux / Russian run wide
         self.btn_pair = ttk.Button(tb, style="Pair.TButton", width=12, command=self._pair_menu)
         self.btn_pair.pack(side="left")
@@ -1430,6 +1475,68 @@ class App(GpuOfferMixin, UpdateMixin):
         for v in (self.v_lang, self.v_target):
             v.trace_add("write", lambda *_: self._toolbar_refresh())
         self._toolbar_refresh()
+        tb.bind("<Configure>", lambda e: self._center_pair(e.width), add="+")
+
+    def _slim_toolbar(self, on: bool):
+        """#2183: less padding on the four small toolbar buttons, only while one row needs the room."""
+        for btn, base in ((self.btn_swap, "TButton"), (self.btn_settings, "TButton"),
+                          (self.btn_font_down, "Toolbutton"), (self.btn_font_up, "Toolbutton")):
+            if on:
+                ttk.Style(self.root).configure("Slim." + base, padding=1)
+            btn.configure(style="Slim." + base if on else base)
+
+    def _center_pair(self, width: int):
+        """#2183: on a wide window the language pair and the situation sit in the middle of the top row; when one row
+        cannot hold them, the situation moves to its own row, so no dropdown is ever squeezed."""
+        import tkinter.font as tkfont
+
+        wide = width >= FONT_INLINE_PX
+        pair, combo = self.btn_pair, self.scene_combo
+        pair.configure(width=0)  # the full names, unless there is no room (below)
+        name = str(combo.cget("font"))
+        font = tkfont.nametofont(name if name in tkfont.names() else "TkTextFont")  # narrow: just wide enough for the longest situation name
+        longest = max(font.measure(x) for x in self._scene_labels())
+        fit = max(7, -(-longest // max(1, font.measure("0"))))  # round up: "-1" cut the closing bracket
+        combo.configure(width=max(18, fit) if wide else fit)
+        pair.pack_configure(padx=0)
+        self._slim_toolbar(False)
+        self.lbl_offline.configure(width=9)
+        pair.update_idletasks()
+        group = sum(w.winfo_reqwidth() for w in (pair, self.btn_swap, combo)) + 10
+        right = sum(w.winfo_reqwidth() for w in (self.lbl_offline, self.btn_font_down, self.btn_font_up,
+                                                 self.btn_settings)) + 14
+        limit = min(width, TOOLBAR_ONE_ROW_MAX)  # narrow: one row never asks for more, even if the window has it
+        if not wide and group + right + 24 > limit and width > 1:  # first give up the badge's words: its dot stays
+            right -= self.lbl_offline.winfo_reqwidth()
+            self.lbl_offline.configure(width=2)
+            self.lbl_offline.update_idletasks()
+            right += self.lbl_offline.winfo_reqwidth()
+        if not wide and group + right + 24 > limit and width > 1:  # then shorten the language pair
+            group -= pair.winfo_reqwidth()
+            pair.configure(width=12)
+            pair.update_idletasks()
+            group += pair.winfo_reqwidth()
+        if not wide and group + right + 24 > limit and width > 1:  # wide fonts (Linux): slimmer buttons, shorter pair
+            self._slim_toolbar(True)
+            pair.configure(width=8)
+            pair.update_idletasks()
+            group = sum(w.winfo_reqwidth() for w in (pair, self.btn_swap, combo)) + 10
+            right = sum(w.winfo_reqwidth() for w in (self.lbl_offline, self.btn_font_down, self.btn_font_up,
+                                                     self.btn_settings)) + 14
+        below = not wide and width > 1 and group + right + 24 > limit
+        if below:
+            self.scene_line.pack(side="bottom", fill="x", pady=(4, 0), before=pair)
+            combo.pack(in_=self.scene_line, side="left", padx=0)
+            combo.lift()  # the row frame is younger than the dropdown: keep the dropdown on top of it
+            combo.configure(width=max(18, fit))
+            pair.configure(width=0)  # the situation left this row: full names again if they fit
+            pair.update_idletasks()
+            if pair.winfo_reqwidth() + self.btn_swap.winfo_reqwidth() + 2 + right + 24 > width:
+                pair.configure(width=12)
+        else:
+            self.scene_line.pack_forget()
+            combo.pack(in_=self.toolbar, side="left", padx=(8, 0), after=self.btn_swap)
+        pair.pack_configure(padx=(max(0, (width - group) // 2 - 12) if wide else 0, 0))
 
     def _pair_text(self) -> str:
         from .. import langs
@@ -1442,6 +1549,8 @@ class App(GpuOfferMixin, UpdateMixin):
         if getattr(self, "btn_pair", None) is None:
             return
         self.btn_pair.configure(text=self._pair_text())
+        if getattr(self, "log_text", None) is not None and not self.state.history():
+            self.root.after_idle(self.render_log)  # #2183: the empty state is there from the start, in today's pair
         text = self.v_status.get()
         ready = text == t("gui_ready") or not text
         first = (text.splitlines() or [""])[0]
@@ -1456,6 +1565,8 @@ class App(GpuOfferMixin, UpdateMixin):
                 lbl.pack_forget()
             elif not ready and not lbl.winfo_manager():
                 lbl.pack(anchor="w", fill="x")
+        if hasattr(self, "scene_combo") and self.toolbar.winfo_width() > 1:  # new names, same width: lay out again
+            self._center_pair(self.toolbar.winfo_width())
 
     def _notice_refresh(self):
         """#1662: the notice line takes a row only while it has text (an empty label kept a dark ~20 px band)."""
@@ -1837,20 +1948,36 @@ class App(GpuOfferMixin, UpdateMixin):
         if row is None or not row.winfo_exists():
             row = ttk.Frame(win, padding=(6, 0, 6, 0))
             sep = tk.Frame(win, height=1, bd=0)
-            anchor = self.top_frame if win is self.root else self.settings_title
+            anchor = self.toolbar if win is self.root else self.settings_title
             row.pack(side="top", fill="x", before=anchor)
             sep.pack(side="top", fill="x", before=anchor)
             setattr(self, attr + "_row", row)
             setattr(self, sepname, sep)
         for w in row.winfo_children():
             w.destroy()
+        if win is self.root:  # #2183: the name leads the top band (the version stays in the Help menu, #687)
+            ttk.Label(row, text="tinglongwu", font=tfont("body", True)).pack(side="left", padx=(6, 10))
         for i in range(mb.index("end") + 1):  # plain text, no box, no arrow; a soft fill only under the pointer
-            tk.Menubutton(row, text=mb.entrycget(i, "label"), font=tfont("caption"), bd=0, relief="flat",
-                          padx=10, pady=5, cursor="hand2", takefocus=1,
-                          menu=mb.nametowidget(mb.entrycget(i, "menu"))).pack(side="left")
+            # #2214: no `menu=`: Tk needs that menu to be a child of the menubutton, and on Windows a cascade of `mb`
+            # silently never posts. The button posts its menu itself (click, Enter, Space) on every platform.
+            btn = tk.Menubutton(row, text=mb.entrycget(i, "label"), font=tfont("caption"), bd=0, relief="flat",
+                                padx=10, pady=5, cursor="hand2", takefocus=1)
+            menu = mb.nametowidget(mb.entrycget(i, "menu"))
+            for seq in ("<Button-1>", "<Return>", "<space>", "<Down>"):
+                btn.bind(seq, lambda e, b=btn, m=menu: self._post_menu(b, m))
+            btn.pack(side="left")
         self._style_menu(mb)
         self._style_menu_row(row)
         getattr(self, sepname).configure(bg=self.pal["sep"])
+
+    @staticmethod
+    def _post_menu(btn, menu):
+        """#2214: drop `menu` down under `btn` (tk_popup works for any menu, child of the button or not)."""
+        try:
+            menu.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
+        finally:
+            menu.grab_release()
+        return "break"  # skip the Menubutton class binding (it would post the empty `-menu`)
 
     def _style_menu_row(self, row):
         """Flat text menu bar (File / Settings / Help): window colour, hover fill from the palette."""
@@ -2064,9 +2191,10 @@ class App(GpuOfferMixin, UpdateMixin):
         # main-screen shortcuts: the things you need mid-meeting (they used to sit under Adjust > Advanced); their own
         # row under the font row, so the main window keeps its #1028 width in every UI language
         bar2 = bar
-        ttk.Checkbutton(bar2, text=t("gui_save"), variable=self.v_save).pack(side="left")
-        ttk.Button(bar2, text=t("gui_copy_all"), style="Toolbutton", command=lambda: self._log_copy(True)).pack(side="left", padx=(6, 0))
-        ttk.Button(bar2, text=t("gui_topics_menu"), style="Toolbutton", command=self._topics_toggle).pack(side="left", padx=(6, 0))
+        from .pills import make_pill  # #2212: rounded pills sized from their label, never clipped
+        make_pill(bar2, t("gui_save"), variable=self.v_save).pack(side="left")
+        make_pill(bar2, t("gui_copy_all"), command=lambda: self._log_copy(True)).pack(side="left", padx=(6, 0))
+        make_pill(bar2, t("gui_topics_menu"), command=self._topics_toggle).pack(side="left", padx=(6, 0))
         self.lbl_cpu = self._tok(ttk.Label(bar2, text="", font="TkSmallCaptionFont"), "muted")  # smaller: Linux fonts run wider (#1632)
         self.lbl_cpu.pack(side="left", padx=(6, 0))
         self._cpu_prev = None
@@ -2075,18 +2203,29 @@ class App(GpuOfferMixin, UpdateMixin):
         box.pack(side="top", fill="both", expand=True)
         self._font_inline = None
 
-        def _font_place(e=None):  # wide: font controls share the toolbar row; narrow: their own row (no clipping)
-            inline = f.winfo_width() >= FONT_INLINE_PX
-            if inline == self._font_inline:
+        def _font_place(e=None):  # wide: all on the languages row; narrow: one row under it, two only if too narrow
+            width, cpu = f.winfo_width(), self.lbl_cpu
+            inline = width >= FONT_INLINE_PX
+            need = sum(w.winfo_reqwidth() + 6 for w in bar.winfo_children() if w is not cpu) + fb.winfo_reqwidth() + 24
+            import tkinter.font as tkfont
+            full = core.ui_text("gui_mode_gpu") + "  " + t("gui_cpu", p=100) + "  GPU 100%"  # widest meter text
+            meter = tkfont.nametofont("TkSmallCaptionFont").measure(full) + 12
+            same = not inline and need <= width
+            state = (inline, same, not same or need + meter <= width)
+            if state == self._font_inline:
                 return
-            self._font_inline = inline
+            self._font_inline = state
             fb.grid_forget()
+            if state[2]:
+                cpu.pack(side="left", padx=(6, 0))
+            else:  # #2183: the CPU meter gives way before the font dropdown drops to a third row
+                cpu.pack_forget()
             if inline:  # wide: languages, toolbar and font controls share ONE row
                 bar.grid(row=0, column=3, columnspan=1, sticky="w", padx=(16, 0))
                 fb.grid(row=0, column=5, sticky="e")
-            else:  # narrow: the toolbar and the font controls each get their own row under the languages
+            else:
                 bar.grid(row=3, column=0, columnspan=6, sticky="w", padx=0)
-                fb.grid(row=4, column=0, columnspan=6, sticky="e")
+                fb.grid(row=3 if same else 4, column=0, columnspan=6, sticky="e")
         f.bind("<Configure>", _font_place, add="+")
         self._log_holder, self._log_box = box, box
         sb = ttk.Scrollbar(box, orient="vertical")
@@ -2144,7 +2283,12 @@ class App(GpuOfferMixin, UpdateMixin):
         except Exception:  # noqa: BLE001
             wide = 80
         wide = max(wide, 40)
-        for side, (lm, rm, just) in {"other": (10, wide, "left"), "me": (wide, 10, "right")}.items():
+        try:
+            col_side = reading_column(tx.winfo_width())[0]  # #2212: centered reading column on a wide window
+        except Exception:  # noqa: BLE001
+            col_side = 10
+        other = (col_side, col_side, "left") if col_side > 10 else (10, wide, "left")
+        for side, (lm, rm, just) in {"other": other, "me": (wide, 10, "right")}.items():
             bg, fg = pal[side]
             base = dict(lmargin1=lm, lmargin2=lm, rmargin=rm, justify=just)
             tx.tag_configure(f"{side}_base", **base)
@@ -2154,7 +2298,15 @@ class App(GpuOfferMixin, UpdateMixin):
             tx.tag_configure(f"{side}_draft", background=bg, foreground=pal["sub"], font=(fam, n), spacing1=2,
                              spacing3=2, **base)
             tx.tag_configure(f"{side}_src", foreground=pal["sub"], font=(fam, small), **base)
+        tx.tag_configure("cont", spacing1=10)  # configured after the side tags, so it wins over their spacing
+        tx.tag_raise("cont")
         tx.tag_configure("hint", foreground=pal["sub"], font=(fam, bump(small, 2)), justify="center", spacing1=40)
+        tx.tag_configure("empty_mark", foreground=pal["me"][0], font=(fam, bump(small, 14)), justify="center",
+                         spacing1=96)
+        tx.tag_configure("empty_title", foreground=pal["other"][1], font=(fam, bump(small, 6), "bold"),
+                         justify="center", spacing1=16)
+        tx.tag_configure("empty_sub", foreground=pal["sub"], font=(fam, bump(small, 1)), justify="center",
+                         spacing1=8)
         lbg, lfg = pal["latest"]  # #1644: laid over other_final on the newest line, so it must win
         tx.tag_configure("other_latest", background=lbg, foreground=lfg)
         tx.tag_raise("other_latest")
@@ -2206,36 +2358,43 @@ class App(GpuOfferMixin, UpdateMixin):
         tx.delete("1.0", "end")
         if not hist:
             ph = self.placeholder()
-            tx.insert("end", ph[0][0] if ph else self._empty_hint(), "hint")
+            if ph:
+                tx.insert("end", ph[0][0], "hint")
+            else:  # #2183: mark, headline, then the language line
+                tx.insert("end", EMPTY_MARK + "\n", "empty_mark", t("gui_chat_title") + "\n", "empty_title",
+                          self._empty_hint(), "empty_sub")
         newest = max((i for i, (s, x, d) in enumerate(hist)  # #1644: newest finished line of the other side
                       if not d and not (x.startswith(SPEAK_MARK) or s.startswith(SPEAK_MARK))), default=-1)
+        speaker = None  # #2183: (side, speaker label) of the previous row: the heading shows only when it changes
         for i, (src, text, is_draft) in enumerate(hist):
             mine = text.startswith(SPEAK_MARK) or src.startswith(SPEAK_MARK)  # #1001: speak-leg lines are mine
             side = "me" if mine else "other"
             src, text = src.removeprefix(SPEAK_MARK), text.removeprefix(SPEAK_MARK)
             head = t("gui_chat_me" if mine else "gui_chat_other")
             lab = None if mine else self._speaker_label(i)
-            if lab:  # 0.3.8: "[1] 說話者 1" (no 對方 word) - the name is a link: click to rename
+            turn, speaker = (side, lab[0] if lab else None) != speaker, (side, lab[0] if lab else None)
+            start = tx.index("end-1c")
+            if turn and lab:  # 0.3.8: "[1] 說話者 1" (no 對方 word) - the name is a link: click to rename
                 raw, shown = lab
                 tag = f"spk:{raw}"
                 color = self.spk_colors.color(raw)  # first-seen order, stable for the session
-                av = f"spkav:{raw}"  # one tag per speaker, re-configured in place: no images, no widgets
-                tx.insert("end", f" {speaker_initial(self.spk_book, raw)} ", (f"{side}_head", av))
+                self._insert_avatar(side, raw, color)  # #2212: round avatar (Canvas oval), the number inside
                 tx.insert("end", " ", f"{side}_head")
                 tx.insert("end", shown, (f"{side}_head", tag))
                 tx.insert("end", "\n", f"{side}_head")
-                tx.tag_configure(av, background=color, foreground=SPK_AVATAR_FG)
                 tx.tag_configure(tag, foreground=color)  # #1644: no underline; the hand cursor marks the link
                 if tag not in self._spk_tags_bound:  # bind once per tag: every bind leaks a Tcl command
                     self._spk_tags_bound.add(tag)
                     tx.tag_bind(tag, "<Button-1>", lambda _e, r=raw: self._rename_speaker(r))
                     tx.tag_bind(tag, "<Enter>", lambda _e: tx.configure(cursor="hand2"))
                     tx.tag_bind(tag, "<Leave>", lambda _e: tx.configure(cursor=""))
-            else:
+            elif turn:
                 tx.insert("end", head + "\n", f"{side}_head")
             if show_src and src and src != text:  # #1605: source small first, translation large under it
                 tx.insert("end", src + "\n", (f"{side}_src", f"row{i}"))
             self._insert_bubble(side, text, is_draft, i, latest=i == newest)
+            if not turn:  # same speaker goes on: a gap stands in for the heading
+                tx.tag_add("cont", start, f"{start} lineend")
         tx.configure(state="disabled")
         if follow:
             self._log_to_end()
@@ -2248,6 +2407,23 @@ class App(GpuOfferMixin, UpdateMixin):
 
         src, dst = self._home_pair()
         return t("gui_chat_hint", src=langs.plain_label(src, ui_lang()), dst=choice_label("target", dst))
+
+    def _insert_avatar(self, side: str, raw: str, color: str) -> None:
+        """#2212: a round avatar in the heading row. Embedded windows go away with tx.delete in render_log, so nothing
+        leaks; a click renames the speaker like a click on the name. Without Tk windows the old coloured badge stays."""
+        from .pills import make_avatar
+
+        tx = self.log_text
+        text = speaker_initial(self.spk_book, raw)
+        try:
+            cv = make_avatar(tx, text, color, SPK_AVATAR_FG, tx.cget("bg"), command=lambda r=raw: self._rename_speaker(r))
+            start = tx.index("end-1c")
+            tx.window_create("end", window=cv, align="center", padx=2)
+            tx.tag_add(f"{side}_head", start, "end-1c")
+        except Exception:  # noqa: BLE001 - never lose the heading over a widget error
+            av = f"spkav:{raw}"
+            tx.insert("end", f" {text} ", (f"{side}_head", av))
+            tx.tag_configure(av, background=color, foreground=SPK_AVATAR_FG)
 
     def _speaker_label(self, row: int):
         """0.3.8: (raw label, text to show) of history row `row`, or None (no speaker ID / not ready / mine)."""
@@ -2272,9 +2448,20 @@ class App(GpuOfferMixin, UpdateMixin):
             return None
         return speaker_prefix(self.spk_book, self.spk_colors, lab[0], lambda n: t("gui_speaker", n=n))
 
+    def _save_rename(self, raw: str, name: str) -> None:
+        """#2212: the new name also goes into the saved transcript as a "fix" line (replayed with the speaker labels).
+        No saving or a write error is ignored: the name still shows in the window."""
+        sink = getattr(self, "save_sink", None)
+        if sink is None:
+            return
+        try:
+            sink.write_fix({"rename": self.spk_book.resolve(raw), "name": name.strip()})
+        except Exception as e:  # noqa: BLE001
+            print(f"tlwu: speaker rename not saved: {e}", file=sys.stderr, flush=True)
+
     def _rename_speaker(self, raw: str):
         """0.3.8: click on a speaker label: ask for a name; it applies to every past and future bubble of that speaker
-        in this session (SpeakerBook, never saved). An empty name goes back to "Speaker N"."""
+        in this session (SpeakerBook) and goes into the saved transcript (#2212). An empty name goes back to "Speaker N"."""
         from tkinter import simpledialog
 
         cur = speaker_text(self.spk_book, raw, lambda n: t("gui_speaker", n=n)) or raw
@@ -2283,6 +2470,7 @@ class App(GpuOfferMixin, UpdateMixin):
         if name is None:
             return
         self.spk_book.rename(raw, name)
+        self._save_rename(raw, name)
         self.render_log()
         if self.overlay.visible:
             self.overlay.render(self.state)  # the floating bar shows the new name at once
@@ -2346,7 +2534,7 @@ class App(GpuOfferMixin, UpdateMixin):
         background) that carries the margin; the background tag covers only the words."""
         import tkinter.font as tkfont
 
-        from .core import wrap_bubble
+        from .core import reading_column, wrap_bubble
 
         tx = self.log_text
         n = self.settings["log_font_size"]
@@ -2357,9 +2545,10 @@ class App(GpuOfferMixin, UpdateMixin):
             measure = fnt.measure
         except Exception:  # noqa: BLE001
             measure = lambda s: len(s) * n  # noqa: E731
-        lines = wrap_bubble(text, measure, max(60, int(width * 0.75) - 24))
+        col = reading_column(width)
+        lines = wrap_bubble(text, measure, max(60, col[1] - 24))
         top = max(measure(" " + ln + " ") for ln in lines)
-        margin = 10 if side == "other" else max(10, (width - 8 - 10 - top) // 4 * 4)
+        margin = col[0] if side == "other" else max(10, (width - 8 - 10 - top) // 4 * 4)
         mtag = f"{side}_m{margin}"
         tx.tag_configure(mtag, lmargin1=margin, lmargin2=margin, rmargin=0, justify="left")
         fin = f"{side}_draft" if is_draft else f"{side}_final"
@@ -2955,6 +3144,7 @@ class App(GpuOfferMixin, UpdateMixin):
         from ..speakers import SpeakerClusterer
 
         self.spk, self.spk_book = None, SpeakerBook()  # new session: new speakers, new names
+        self.save_sink = None  # #2212: set again by the new session's saver
         self.spk_clusterer = SpeakerClusterer()  # ONE per session: off -> on keeps numbering, names and colors
         self.spk_colors = SpeakerColors()
         self.set_paused(False)
@@ -3063,10 +3253,15 @@ class App(GpuOfferMixin, UpdateMixin):
                         backlog_line=lambda n: q.put(("backlog", n, leg)),  # #1259
                         mt_wait_line=lambda n: q.put(("mtwait", n, leg)),  # #1253; per leg, both legs may hold
                         labeler_factory=self._make_labeler if sink_cls is None and s.get("source") == "system" else None,
-                        on_topic=self.topic_panel if sink_cls is None else None)  # #611
+                        on_topic=self.topic_panel if sink_cls is None else None,  # #611
+                        on_save=self._set_save_sink if sink_cls is None else None)  # #2212: renames reach the transcript
         except (Exception, SystemExit) as e:  # noqa: BLE001  # #1351: a CLI SystemExit must not stop the GUI silently
             print(f"tlwu: {type(e).__name__}: {e}", file=sys.stderr, flush=True)  # raw text for the log
             q.put(("error", gui_error_text(e)))  # #885: localized, no CLI flags
+
+    def _set_save_sink(self, sink) -> None:
+        """#2212 (worker thread): the JSONL transcript writer of the listen leg; write_fix takes its own lock."""
+        self.save_sink = sink
 
     def _bg_defaults_start(self):
         """#1358: one `--default-listen` child per missing default model per run; progress comes back through the queue."""

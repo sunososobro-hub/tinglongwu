@@ -62,7 +62,8 @@ def _body(body: str | None) -> str:
 def missing(pr: dict) -> list[str]:
     """Format rules this PR misses, in the order head, link, usage. Empty = compliant."""
     out = []
-    if not HEAD_RE.match(pr["head"]["ref"]):
+    same_repo = (pr["head"].get("repo") or {}).get("full_name") == REPO
+    if same_repo and not HEAD_RE.match(pr["head"]["ref"]):  # #2180: a fork's head name is never a miss
         out.append("head")
     body = _body(pr.get("body"))
     if not LINK_RE.search(body):
@@ -102,7 +103,6 @@ def comment_text(action: str, miss: list[str]) -> str:
     return (f"{MARKER}\nThanks for the PR! Our merge bot needs a few small things before a maintainer can "
             f"review it. Please fix these (edit the description; the bot re-checks on its own):\n{items}\n\n"
             "Example description ending:\n\n```\nCloses #123\n\ntlwu-usage: model=human minutes=30\n```\n\n"
-            "Not sure about the branch name? Leave it: a maintainer can re-push your commits as `fix/<issue>`. "
             f"This PR stays open; it is only closed if nothing changes for {STALE_DAYS} days.")
 
 

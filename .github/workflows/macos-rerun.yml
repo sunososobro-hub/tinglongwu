@@ -1,0 +1,32 @@
+name: macos-rerun
+# #2167 r2: GitHub sometimes never gives a macOS job a runner ("not acquired by Runner of type hosted"); the job is
+# cancelled with 0 steps and the run concludes `failure` even with job-level continue-on-error (run 46965735046).
+# When that is the run's only failure, re-run its failed jobs (scripts/macos_verdict.py --rerun, at most 3 attempts,
+# never when a newer run of the same workflow exists). A real macOS failure or any other red job is left red.
+# Rules only: checks out dev and reads the run through the API; never runs PR code.
+# workflow_run starts only once this file is on the default branch (main): #2249, dev runs stay red until the
+# release that ships this file (v0.5.16 was cut before #2171, so it is not on main yet).
+on:
+  workflow_run:
+    workflows: [e2e, install-test, install-clean]
+    types: [completed]
+permissions:
+  actions: write
+  contents: read
+jobs:
+  rerun:
+    if: >-
+      github.repository == 'sunososobro-hub/tinglongwu' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: dev
+          persist-credentials: false
+      - name: "#2167 re-run a run whose only failure is a never-acquired macOS job"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/macos_verdict.py --rerun "${{ github.event.workflow_run.id }}"

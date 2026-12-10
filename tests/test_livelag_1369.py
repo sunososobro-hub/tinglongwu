@@ -1,5 +1,5 @@
 """#1369 cloud verify: latency records carry when each line was shown ("at"), and scripts/eval_livelag.py turns
-them into the translated-subtitle lag at 60 s / 180 s with the Acceptance bounds (<= 9.5 s, growth <= 4 s, #2008) and the
+them into the translated-subtitle lag at 60 s / 180 s with the Acceptance bounds (<= 11 s, growth <= 4.5 s, #2008 / #2236) and the
 music-only check. The real-model run with a busy core is the eval.yml low-end-cpu step."""
 from __future__ import annotations
 
@@ -68,13 +68,13 @@ def test_measured_fixed_build_growth_passes_and_the_25_s_drift_fails():
 
 
 def test_baseline_noise_8_4_s_at_60_passes_and_limits_follow_the_baseline():
-    # #2008: 15 baseline runs peaked at 8.37 s (lag 60 s) and 3.27 s growth; p95 8.37 / 2.74 + margin
-    assert ll.LAG_AT_60_MAX == 9.5 and ll.GROWTH_MAX == 4.0
+    # #2236: 13 baseline runs: lag 60 s p95 9.81 s (max 10.37), growth p95 3.32 s (max 4.11) + margin
+    assert ll.LAG_AT_60_MAX == 11.0 and ll.GROWTH_MAX == 4.5
     res = ll.score(_recs(lambda e: 6.8))  # lag 8.05 s: failed under the old 8.0 s limit (fix/1917-r4)
     assert res["pass"] and 8.0 < res["lag_60_s"] < 8.1, res
 
 
-def test_lag_over_9_5_s_at_60_fails():
+def test_lag_over_11_s_at_60_fails():
     res = ll.score(_recs(lambda e: 12.0))
     assert not res["pass"] and any("lag at 60 s" in f for f in res["fails"])
 
@@ -131,3 +131,45 @@ def test_eval_engine_names_are_accepted_by_the_cli_1517():
         assert ll.cli_engine(name) in ENGINES
         args = cli.parse_args(["--file", "x.wav", "--engine", ll.cli_engine(name)])
         assert args.engine == ll.cli_engine(name)
+
+
+def test_report_names_the_runner_cpu_2208(tmp_path):
+    cpuinfo = tmp_path / "cpuinfo"
+    cpuinfo.write_text("processor\t: 0\nmodel name\t: Fake EPYC 7763\n\nprocessor\t: 1\nmodel name\t: Fake EPYC 7763\n")
+    info = ll.cpu_info(str(cpuinfo))
+    assert info == {"cpu_model": "Fake EPYC 7763", "cpu_cores": 2}
+    res = {"lag_60s": 8.0, "pass": True, "fails": [], "lines": 5, "skipped": 0, "music_lines": [], "busy_cores": 1, **info}
+    line = ll.report(res)
+    assert "Fake EPYC 7763" in line and "2 logical cores" in line and "1 busy core(s)" in line
+    assert ll.LAG_AT_60_MAX == 11.0 and ll.GROWTH_MAX == 4.5
+
+
+PASS_LINE = ("2026-12-09T15:00:02.3041816Z Live lag on a busy CPU (#1369): 60 s: 8.05 s, 180 s: 10.15 s; median shown "
+             "after end of speech: source 2.6 s, translation 4.67 s; 26 lines, 0 shown untranslated to catch up; "
+             "music-only lines: 0. PASS CPU: Intel(R) Xeon(R) 6975P-C, 4 logical cores, 1 busy core(s).")
+FAIL_LINE = ("2026-12-09T14:06:42Z Live lag on a busy CPU (#1369): 60 s: 10.37 s, 180 s: 12.84 s; median shown after "
+             "end of speech: source 4.58 s, translation 7.2 s; 25 lines, 0 shown untranslated to catch up; music-only "
+             "lines: 0. FAIL: lag at 60 s 10.4 s > 9.5 s CPU: AMD EPYC 7763 64-Core Processor, 4 logical cores, 1 busy core(s).")
+
+
+def test_parse_log_line_pass_and_fail_formats_2236():
+    ok, bad = ll.parse_log_line(PASS_LINE), ll.parse_log_line(FAIL_LINE)
+    assert ok == {"lag_60": 8.05, "lag_180": 10.15, "growth": 2.1, "verdict": "PASS", "cpu": "Intel(R) Xeon(R) 6975P-C"}
+    assert bad["verdict"] == "FAIL" and bad["growth"] == 2.47 and bad["cpu"].startswith("AMD EPYC 7763")
+    assert ll.parse_log_line("some other log line") is None
+
+
+def test_baseline_table_has_links_and_percentiles_2236(tmp_path, capsys):
+    (tmp_path / "111.log").write_text("noise\n" + PASS_LINE + "\n")
+    (tmp_path / "222.log").write_text(FAIL_LINE + "\n")
+    (tmp_path / "333.log").write_text("step skipped, no report line\n")
+    assert ll.main(["baseline", str(tmp_path / "111.log"), str(tmp_path / "222.log"), str(tmp_path / "333.log")]) == 0
+    out = capsys.readouterr().out
+    assert "actions/runs/111 |" in out and "actions/runs/222 |" in out and "runs/333" not in out
+    assert "p50 (2 runs) | | 9.21 | 11.50 | 2.29" in out
+    assert ll.percentile([1.0, 2.0, 3.0, 4.0], 50) == 2.5
+
+
+def test_cpu_info_without_cpuinfo_still_has_fields_2208(tmp_path):
+    info = ll.cpu_info(str(tmp_path / "missing"))
+    assert info["cpu_model"] and info["cpu_cores"] >= 1

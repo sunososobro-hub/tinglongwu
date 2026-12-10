@@ -42,6 +42,17 @@ class QueueSink(Sink):
         self.q.put(ev + (r.speaker,) if r.speaker else ev)  # 0.3.8: the async speaker token rides along
 
 
+READING_COLUMN_PX = 760  # #2212: the other side's lines sit in a centered column at most this wide
+
+
+def reading_column(width: int, max_px: int = READING_COLUMN_PX) -> tuple[int, int]:
+    """#2212: (side margin, text width) of the centered reading column in a log `width` px wide. A narrow window keeps
+    the old 10 px margin and ~75 % width; a wide one gets equal margins so the text stays in the middle."""
+    col = min(max_px, max(60, int(width * 0.75)))
+    side = max(10, (width - col) // 2)
+    return side, col
+
+
 def wrap_bubble(text: str, measure, max_px: int) -> list[str]:
     """#1070: break `text` into lines that are at most max_px wide (measure(str) -> pixels): at spaces, and between
     CJK characters; a single over-long word is split by characters. Always at least one line."""

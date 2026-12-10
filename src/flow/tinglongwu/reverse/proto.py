@@ -77,6 +77,10 @@ def _live_main(a, asr, mt, tts, player, previewer, confirm, res) -> None:
         leak = LeakGuard(src, far_end())
         leak.announce()
         source = TapSource(source, far_end().mic_frame)
+    if getattr(a, "mic_mix", None) is not None and not paced:  # #24: the mic also feeds the voice-over mix
+        from .leakguard import TapSource
+
+        source = TapSource(source, a.mic_mix.feed)
 
     def items():
         # #2083: a force-cut tail is held for its continuation; the half-duplex gate only where our voice can be heard
@@ -117,6 +121,7 @@ def _live_main(a, asr, mt, tts, player, previewer, confirm, res) -> None:
         if not stop.is_set():  # #577: the input ended on its own (file / clip), not Quit or Ctrl+C:
             _drain(player, previewer)  # play the queued audio before cleanup() aborts the players (#427)
     except KeyboardInterrupt:
+        a.interrupted = True  # #2212: a session cut by Ctrl+C gets no done marker
         print("\nstopping...", flush=True)
     finally:
         try:
@@ -182,12 +187,21 @@ def _mic_source_id(mic_name: str, allow_monitor: bool) -> str:
 def _start_original_voice(a, vm: list, vmic_on: bool, live: bool, source_id=_mic_source_id, factory=None) -> bool:
     """#2104 --original-voice N: loopback of the real mic into tlwu_sink at N%. True = loaded; otherwise one line says
     why (skipped, or pactl failed) and the session goes on without it (the translation still works)."""
+    from .live import echo_free_output
     from .vmic import OriginalVoice, is_linux, original_voice_skip_reason
 
-    why = original_voice_skip_reason(a.original_voice, is_linux(), vmic_on, live and a.mic is not None)
+    linux = is_linux()
+    virtual_out = echo_free_output(getattr(a, "device", None)) and not getattr(a, "preview_device", None)
+    why = original_voice_skip_reason(a.original_voice, linux, vmic_on, live and a.mic is not None, virtual_out)
     if why:
         print(f"note: {why}", flush=True)
         return False
+    if not linux:  # #24: Windows / macOS: the player mixes the mic into the speech output itself
+        from .player import MicMix
+
+        a.mic_mix = MicMix(a.original_voice, getattr(a, "out_sr", 48000))
+        print(f"original voice: your microphone also goes to {a.device!r} at {a.original_voice}%", flush=True)
+        return True
     try:  # first in `vm`: main() closes in order, so the loopback goes before the tlwu_sink it feeds
         vm.insert(0, (factory or OriginalVoice)(source_id(a.mic_name, a.allow_monitor), a.original_voice).open())
     except RuntimeError as e:
@@ -389,7 +403,7 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
             # (measured), i.e. a gap after the first piece of the session's first utterance
             resample(np.zeros(480, np.float32), 24000, a.out_sr)
         confirm = not a.no_confirm and tts is not None and not a.paced  # #434: a file cannot answer the prompt
-        player = Player(a.device, a.out_sr, enabled=not (a.no_play or a.no_tts))
+        player = Player(a.device, a.out_sr, enabled=not (a.no_play or a.no_tts), mix=getattr(a, "mic_mix", None))
         res["speaker"] = player.speaker_name
         previewer = Player(a.preview_device, a.out_sr, enabled=bool(a.preview_device) and tts is not None)
         for m in preview_notes(a.preview_device if previewer.enabled else None, a.device):
@@ -416,6 +430,8 @@ def _main(argv, vm, bar_q=None, stop=None) -> int:
             a.on_record, rec_file = latency_recorder(a.latency_jsonl, dbg)  # #434 (None, None) without the flag
             try:
                 _live_main(a, asr, mt, tts, player, previewer, confirm, res)
+                if listen is not None and not getattr(a, "interrupted", False):
+                    listen.complete = True  # #2212: Stop / end of input: the shared transcript gets its done marker on close
             finally:
                 if rec_file is not None:
                     rec_file.close()

@@ -10,8 +10,10 @@ import re
 import tempfile
 from pathlib import Path
 
+from .speak_langs import follow_codes
+
 DEFAULT_CANDIDATES = ("en", "ru", "ja", "zh")
-SPEAK_LANGS = ("en", "ru", "ja", "de")  # languages the speak side can voice; zh segments never update the state file
+SPEAK_LANGS = follow_codes()  # languages the speak side can voice; zh segments never update the state file
 
 
 _KANA = re.compile("[\u3041-\u3096\u30a1-\u30fa]")  # hiragana + katakana letters (not the ・ ー marks)

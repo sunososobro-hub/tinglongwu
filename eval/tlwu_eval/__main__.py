@@ -222,7 +222,10 @@ def disfluency_cases_main(a, translate=None) -> int:
 def fragments_diff_main(a) -> int:
     try:
         off, on = (json.load(open(f, encoding="utf-8")) for f in a.fragments_diff)
-        print(fragments.format_case_diff(off, on, a.case_prefix))
+        if a.source_lang:
+            print(fragments.format_source_compare(off, on, a.source_lang))
+        else:
+            print(fragments.format_case_diff(off, on, a.case_prefix))
     except (OSError, ValueError, KeyError) as e:
         print(f"tlwu-eval: {e}", file=sys.stderr)
         return 2
@@ -310,6 +313,9 @@ def main(argv=None, engines: Engines | None = None, totals=None, comet_model=Non
                    help="#2072: per-case MT output of two --fragment-cases reports (term tables off / on), as a table")
     p.add_argument("--case-prefix", default="", metavar="ID",
                    help="with --fragments-diff: only cases whose id starts with this (e.g. polysemy-zh)")
+    p.add_argument("--source-lang", default="", metavar="LANG",
+                   help="#1799: with --fragments-diff: per-kind chrF / wrong-sense off -> on for one source "
+                        "language and the non-polysemy lines the tables changed")
     p.add_argument("--disfluency-cases", metavar="FILE.jsonl",
                    help="#2062: pre-MT disfluency cleaner on stuttered lines: source and MT chrF with vs without, "
                         "glossary-term survival, ms per line (report only)")

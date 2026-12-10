@@ -79,8 +79,12 @@ LEGACY_HEAD = "dev"            # #976 transition: the release PR opened by the o
 # dispatched: their dev-push runs are never cancelled (ci has no concurrency group, windows-build #888) and a
 # windows-build on a release/ ref could not use dev's build cache.
 SNAPSHOT_DISPATCH = ("e2e", "audio-routing", "hw-tests", "install-clean")
+# #2210: the dev-push windows-build on the v0.5.16 bump commit was cancelled anyway (run 48102360836), so the release
+# PR could never go green. windows-build is dispatched on the snapshot ref too, but only when the commit has no
+# windows-build run or its newest one was cancelled (a running or finished dev-push build still counts, cache kept).
+SNAPSHOT_REDISPATCH = ("windows-build",)
 WORKFLOW_FILES = {"e2e": "e2e.yml", "audio-routing": "audio-routing.yml", "hw-tests": "hw-tests.yml",
-                  "install-clean": "install-clean.yml"}
+                  "install-clean": "install-clean.yml", "windows-build": "windows-build.yml"}
 REQUIRED_CHECKS = ("ci", "e2e", "windows-build", "hw-tests", "audio-routing",
                    "install-clean")  # #849: VB-CABLE routing on windows-latest; #1016: clean-Windows speak smoke
 WHATS_NEW = "## What's new"
@@ -628,6 +632,11 @@ def snapshot_plan(version: str, tags: dict[str, str], bump_sha: str, ahead: int,
             # an in-progress hw-tests run is never cancelled (cancel-in-progress: false); e2e / audio-routing on dev are
             running_hw = name == "hw-tests" and r.get("status") == "in_progress"
             if not (done or running_hw):
+                out["dispatch"].append(name)
+        for name in SNAPSHOT_REDISPATCH:
+            mine = [r for r in runs if r.get("name") == name and _counts(r)]
+            r = max(mine, key=lambda r: r.get("id", 0)) if mine else {}
+            if not r or (r.get("status") == "completed" and r.get("conclusion") == "cancelled"):
                 out["dispatch"].append(name)
     out["reason"] = (f"{'cut ' + want + ' at ' + sha[:12] if out['cut'] else want + ' exists at ' + sha[:12]}; "
                      f"{'open the release PR' if out['pr'] else 'release PR already open'}")

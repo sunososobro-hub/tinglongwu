@@ -77,3 +77,67 @@ def test_workflows_wire_the_verdict(wf, needs):
     assert any("macos_verdict.py" in s.get("run", "") for s in v["steps"])
     coe = jobs[needs]["continue-on-error"]
     assert coe is True or coe == "${{ matrix.os == 'macos' }}"
+
+
+# --- r2: continue-on-error does not cover a never-acquired job (run 46965735046 concluded failure), so re-run it ---
+VERDICT_OK = dict(SELF, status="completed", conclusion="success")
+RUN = {"id": 46965735046, "name": "install-test", "conclusion": "failure", "run_attempt": 1, "workflow_id": 7,
+       "head_branch": "dev", "event": "push"}
+REAL_SHAPE = [dict(LINUX, name="windows"), NOT_ACQUIRED, LINUX, dict(LINUX, name="release-assets", conclusion="skipped"),
+              VERDICT_OK]   # jobs of run 46965735046 as the API returned them
+
+
+def test_rerun_when_only_a_never_acquired_macos_job_failed():
+    go, reason = mv.rerun_decision(RUN, REAL_SHAPE, newer_run=False)
+    assert go and reason.startswith("macos: no runner acquired") and "attempt 2 of 3" in reason
+    ttfs = [dict(LINUX, name="ttfs (linux, ubuntu-24.04)"), dict(NOT_ACQUIRED, name="ttfs (macos, macos-latest)"), VERDICT_OK]
+    assert mv.rerun_decision(dict(RUN, name="install-clean", run_attempt=2), ttfs, newer_run=False)[0]
+
+
+@pytest.mark.parametrize("run,jobs,newer", [
+    (RUN, [LINUX, RAN_FAILED, VERDICT_OK], False),                                  # real macOS failure stays red
+    (RUN, [dict(LINUX, conclusion="failure"), NOT_ACQUIRED, VERDICT_OK], False),    # another red job: no re-run
+    (RUN, [LINUX, NOT_ACQUIRED, dict(VERDICT_OK, conclusion="failure")], False),    # verdict red: no re-run
+    (dict(RUN, run_attempt=3), REAL_SHAPE, False),                                  # attempt cap reached
+    (RUN, REAL_SHAPE, True),                                                        # newer run would be cancelled
+    (dict(RUN, conclusion="success"), [LINUX, RAN_OK], False),
+    (dict(RUN, conclusion="cancelled"), REAL_SHAPE, False),                         # concurrency cancel, not capacity
+])
+def test_no_rerun(run, jobs, newer):
+    assert mv.rerun_decision(run, jobs, newer_run=newer)[0] is False
+
+
+FAKE_GH = """#!/bin/sh
+echo "$*" >> "$GH_LOG"
+case "$*" in
+  *rerun-failed-jobs*) exit 0 ;;
+  *attempts/*/jobs*) cat "$JOBS_JSON" ;;
+  *workflows/*/runs*) cat "$OTHERS_JSON" ;;
+  *) cat "$RUN_JSON" ;;
+esac
+"""
+
+
+@pytest.mark.parametrize("jobs,others,posted", [
+    (REAL_SHAPE, [{"id": RUN["id"]}], True),
+    (REAL_SHAPE, [{"id": RUN["id"] + 5, "status": "in_progress"}, {"id": RUN["id"]}], False),
+    # #2249: a newer run that already completed does not keep this run red (dev pushes often; e2e 48348494989)
+    (REAL_SHAPE, [{"id": RUN["id"] + 5, "status": "completed"}, {"id": RUN["id"], "status": "completed"}], True),
+    ([LINUX, RAN_FAILED, VERDICT_OK], [{"id": RUN["id"]}], False),
+])
+def test_cli_rerun_posts_only_for_a_no_runner_failure(tmp_path, jobs, others, posted):
+    gh = tmp_path / "bin" / "gh"
+    gh.parent.mkdir()
+    gh.write_text(FAKE_GH)
+    gh.chmod(0o755)
+    for name, data in (("run.json", RUN), ("jobs.json", {"jobs": jobs}), ("others.json", {"workflow_runs": others})):
+        (tmp_path / name).write_text(json.dumps(data))
+    log, summary = tmp_path / "gh.log", tmp_path / "summary.md"
+    env = {"PATH": f"{gh.parent}:/usr/bin:/bin", "GH_LOG": str(log), "RUN_JSON": str(tmp_path / "run.json"),
+           "JOBS_JSON": str(tmp_path / "jobs.json"), "OTHERS_JSON": str(tmp_path / "others.json"),
+           "GITHUB_REPOSITORY": "o/r", "GITHUB_STEP_SUMMARY": str(summary)}
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "macos_verdict.py"), "--rerun", str(RUN["id"])],
+                       capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stderr
+    assert ("-X POST repos/o/r/actions/runs/46965735046/rerun-failed-jobs" in log.read_text()) == posted
+    assert "install-test run 46965735046" in summary.read_text()

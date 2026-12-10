@@ -5,8 +5,8 @@ import sys
 
 # semantic tokens per theme: one warning, one error, one muted per theme
 TOKENS = {
-    "dark": {"bg": "#2b303b", "surface": "#343d46", "separator": "#4f5b66", "text": "#dfe1e8", "text_muted": "#a7adba",
-             "accent": "#5a7fa8", "warning": "#dba74a", "error": "#f58a82", "success": "#2ea043",
+    "dark": {"bg": "#0c0d10", "surface": "#131418", "separator": "#272a31", "text": "#e8e9ed", "text_muted": "#8d919c",
+             "accent": "#2f57d9", "warning": "#dba74a", "error": "#f58a82", "success": "#2ea043",
              "grip": "#555555", "grip_hover": "#2e86de"},
     "light": {"bg": "#ffffff", "surface": "#f6f7fa", "separator": "#dfe2ea", "text": "#1d2447", "text_muted": "#5b6390",
               "accent": "#3f5fe0", "warning": "#a85400", "error": "#c0392b", "success": "#2ea043",
@@ -25,10 +25,11 @@ def _pal(t):
 
 # #1662 Linear-style palette (see TOKENS); PAL keeps the short keys the GUI code uses
 PAL = {k: _pal(v) for k, v in TOKENS.items()}
-BUBBLE = {"dark": {"bg": "#2b303b", "other": ("#3a4450", "#dfe1e8"), "me": ("#5a7fa8", "#ffffff"),
-                   "latest": ("#4f5b66", "#ffffff"), "sub": "#a7adba", "head": "#a7adba"},
-          "light": {"bg": "#ffffff", "other": ("#e6e9f5", "#1d2447"), "me": ("#cfe0ff", "#10224d"),
-                    "latest": ("#cdd6ff", "#10224d"), "sub": "#5b6390", "head": "#5b6390"}}
+# #2183: no grey box behind the other side's translation (background = window); the newest line is brighter text
+BUBBLE = {"dark": {"bg": "#0c0d10", "other": ("#0c0d10", "#c9ccd4"), "me": ("#2f57d9", "#ffffff"),
+                   "latest": ("#0c0d10", "#ffffff"), "sub": "#8d919c", "head": "#8d919c"},
+          "light": {"bg": "#ffffff", "other": ("#ffffff", "#333b61"), "me": ("#cfe0ff", "#10224d"),
+                    "latest": ("#ffffff", "#05091f"), "sub": "#5b6390", "head": "#5b6390"}}
 # #1644: notes (重點整理) window per theme: time range muted, bullets in the notes accent (violet)
 NOTES = {"dark": {"bg": "#0e1015", "fg": "#e6e8ee", "title": "#ffffff", "when": "#8a90a0", "mark": "#b79cff"},
          "light": {"bg": "#ffffff", "fg": "#1d2447", "title": "#10224d", "when": "#5b6390", "mark": "#6b4fd8"}}
@@ -37,8 +38,24 @@ SIDE = {"dark": {"top": "#1d2447", "bottom": "#2c2350", "fg": "#eef0ff", "sub": 
                  "wave": "#3a3f72"},
         "light": {"top": "#e9eeff", "bottom": "#e3dcfa", "fg": "#1d2447", "sub": "#5b6390", "pill": "#4a63d8",
                   "wave": "#cfd3f3"}}
+ACCENT_HOVER = "#4a70ee"  # #2183: the primary Start button under the pointer
 # #455: control-bar status dot: idle / models loading / listening (fully offline) / stopped on an error
 DOT = {"idle": "#8a8a8a", "loading": "#e0a000", "on": "#2ea043", "error": "#d0453a"}
+
+# #2212 (GUI v2, owner-approved look): flat dark card layout; the sidebar uses it first, later PRs move the other pages over
+V2 = {"bg": "#0a1020", "sidebar": "#0d1526", "card": "#111a2e", "card_hi": "#16233f", "border": "#1d2a47",
+      "text": "#e8eefc", "muted": "#8fa0c4", "accent": "#4aa3ff", "primary": "#2f7fe6"}
+V2_ICONS = ("#4aa3ff", "#3ecf8e", "#f0a64a", "#c78bff", "#ff7a90")  # round history-card icons
+V2_RADIUS = 10  # px, Canvas smooth-polygon corners (no gradients / glass / glow)
+BRAND = ("聽攏有", "TingLongWu")  # name per #1020 (a test forbids 聽龍); issue #2212 wrote 聽龍
+
+
+def round_rect_points(x0, y0, x1, y1, r):
+    """Points of a rounded rectangle for Canvas.create_polygon(..., smooth=True); r is capped to half the short side."""
+    r = max(0, min(r, (x1 - x0) // 2, (y1 - y0) // 2))
+    return (x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1, x0, y1,
+            x0, y1 - r, x0, y0 + r, x0, y0)
+
 
 # #1821: type scale (points) and spacing scale (px). app.py takes every font size and gap from here; the user's subtitle
 # size setting (settings["font_size"] / ["log_font_size"]) scales the transcript fonts through small_size / bump.

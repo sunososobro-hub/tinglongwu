@@ -165,9 +165,9 @@ def test_gui_esc_space_and_stop_button_discard_the_held_line(gui, how):
     if how == "button":
         gui.btn_gate_stop.invoke()
     else:
-        gui.root.focus_force()
-        gui.root.update()
-        gui.root.event_generate(f"<{how}>")
+        # #2235: no real focus_force (segfaults under xvfb) and generated keys need real focus, so check the binding and run it
+        assert gui.root.bind(f"<{how}>") or any(w.bind(f"<{how}>") for w in (gui.gate_frm, gui.btn_gate_stop))
+        gui._gate_key("stop")
     gui.root.update()
     clk.t += 5.0
     gui._gate_tick()

@@ -46,9 +46,16 @@ def test_link_inside_html_comment_does_not_count():
 
 def test_fork_pr_is_labelled_never_closed():
     assert decide(pr(head="patch-1", body="my fix", assoc="CONTRIBUTOR", repo="stranger/tinglongwu")) == \
-        ("label", ["head", "link", "usage"])
+        ("label", ["link", "usage"])
     # a collaborator account pushing from its fork is still treated as outside: never auto-closed
-    assert decide(pr(head="patch-1", repo="owner-fork/tinglongwu"))[0] == "label"
+    assert decide(pr(head="patch-1", body="my fix", repo="owner-fork/tinglongwu"))[0] == "label"
+
+
+def test_fork_head_name_is_never_a_format_miss_2180():
+    # #2180: a fork PR is never labelled (and so never stale-closed) or re-pushed for its head name
+    assert decide(pr(head="patch-1", assoc="CONTRIBUTOR", repo="stranger/tinglongwu")) == ("ok", [])
+    assert "re-push" not in comment_text("label", ["link"])
+    assert decide(pr(head="patch-1"))[0] == "close"  # same-repo collaborator heads are still checked
     assert decide(pr(assoc="FIRST_TIME_CONTRIBUTOR", repo="stranger/tinglongwu")) == ("ok", [])
 
 

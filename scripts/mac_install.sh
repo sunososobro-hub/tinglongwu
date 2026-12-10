@@ -62,14 +62,17 @@ done
 
 say()  { printf '\n==> %s\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
-warn() { printf '    [注意] %s\n' "$*" >&2; WARNINGS="${WARNINGS}  - $*
+# im KEY DEFAULT [args...] (#2190): text from scripts/i18n once the repo is cloned (step 4); before that, or in an
+# older checkout without the key, the inline default (zh-TW) is printed. printf format, so %s takes the args.
+im()   { local _k="$1" _d="$2"; shift 2; local _f="${!_k:-$_d}"; printf -- "$_f" "$@"; }
+warn() { printf '    %s %s\n' "$(im M_INST_WARN_TAG '[注意]')" "$*" >&2; WARNINGS="${WARNINGS}  - $*
 "; }
 die()  {
   if [ -n "${TLWU_LLAMA_PID:-}" ]; then   # #1341: stop the background engine install (its pip, then its subshell)
     pkill -P "$TLWU_LLAMA_PID" 2>/dev/null; kill "$TLWU_LLAMA_PID" 2>/dev/null
   fi
-  printf '\n[失敗] %s\n' "$*" >&2
-  printf '       可以直接再貼一次安裝指令（會從中斷處修復）。若還是失敗，請把這個視窗的全部文字複製給維護者。\n' >&2
+  printf '\n%s %s\n' "$(im M_INST_FAIL_TAG '[失敗]')" "$*" >&2
+  printf '%s\n' "$(im M_INST_RETRY '       可以直接再貼一次安裝指令（會從中斷處修復）。若還是失敗，請把這個視窗的全部文字複製給維護者。')" >&2
   exit 1
 }
 
@@ -218,25 +221,31 @@ else
   git clone --branch "$BRANCH" "$REPO_URL" "$DIR" || die "git clone 失敗（網路？）。"
 fi
 cd "$DIR" || die "無法進入 $DIR"
+# #2190: from here on the checkout exists, so the user-facing lines come from scripts/i18n (TLWU_UI_LANG > config > system).
+# An older checkout without tlwu_common.sh or the M_INST_* keys keeps the inline zh-TW defaults (see im()).
+if [ -f "$DIR/scripts/tlwu_common.sh" ]; then
+  # shellcheck source=tlwu_common.sh
+  . "$DIR/scripts/tlwu_common.sh" && tlwu_load_i18n
+fi
 
 VENV_OK=0
 if [ -x .venv/bin/python ] && .venv/bin/python -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 12) else 1)' >/dev/null 2>&1; then
   VENV_OK=1
 fi
 if [ "$VENV_OK" -ne 1 ]; then
-  info "建立 Python 環境 .venv ..."
+  info "$(im M_INST_VENV_CREATE '建立 Python 環境 .venv ...')"
   rm -rf .venv
-  "$PYBREW" -m venv .venv || die "建立 .venv 失敗。"
+  "$PYBREW" -m venv .venv || die "$(im M_INST_VENV_FAIL '建立 .venv 失敗。')"
 fi
-.venv/bin/python -m pip install -q --upgrade pip || warn "pip 升級失敗（不影響，繼續）。"
-info "安裝 tinglongWu 套件（約 1-3 分鐘）..."
-.venv/bin/python -m pip install -e . || die "pip install -e . 失敗。若錯誤和編譯/wheel 有關，請把完整訊息給維護者。"
+.venv/bin/python -m pip install -q --upgrade pip || warn "$(im M_INST_PIP_UP_WARN 'pip 升級失敗（不影響，繼續）。')"
+info "$(im M_INST_PKG_INSTALL '安裝 tinglongWu 套件（約 1-3 分鐘）...')"
+.venv/bin/python -m pip install -e . || die "$(im M_INST_PKG_FAIL 'pip install -e . 失敗。若錯誤和編譯/wheel 有關，請把完整訊息給維護者。')"
 .venv/bin/python -c "import soundcard, faster_whisper, ctranslate2, soundfile, numpy" \
-  || die "套件匯入檢查失敗（上面應有 Python 錯誤訊息）。"
-[ -x .venv/bin/tlwu-setup ] || die "找不到 .venv/bin/tlwu-setup，套件安裝不完整。"
+  || die "$(im M_INST_IMPORT_FAIL '套件匯入檢查失敗（上面應有 Python 錯誤訊息）。')"
+[ -x .venv/bin/tlwu-setup ] || die "$(im M_INST_NO_SETUP '找不到 .venv/bin/tlwu-setup，套件安裝不完整。')"
 
 # ---------------------------------------------------------------- 5. Kokoro (English voice)
-say "5/8 英文語音 Kokoro（獨立環境，因為它含 GPL 的 espeak，不放進主環境）"
+say "$(im M_INST_STEP5 '5/8 英文語音 Kokoro（獨立環境，因為它含 GPL 的 espeak，不放進主環境）')"
 if [ -n "${TLWU_SKIP_MODELS:-}" ]; then info "TLWU_SKIP_MODELS set: skipping Kokoro and model downloads (steps 5-6)"
 else
 # #276/#301: Hy-MT2 1.8B is the only default translation engine (runs on the CPU here): llama-cpp-python + the GGUF.
@@ -247,84 +256,84 @@ else
 # shellcheck source=tlwu_common.sh
 . "$DIR/scripts/tlwu_common.sh"
 LLAMA_LOG="${TMPDIR:-/tmp}/tlwu_llama_install.$$.log"
-info "背景安裝翻譯引擎 Hy-MT2（llama-cpp-python；沒有現成安裝檔時要編譯幾分鐘；同時下載語音與模型）..."
+info "$(im M_INST_LLAMA_BG '背景安裝翻譯引擎 Hy-MT2（llama-cpp-python；沒有現成安裝檔時要編譯幾分鐘；同時下載語音與模型）...')"
 tlwu_install_llama_bg .venv/bin/python requirements/requirements-llama-cpu.txt "$LLAMA_LOG"
 if [ ! -x "$KOKORO_VENV/bin/python" ]; then
-  "$PYBREW" -m venv "$KOKORO_VENV" || die "建立 $KOKORO_VENV 失敗。"
+  "$PYBREW" -m venv "$KOKORO_VENV" || die "$(im M_INST_KVENV_FAIL '建立 %s 失敗。' "$KOKORO_VENV")"
 fi
-"$KOKORO_VENV/bin/python" -m pip install -q --upgrade pip || warn "Kokoro 環境的 pip 升級失敗（不影響）。"
-"$KOKORO_VENV/bin/python" -m pip install "kokoro-onnx==0.6.1" || die "安裝 kokoro-onnx==0.6.1 失敗。"
-"$KOKORO_VENV/bin/python" -c "import kokoro_onnx" || die "kokoro_onnx 匯入失敗。"
+"$KOKORO_VENV/bin/python" -m pip install -q --upgrade pip || warn "$(im M_INST_KPIP_WARN 'Kokoro 環境的 pip 升級失敗（不影響）。')"
+"$KOKORO_VENV/bin/python" -m pip install "kokoro-onnx==0.6.1" || die "$(im M_INST_KPKG_FAIL '安裝 kokoro-onnx==0.6.1 失敗。')"
+"$KOKORO_VENV/bin/python" -c "import kokoro_onnx" || die "$(im M_INST_KIMPORT_FAIL 'kokoro_onnx 匯入失敗。')"
 
-mkdir -p "$KOKORO_DIR" || die "無法建立 $KOKORO_DIR"
+mkdir -p "$KOKORO_DIR" || die "$(im M_INST_KDIR_FAIL '無法建立 %s' "$KOKORO_DIR")"
 sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 fetch_model() {  # name expected_size expected_sha256(optional)
   local name="$1" want="$2" sha="${3:-}" got
   got="$(fsize "$KOKORO_DIR/$name")"
   if [ -f "$KOKORO_DIR/$name" ] && [ "$got" = "$want" ]; then
-    if [ -z "$sha" ] || [ "$(sha256_of "$KOKORO_DIR/$name")" = "$sha" ]; then info "$name 已就緒"; return 0; fi
-    info "$name 的 SHA256 不符，刪除後重新下載"; rm -f "$KOKORO_DIR/$name"
+    if [ -z "$sha" ] || [ "$(sha256_of "$KOKORO_DIR/$name")" = "$sha" ]; then info "$(im M_INST_MODEL_READY '%s 已就緒' "$name")"; return 0; fi
+    info "$(im M_INST_MODEL_SHA_REDO '%s 的 SHA256 不符，刪除後重新下載' "$name")"; rm -f "$KOKORO_DIR/$name"
   fi
-  info "下載 ${name}（約 $((want / 1000000)) MB）..."
+  info "$(im M_INST_MODEL_DL '下載 %s（約 %s MB）...' "$name" "$((want / 1000000))")"
   rm -f "$KOKORO_DIR/$name.part"
-  curl -fL --retry 3 --retry-delay 3 -o "$KOKORO_DIR/$name.part" "$KOKORO_BASE/$name"     || die "下載 $name 失敗（網路？）。"
+  curl -fL --retry 3 --retry-delay 3 -o "$KOKORO_DIR/$name.part" "$KOKORO_BASE/$name"     || die "$(im M_INST_MODEL_DL_FAIL '下載 %s 失敗（網路？）。' "$name")"
   got="$(fsize "$KOKORO_DIR/$name.part")"
-  [ "$got" = "$want" ] || { rm -f "$KOKORO_DIR/$name.part"; die "$name 大小不符（拿到 ${got}，預期 ${want}），已刪除；請重貼指令。"; }
+  [ "$got" = "$want" ] || { rm -f "$KOKORO_DIR/$name.part"; die "$(im M_INST_MODEL_SIZE_BAD '%s 大小不符（拿到 %s，預期 %s），已刪除；請重貼指令。' "$name" "$got" "$want")"; }
   if [ -n "$sha" ] && [ "$(sha256_of "$KOKORO_DIR/$name.part")" != "$sha" ]; then
-    rm -f "$KOKORO_DIR/$name.part"; die "$name SHA256 不符，已刪除（拒絕使用）。"
+    rm -f "$KOKORO_DIR/$name.part"; die "$(im M_INST_MODEL_SHA_BAD '%s SHA256 不符，已刪除（拒絕使用）。' "$name")"
   fi
-  mv "$KOKORO_DIR/$name.part" "$KOKORO_DIR/$name" || die "無法儲存 $name"
+  mv "$KOKORO_DIR/$name.part" "$KOKORO_DIR/$name" || die "$(im M_INST_MODEL_SAVE_FAIL '無法儲存 %s' "$name")"
 }
 fetch_model kokoro-v1.0.int8.onnx "$KOKORO_ONNX_SIZE" "$KOKORO_ONNX_SHA256"
 fetch_model voices-v1.0.bin "$KOKORO_VOICES_SIZE" "$KOKORO_VOICES_SHA256"
 ( cd "$KOKORO_DIR" && shasum -a 256 kokoro-v1.0.int8.onnx voices-v1.0.bin > SHA256SUMS ) 2>/dev/null || true
 
 # ---------------------------------------------------------------- 6. models
-say "6/8 下載語音辨識與翻譯模型（只有這一次要連網；約 2-3 GB）"
+say "$(im M_INST_STEP6 '6/8 下載語音辨識與翻譯模型（只有這一次要連網；約 2-3 GB）')"
 # #178: core + language packs (default zh+en); ja / ru are offered with their size when first picked
 .venv/bin/tlwu-setup --whisper small --ask-lang --allow-unpinned \
-  || die "tlwu-setup 下載模型失敗（網路？）。重貼安裝指令會從中斷處繼續。"
+  || die "$(im M_INST_SETUP_FAIL 'tlwu-setup 下載模型失敗（網路？）。重貼安裝指令會從中斷處繼續。')"
 .venv/bin/tlwu-setup --hymt \
-  || die "Hy-MT2 翻譯模型下載失敗（網路？）。重貼安裝指令會從中斷處繼續。"
-info "等待翻譯引擎 Hy-MT2（llama-cpp-python）安裝完成 ..."
+  || die "$(im M_INST_HYMT_FAIL 'Hy-MT2 翻譯模型下載失敗（網路？）。重貼安裝指令會從中斷處繼續。')"
+info "$(im M_INST_LLAMA_WAIT '等待翻譯引擎 Hy-MT2（llama-cpp-python）安裝完成 ...')"
 tlwu_wait_llama "$LLAMA_LOG" \
-  || warn "llama-cpp-python 安裝失敗：翻譯無法使用。請把上面的錯誤訊息給維護者，或重貼安裝指令重試。"
+  || warn "$(im M_INST_LLAMA_FAIL 'llama-cpp-python 安裝失敗：翻譯無法使用。請把上面的錯誤訊息給維護者，或重貼安裝指令重試。')"
 fi
 
 # ---------------------------------------------------------------- 7. launcher
-say "7/8 安裝 tlwu-menu 指令"
-mkdir -p "$BIN_DIR" || die "無法建立 $BIN_DIR"
+say "$(im M_INST_STEP7 '7/8 安裝 tlwu-menu 指令')"
+mkdir -p "$BIN_DIR" || die "$(im M_INST_NO_BIN_DIR '無法建立 %s' "$BIN_DIR")"
 cat > "$BIN_DIR/tlwu-menu" <<EOF
 #!/bin/bash
 # generated by mac_install.sh
 [ -f "$DIR/scripts/linux_menu.sh" ] || { echo "找不到 $DIR/scripts/linux_menu.sh，請重貼安裝指令修復。"; exit 1; }
 exec bash "$DIR/scripts/linux_menu.sh" "\$@"
 EOF
-chmod +x "$BIN_DIR/tlwu-menu" || die "無法設定 tlwu-menu 為可執行。"
+chmod +x "$BIN_DIR/tlwu-menu" || die "$(im M_INST_CHMOD_FAIL '無法設定 tlwu-menu 為可執行。')"
 PATH_LINE='export PATH="$HOME/.local/bin:$PATH"  # added by tinglongWu'
 for rc in "$HOME/.zprofile" "$HOME/.zshrc"; do
   if ! grep -qs 'added by tinglongWu' "$rc" 2>/dev/null; then
-    printf '\n%s\n' "$PATH_LINE" >> "$rc" 2>/dev/null || warn "無法寫入 ${rc}；請自己把 $BIN_DIR 加進 PATH，或直接用完整路徑 $BIN_DIR/tlwu-menu。"
+    printf '\n%s\n' "$PATH_LINE" >> "$rc" 2>/dev/null || warn "$(im M_INST_PATH_FAIL '無法寫入 %s；請自己把 %s 加進 PATH，或直接用完整路徑 %s/tlwu-menu。' "$rc" "$BIN_DIR" "$BIN_DIR")"
   fi
 done
 
 # #1679: Launchpad / Spotlight launcher: one fixed bundle, rewritten on every run (uninstall.sh removes it)
-install_app_launcher || warn "無法建立 ~/Applications/tinglongWu.app（不影響其他功能）；可用 $DIR/.venv/bin/tlwu-gui 開啟視窗版。"
+install_app_launcher || warn "$(im M_INST_APP_FAIL '無法建立 ~/Applications/tinglongWu.app（不影響其他功能）；可用 %s/.venv/bin/tlwu-gui 開啟視窗版。' "$DIR")"
 
 # ---------------------------------------------------------------- 8. self-check
-say "8/8 檢查音效裝置與自我測試"
+say "$(im M_INST_STEP8 '8/8 檢查音效裝置與自我測試')"
 SPK="$(.venv/bin/python -m tinglongwu.reverse.proto --list-speakers 2>/dev/null)"
 MICS="$(.venv/bin/python -m tinglongwu.reverse.proto --list-mics 2>/dev/null)"
-if printf '%s\n%s\n' "$SPK" "$MICS" | grep -qi 'BlackHole 2ch'; then info "BlackHole 2ch: 已偵測到"
-else warn "還偵測不到 BlackHole 2ch。BlackHole 剛裝好時通常要「重新開機一次」才會出現（之後再貼一次安裝指令可重新檢查）。"; fi
-if printf '%s\n' "$SPK" | grep -qi 'BlackHole 16ch'; then info "BlackHole 16ch: 已偵測到"
-else warn "還偵測不到 BlackHole 16ch（同上，重新開機後再檢查）。"; fi
-[ "$BH_FAIL" -eq 0 ] || warn "BlackHole 有安裝失敗，見上方訊息。"
+if printf '%s\n%s\n' "$SPK" "$MICS" | grep -qi 'BlackHole 2ch'; then info "$(im M_INST_BH2_OK 'BlackHole 2ch: 已偵測到')"
+else warn "$(im M_INST_BH2_MISSING '還偵測不到 BlackHole 2ch。BlackHole 剛裝好時通常要「重新開機一次」才會出現（之後再貼一次安裝指令可重新檢查）。')"; fi
+if printf '%s\n' "$SPK" | grep -qi 'BlackHole 16ch'; then info "$(im M_INST_BH16_OK 'BlackHole 16ch: 已偵測到')"
+else warn "$(im M_INST_BH16_MISSING '還偵測不到 BlackHole 16ch（同上，重新開機後再檢查）。')"; fi
+[ "$BH_FAIL" -eq 0 ] || warn "$(im M_INST_BH_FAIL 'BlackHole 有安裝失敗，見上方訊息。')"
 if [ -z "${TLWU_SKIP_MODELS:-}" ]; then   # #99: do the downloaded models load and translate? (offline)
   # shellcheck source=tlwu_common.sh
   . "$DIR/scripts/tlwu_common.sh"
   tlwu_install_selftest .venv/bin/tlwu-setup --model small \
-    || warn "安裝完成但自我測試失敗，詳見 install.log（選單的「回報問題」會附上）；已安裝的檔案都保留。"
+    || warn "$(im M_INST_SELFTEST_FAIL '安裝完成但自我測試失敗，詳見 install.log（選單的「回報問題」會附上）；已安裝的檔案都保留。')"
 fi
 
 cat <<EOF
@@ -364,7 +373,7 @@ cat <<EOF
 ========================================================================
 EOF
 if [ -n "$WARNINGS" ]; then
-  printf '\n[注意事項彙整]\n%s\n' "$WARNINGS"
+  printf '\n%s\n%s\n' "$(im M_INST_WARN_SUMMARY '[注意事項彙整]')" "$WARNINGS"
 fi
 exit 0
 }

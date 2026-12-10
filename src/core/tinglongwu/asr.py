@@ -405,6 +405,9 @@ class FasterWhisperRecognizer(Recognizer):
             return None
         # context only when this output looks sane; a repeat/loop drops the prompt so it cannot propagate
         self._last = "" if looped or is_garbage(text, self._last) or is_hallucination(text) else text
+        g = getattr(self, "glossary", None)
+        if self._last and g is not None and hasattr(g, "note_heard"):
+            g.note_heard(text)  # #2221: heard scenario terms -> hotwords of the next decodes (opt-in)
         if getattr(self, "candidates", None):
             lang = script_lang(text, lang)  # kana in a "zh" segment: it is Japanese (#86)
             self._cur = lang
