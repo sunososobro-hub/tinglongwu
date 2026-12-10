@@ -1140,7 +1140,7 @@ class App(GpuOfferMixin, UpdateMixin):
         self.v_engine.set(next((l for l in engine_labels() if engine_from_label(l) == eng), eng))
         mod = model_from_label(self.v_model.get())
         labels = model_labels(ram_gb=self._cpu_ram())
-        self.combos["model"].configure(values=labels)
+        self.combos["model"].configure(values=labels, width=combo_width(labels))  # #2272: plain labels are longer
         self.v_model.set(next((l for l in labels if model_from_label(l) == mod), mod))
 
     def set_advanced(self, on: bool):
