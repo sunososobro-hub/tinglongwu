@@ -594,13 +594,15 @@ def announce_ready(status=None, transcript_only=False, summary: str | None = Non
 
 def listen_segmenter(a) -> Segmenter:
     """Listen-mode VAD segmenter. --end-silence / TLWU_END_SILENCE (#21) sets the silence that ends a segment
-    (None = Segmenter default 0.6 s); the step never exceeds it, so a lower value is seen without extra delay."""
-    from .segment import Segmenter
+    (None = Segmenter default 0.6 s); the step never exceeds it, so a lower value is seen without extra delay.
+    #2260: overlap-free seams are on by default; TLWU_SEAM_CUT=0 opts out (kept for one release)."""
+    from .segment import SEAM_CUT_ENV, Segmenter
 
     sil = getattr(a, "end_silence", None)
     extra = {} if sil is None else {"min_silence": sil}
     return Segmenter(a.chunk, not a.no_vad, step=0.25 if sil is None else min(0.25, sil),
-                     vad_pad=max(0.0, getattr(a, "vad_pad", 0.1)), **extra)
+                     vad_pad=max(0.0, getattr(a, "vad_pad", 0.1)),
+                     seam_cut=os.environ.get(SEAM_CUT_ENV, "").strip() != "0", **extra)
 
 
 def apply_cpu_mode(a, dev: str, mdir, explicit_model: bool, cores=None, ram_gb=None):

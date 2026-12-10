@@ -29,3 +29,7 @@ Measured with external scripts (lat_listen.py, lat_speak.py); native timing is t
 ## Pause threshold A/B (#21)
 
 Listen mode has two pause knobs, both off their defaults only when set: `--end-silence SEC` (env `TLWU_END_SILENCE`, default 0.6 s: VAD silence that ends a segment) and `--pause-send SEC` (env `TLWU_PAUSE_SEND`, default 0.8 s, ja 0.5 s: a pause this long sends an unfinished sentence at once). To measure the proposed 0.5 s, run the same paced clip twice with `--latency-jsonl`, once with defaults and once with `--end-silence 0.5 --pause-send 0.5`, and compare the median `total` and the number of lines that end mid-sentence. Keep `--pause-send` at or below `--end-silence` + `--vad-pad` (0.1 s): a cut reports at least that much silence but often not more, so a higher value can turn the early send off for most cuts and tlwu warns.
+
+## Segment seam trimming (#2251, #2260)
+
+Listen mode cuts segment seams without overlap by default (`TLWU_SEAM_CUT`, on): a forced cut splits at the quietest point and no audio is decoded twice. Set `TLWU_SEAM_CUT=0` to opt out (kept for one release). Owner private rerun on #2251: WER 29.1% -> 28.6%, missed 76 -> 66, extra 98 -> 94.

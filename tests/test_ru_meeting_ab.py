@@ -201,3 +201,53 @@ def test_breakdown_reads_a_run_folder(mab, tmp_path, capsys):
     _write(run / "meeting.jsonl", [{"id": "l0", "ref_text": "Альфа, бета!", "asr": "альфа бета бета"}])
     assert mab.main(["breakdown", str(run)]) == 0
     assert "| extra | repeat_loop | 1 |" in capsys.readouterr().out
+
+
+# ---------- #2258: --device and RTF ----------
+
+def test_rtf_math(mab):
+    rows = [{"asr_s": 1.0, "audio_s": 4.0}, {"asr_s": 2.0, "audio_s": 4.0}]
+    assert mab.rtf_stats(rows) == {"asr_s": 3.0, "audio_s": 8.0, "rtf": 0.375}
+
+
+def test_rtf_na_without_timing(mab):
+    assert mab.rtf_stats([{"asr_s": 1.0, "audio_s": 2.0}, {"audio_s": 2.0}]) == {"asr_s": None, "audio_s": None, "rtf": None}
+    assert mab.rtf_stats([{"asr_s": 0.0, "audio_s": 0.0}])["rtf"] is None
+
+
+def test_report_prints_rtf_and_na(mab, tmp_path, capsys):
+    a = [dict(r, asr_s=1.0, audio_s=4.0) for r in A_ROWS]
+    b = [dict(r) for r in B_ROWS]  # no timing
+    _write(tmp_path / "a.jsonl", a)
+    _write(tmp_path / "b.jsonl", b)
+    out_json = tmp_path / "s.json"
+    assert mab.main(["report", str(tmp_path / "a.jsonl"), str(tmp_path / "b.jsonl"), "--json", str(out_json)]) == 0
+    text = capsys.readouterr().out
+    assert "| RTF (asr_s / audio_s) | 0.250 | n/a |" in text
+    s = json.loads(out_json.read_text("utf-8"))
+    assert s["rtf_a"] == 0.25 and s["rtf_b"] is None and s["asr_s_a"] == 4.0
+
+
+def test_make_recognizer_dispatch(mab, tmp_path):
+    calls = []
+
+    class Cpu:
+        def __init__(self, *a, **k):
+            calls.append(("cpu", a, k))
+
+    class Vk:
+        def __init__(self, *a, **k):
+            calls.append(("vulkan", a, k))
+
+    mab.make_recognizer("cpu", tmp_path, "large-v3", "G", cpu_cls=Cpu, vulkan_cls=Vk)
+    mab.make_recognizer("vulkan", tmp_path, "large-v3", "G", cpu_cls=Cpu, vulkan_cls=Vk)
+    assert calls[0] == ("cpu", (tmp_path, "large-v3", "ru", "cpu"), {"glossary": "G"})
+    assert calls[1] == ("vulkan", (tmp_path, "large-v3", "ru"), {"glossary": "G"})
+
+
+def test_run_device_flag(mab, monkeypatch):
+    seen = []
+    monkeypatch.setattr(mab, "cmd_run", lambda a: seen.append(a.device) or 0)
+    mab.main(["run", "--data", "d", "--out", "o"])
+    mab.main(["run", "--data", "d", "--out", "o", "--device", "vulkan"])
+    assert seen == ["cpu", "vulkan"]
