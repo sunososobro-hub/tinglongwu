@@ -42,7 +42,7 @@ def test_ru_voice_check_vosk_piper_neither_both(tmp_path, vosk, piper):
         "$py = { $a = $args -join ' '\n"
         "  if ($a -match 'default_piper_ru') { if ($env:T_PIPER -eq '1') { $env:T_PDIR } else { '' } }\n"
         "  elseif ($a -match 'VOSK_TTS_RU_DIR') { '' } }\n"
-        f"$script:voskModel = if ($env:T_VOSK -eq '1') {{ $env:T_VDIR }} else {{ Join-Path $env:T_VDIR 'missing' }}\n"
+        "$script:voskModel = if ($env:T_VOSK -eq '1') { $env:T_VDIR } else { Join-Path $env:T_VDIR 'missing' }\n"
         + _functions("Test-Vosk", "Test-Piper", "Test-RuVoice")
         + "\nWrite-Host ('RU=' + [bool](Test-RuVoice) + ' PIPER=' + $script:piperRu)\n"
     )
