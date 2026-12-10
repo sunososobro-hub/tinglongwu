@@ -10,6 +10,11 @@ and a release without it stays a draft.
 - Subtitles appear faster on laptops without an NVIDIA card.
 -->
 
+## v0.5.19
+- Run the keep-up check when a bigger recognizer is picked.
+- Linux menu says where models were looked for.
+- Plain-language recognizer choice.
+
 ## v0.5.18
 - Segment seam trimming on by default.
 - Ru_meeting_ab --device vulkan and RTF report.
