@@ -138,6 +138,16 @@ def term_hits(row: dict, zh: str) -> int:
     return sum(any(z.lower() in low for z in t["zh"]) for t in row.get("terms", []))
 
 
+def rtf_stats(rows: list[dict]) -> dict:
+    """#2258: total decode seconds, total audio seconds and real-time factor = sum(asr_s) / sum(audio_s), 3 decimals.
+    A run without `asr_s` / `audio_s` on every line (or with no audio) gives None for all three (shown as n/a)."""
+    if not rows or any(r.get("asr_s") is None or r.get("audio_s") is None for r in rows):
+        return {"asr_s": None, "audio_s": None, "rtf": None}
+    asr_s, audio_s = sum(r["asr_s"] for r in rows), sum(r["audio_s"] for r in rows)
+    return {"asr_s": round(asr_s, 3), "audio_s": round(audio_s, 3),
+            "rtf": round(asr_s / audio_s, 3) if audio_s else None}
+
+
 def compare(a_rows: list[dict], b_rows: list[dict]) -> dict:
     """WER of each run and the zh lines B changed against A (better / worse = term hits up / down)."""
     a = {r["id"]: r for r in a_rows}
@@ -146,6 +156,10 @@ def compare(a_rows: list[dict], b_rows: list[dict]) -> dict:
     out = {"lines": len(both), "wer_a": wer([a[i] for i in both]), "wer_b": wer([b[i] for i in both]),
            "asr_changed": 0, "mt_changed": 0, "mt_better": 0, "mt_worse": 0, "mt_neutral": 0,
            "term_hits_a": 0, "term_hits_b": 0, "terms": sum(len(a[i].get("terms", [])) for i in both)}
+    for k, v in rtf_stats([a[i] for i in both]).items():
+        out[f"{k}_a"] = v
+    for k, v in rtf_stats([b[i] for i in both]).items():
+        out[f"{k}_b"] = v
     for i in both:
         ra, rb = a[i], b[i]
         ha, hb = term_hits(ra, ra.get("zh", "")), term_hits(ra, rb.get("zh", ""))
@@ -164,11 +178,17 @@ def table(s: dict, name_a: str = "A", name_b: str = "B") -> str:
     def pct(v):
         return f"{100 * v:.1f}%"
 
+    def num(v):
+        return "n/a" if v is None else f"{v:.3f}"
+
     return "\n".join([
         f"Lines: {s['lines']}, reference terms: {s['terms']}", "",
         f"| metric | {name_a} | {name_b} | change |", "|---|---|---|---|",
         f"| ASR WER | {pct(s['wer_a'])} | {pct(s['wer_b'])} | {100 * (s['wer_b'] - s['wer_a']):+.1f} pt |",
         f"| zh term hits | {s['term_hits_a']} | {s['term_hits_b']} | {s['term_hits_b'] - s['term_hits_a']:+d} |",
+        f"| total asr_s | {num(s.get('asr_s_a'))} | {num(s.get('asr_s_b'))} | |",
+        f"| total audio_s | {num(s.get('audio_s_a'))} | {num(s.get('audio_s_b'))} | |",
+        f"| RTF (asr_s / audio_s) | {num(s.get('rtf_a'))} | {num(s.get('rtf_b'))} | |",
         "", f"ASR lines changed: {s['asr_changed']}",
         f"MT lines changed: {s['mt_changed']} (better {s['mt_better']}, worse {s['mt_worse']}, "
         f"neutral {s['mt_neutral']})",
@@ -391,12 +411,23 @@ def run_lines(rows: list[dict], asr, tr, load_audio, clock=time.perf_counter) ->
     return out
 
 
+def make_recognizer(device: str, models_dir: Path, whisper: str, glossary, cpu_cls=None, vulkan_cls=None):
+    """#2258: the ru recognizer for `--device`: cpu = faster-whisper (default), vulkan = whisper.cpp Vulkan; same
+    model name, language and glossary. The classes are injectable for tests (no model, no GPU)."""
+    if device == "vulkan":
+        if vulkan_cls is None:
+            from tinglongwu.asr_vulkan import WhisperCppVulkanRecognizer as vulkan_cls
+        return vulkan_cls(models_dir, whisper, "ru", glossary=glossary)
+    if cpu_cls is None:
+        from tinglongwu.asr import FasterWhisperRecognizer as cpu_cls
+    return cpu_cls(models_dir, whisper, "ru", "cpu", glossary=glossary)
+
+
 def cmd_run(a) -> int:
     for p in ("core", "flow", "ui", "system"):
         sys.path.insert(0, str(REPO / "src" / p))
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from india_eval import load_audio
-    from tinglongwu.asr import FasterWhisperRecognizer
     from tinglongwu.hymt import HyMtTranslator
 
     data, out = Path(a.data), Path(a.out)
@@ -406,7 +437,7 @@ def cmd_run(a) -> int:
         rows = rows[: a.limit]
     g = session_glossary(a.hotwords_mode)
     md = Path(a.models_dir)
-    asr = FasterWhisperRecognizer(md, a.whisper, "ru", "cpu", glossary=g)
+    asr = make_recognizer(a.device, md, a.whisper, g)
     tr = HyMtTranslator(md, "tw", "cpu")
     tr.glossary = g
     tr.preload()
@@ -414,7 +445,7 @@ def cmd_run(a) -> int:
     with open(out / "meeting.jsonl", "w", encoding="utf-8", newline="\n") as f:
         for d in res:
             f.write(json.dumps(d, ensure_ascii=False) + "\n")
-    meta = {"hotwords_mode": a.hotwords_mode, "whisper": a.whisper, "mt": "Hy-MT2-1.8B Q4_K_M CPU",
+    meta = {"hotwords_mode": a.hotwords_mode, "device": a.device, "whisper": a.whisper, "mt": "Hy-MT2-1.8B Q4_K_M CPU",
             "cpu": os.cpu_count(), "glossary_entries": len(g.entries)}
     voice = data / "voice.json"
     if voice.exists():
@@ -449,6 +480,8 @@ def main(argv=None) -> int:
     r.add_argument("--data", required=True)
     r.add_argument("--out", required=True)
     r.add_argument("--hotwords-mode", choices=("off", "scenario"), default="off")
+    r.add_argument("--device", choices=("cpu", "vulkan"), default="cpu",
+                   help="ASR backend: cpu = faster-whisper (default), vulkan = whisper.cpp Vulkan (#2258)")
     r.add_argument("--models-dir", default=os.environ.get("TLWU_MODELS", ""))
     r.add_argument("--whisper", default="large-v3-turbo")
     r.add_argument("--limit", type=int, default=0, help="first N lines only (smoke)")
