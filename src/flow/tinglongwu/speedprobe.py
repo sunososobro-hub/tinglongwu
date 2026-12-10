@@ -165,6 +165,29 @@ def pick_asr(tier: Tier, models_dir, *, make_asr=None, clip=None, installed=None
     return m, rtf, f"speech model {m}: {rtf:.2f}x real time ({ok})"
 
 
+def check_model(size: str, models_dir, *, make_asr=None, clip=None, clock=None, installed=None) -> tuple[str, float | None]:
+    """(verdict, RTF) for one Whisper `size` on the bundled clip (#2271). Verdicts: `keeps-up` (RTF <=
+    ASR_CPU_MAX_RTF), `borderline` (<= 1.0, real time), `too-slow` (above), `not-installed` (model folder missing,
+    nothing timed, RTF None). A clip or model that cannot be read or loaded is also `not-installed`."""
+    if installed is None:
+        from .models import whisper_installed
+
+        installed = whisper_installed(Path(models_dir))
+    if size not in installed:
+        return "not-installed", None
+    audio = _load_clip(CLIP if clip is None else clip)
+    if audio is None:
+        return "not-installed", None
+    try:
+        rtf = time_asr((make_asr or _whisper_cpu)(models_dir, size), audio, clock=clock)
+    except Exception:  # noqa: BLE001 - a model that does not load cannot be judged
+        _diag.swallowed(__name__)
+        return "not-installed", None
+    if rtf <= ASR_CPU_MAX_RTF:
+        return "keeps-up", rtf
+    return ("borderline" if rtf <= 1.0 else "too-slow"), rtf
+
+
 def signature(hw: HwInfo) -> str:
     """Changes when the hardware does (new GPU, more RAM, another CPU count) -> the cache is ignored."""
     return f"{hw.gpu}|{hw.vram_mib}|{hw.ram_mib}|{hw.cores}"
