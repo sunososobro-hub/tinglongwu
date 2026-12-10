@@ -23,7 +23,7 @@ from .core import scene_of as scene_mode_name
 from . import core
 from .core import (SpeakerColors, reading_column, SPK_AVATAR_FG, speaker_initial, speaker_text, SCENES, WATCH_MODE, scene_mode, scene_runs, mic_toggle_visible, toggled_source, strip_silent_hint, GUI_SEND_MODES, BOTH_MODE, SPEAK_MARK, SpeakQueueSink, start_button, cpu_ram_gb, choice_label, choice_labels, choice_value, SPEAK_HINT_CABLE, meeting_cable, quick_settings, SameLanguageError, SEND_MODES, send_mode_notice_key, restart_needed, send_gate_line, speak_route, speak_start_view, tour_on_start, USAGE_CHOICES, usage_answer, usage_should_ask, tour_text, ALPHA_STEP, FONT_MAX, FONT_MIN, ROWS_MAX, ROWS_MIN, HISTORY_LINES, PRESETS, QUALITIES, SOURCES, TARGETS, QueueDraftRenderer,
                    QueueSink, SubtitleState, engine_from_label, engine_labels, clamp_font, clamp_rows, follow_newest, load_settings,
-                   combo_width, doctor_lang, is_downloaded, label_for_model, model_from_label, model_labels, rows_after_drag, run_download, run_setup_check, missing_start_model, StartDownload, quality_hint, quality_speech_model,
+                   combo_width, doctor_lang, is_downloaded, label_for_model, model_download_note, model_from_label, model_labels, rows_after_drag, run_download, run_setup_check, missing_start_model, StartDownload, quality_hint, quality_speech_model,
                    save_settings, settings_to_argv, topics_on, topics_model_path, voice_outputs, listen_outputs, mic_inputs, clamp_alpha, run_pack_download, gui_error_text, load_status_text)
 from . import autoupdate, pack_on_demand
 from .topics_panel import notes_float_on
@@ -2601,6 +2601,10 @@ class App(GpuOfferMixin, UpdateMixin):
     def _model_picked(self):
         """#739: picking a model downloads nothing; a missing one downloads on the first Start (_offer_model)."""
         self._asr_hint()  # #1385: Manual: the hint names the picked model and its download size
+        note = model_download_note(self.v_model.get())  # #2272: a missing model shows its download size before Start
+        lbl = getattr(self, "lbl_asr", None)
+        if note and lbl is not None:
+            lbl.configure(text=note)
 
     def _offer_model(self, run: dict, mode) -> bool:
         """#739: True when the chosen speech model is missing: its download starts now with a progress bar and this
