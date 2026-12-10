@@ -1,4 +1,4 @@
-"""#2251 child 2: opt-in overlap-free seams (TLWU_SEAM_CUT=1). Owner ru meeting run: 38 extra + 10 missed words sat at
+"""#2251 child 2: overlap-free seams (TLWU_SEAM_CUT, default on since #2260; =0 opts out). Owner ru meeting run: 38 extra + 10 missed words sat at
 segment edges. With seam_cut a forced cut splits in the quietest gap between words and no audio is decoded twice."""
 from types import SimpleNamespace
 
@@ -96,9 +96,11 @@ def test_quiet_point_picks_the_lowest_energy_window():
     assert quiet_point(buf, len(buf) - 10, len(buf)) == len(buf)  # range shorter than one window
 
 
-def test_listen_segmenter_flag_is_opt_in(monkeypatch):
+def test_listen_segmenter_seam_cut_default_on_with_opt_out(monkeypatch):
     a = SimpleNamespace(chunk=10.0, no_vad=False, vad_pad=0.1, end_silence=None)
     monkeypatch.delenv("TLWU_SEAM_CUT", raising=False)
-    assert listen_segmenter(a).seam_cut is False
+    assert listen_segmenter(a).seam_cut is True  # #2260: default on
     monkeypatch.setenv("TLWU_SEAM_CUT", "1")
     assert listen_segmenter(a).seam_cut is True
+    monkeypatch.setenv("TLWU_SEAM_CUT", "0")
+    assert listen_segmenter(a).seam_cut is False  # opt-out
