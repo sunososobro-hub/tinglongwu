@@ -11,6 +11,8 @@ Piper ru voice. Synthetic speech: the numbers are a reproducible A/B, not a fiel
   TLWU_HYMT_TEMP=0 python scripts/bench/ru_meeting_ab.py run --data DATA --out A --hotwords-mode off
   TLWU_HYMT_TEMP=0 python scripts/bench/ru_meeting_ab.py run --data DATA --out B --hotwords-mode scenario
   python scripts/bench/ru_meeting_ab.py report A B
+  python scripts/bench/ru_meeting_ab.py breakdown A                                     # #2251: missed / extra by cause
+  python scripts/bench/ru_meeting_ab.py breakdown --ref REF.txt --hyp segments.jsonl     # any run, e.g. a private one
 
 `run` builds the session glossary the way `tlwu --builtin-glossary --lang ru --to zh --zh-variant tw` does (tech
 tables + built-in ru list + default ru hotwords); `scenario` adds `--asr-scenario-terms` (#2221: scenario terms heard
@@ -173,6 +175,159 @@ def table(s: dict, name_a: str = "A", name_b: str = "B") -> str:
     ])
 
 
+# ---------- breakdown (pure): where missed and extra words come from (#2251) ----------
+
+EDGE_CAUSES = ("dropped_line", "segment_edge", "inner")
+EXTRA_CAUSES = ("hallucinated_line", "repeat_seam", "repeat_loop", "segment_edge", "inner")
+MAX_REPEAT_N = 4  # longest repeated n-gram (words) counted as a repeat
+
+
+def align(ref: list[str], hyp: list[str]) -> list[tuple]:
+    """Minimum word edit alignment: list of (op, ref index | None, hyp index | None), op in eq / sub / del / ins.
+    Ties prefer eq / sub, then del, then ins, so a looped block is marked on its later copy."""
+    n, m = len(ref), len(hyp)
+    d = [list(range(m + 1))]
+    for i in range(1, n + 1):
+        row, prev, x = [i], d[-1], ref[i - 1]
+        for j in range(1, m + 1):
+            row.append(min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (x != hyp[j - 1])))
+        d.append(row)
+    ops, i, j = [], n, m
+    while i or j:
+        if i and j and d[i][j] == d[i - 1][j - 1] + (ref[i - 1] != hyp[j - 1]):
+            ops.append(("eq" if ref[i - 1] == hyp[j - 1] else "sub", i - 1, j - 1))
+            i, j = i - 1, j - 1
+        elif i and d[i][j] == d[i - 1][j] + 1:
+            ops.append(("del", i - 1, None))
+            i -= 1
+        else:
+            ops.append(("ins", None, j - 1))
+            j -= 1
+    return ops[::-1]
+
+
+def _stream(texts: list[str]) -> tuple[list[str], list[int]]:
+    """All words of `texts` in order, and for each word the index of the text (ref line / hyp segment) it is in."""
+    ws, owner = [], []
+    for k, t in enumerate(texts):
+        w = words(t)
+        ws += w
+        owner += [k] * len(w)
+    return ws, owner
+
+
+def _repeat_kind(hyp: list[str], seg: list[int], h: int) -> str | None:
+    """'repeat_seam' / 'repeat_loop' when hyp word h is inside an n-gram (n <= MAX_REPEAT_N) said twice in a row:
+    seam = the two copies straddle a segment boundary (overlap decoded twice), loop = both in one segment; a word
+    that is part of both kinds counts as seam."""
+    kind = None
+    for n in range(1, MAX_REPEAT_N + 1):
+        for s in range(max(0, h - 2 * n + 1), h + 1):
+            if s + 2 * n <= len(hyp) and hyp[s:s + n] == hyp[s + n:s + 2 * n]:
+                if seg[s] != seg[s + 2 * n - 1]:
+                    return "repeat_seam"
+                kind = "repeat_loop"
+    return kind
+
+
+def breakdown(ref_lines: list[str], hyp_segments: list[str], is_halluc=None) -> dict:
+    """Align all reference words against all hypothesis words (one stream each, so it works whether or not the
+    hypothesis segments line up with the reference lines) and count every missed (deleted) and extra (inserted)
+    word by cause. Numbers only, no text.
+
+    missed:  dropped_line  every word of its reference line is missed
+             segment_edge  the missed run sits at a hypothesis segment boundary (before a segment's first word,
+                           after its last, or between two segments): the segmenter cut it away
+             inner         missed inside a decoded segment
+    extra:   hallucinated_line  its segment matches no reference word, or is_halluc(segment text) is true
+             repeat_seam   an n-gram said twice in a row across a segment boundary (overlap decoded twice)
+             repeat_loop   an n-gram said twice in a row inside one segment
+             segment_edge  before the first / after the last reference-matched word of its segment
+             inner         anything else"""
+    ref, ref_line = _stream(ref_lines)
+    hyp, seg = _stream(hyp_segments)
+    ops = align(ref, hyp)
+    matched_ref = {r for op, r, _ in ops if op in ("eq", "sub")}
+    seg_hit = {}  # segment -> (first, last) hyp index aligned to a reference word
+    for op, _, h in ops:
+        if op in ("eq", "sub"):
+            lo, hi = seg_hit.get(seg[h], (h, h))
+            seg_hit[seg[h]] = (min(lo, h), max(hi, h))
+    line_hit = {ref_line[r] for r in matched_ref}
+    hall = {k for k, t in enumerate(hyp_segments) if words(t) and (k not in seg_hit or (is_halluc and is_halluc(t)))}
+
+    out = {"ref_words": len(ref), "hyp_words": len(hyp), "ref_lines": len(ref_lines), "hyp_segments":
+           sum(1 for t in hyp_segments if words(t)), "sub": sum(op == "sub" for op, _, _ in ops)}
+    missed = dict.fromkeys(EDGE_CAUSES, 0)
+    extra = dict.fromkeys(EXTRA_CAUSES, 0)
+    for k, (op, r, h) in enumerate(ops):
+        if op == "del":
+            if ref_line[r] not in line_hit:
+                missed["dropped_line"] += 1
+                continue
+            before = next((ops[i][2] for i in range(k - 1, -1, -1) if ops[i][2] is not None), None)
+            after = next((ops[i][2] for i in range(k + 1, len(ops)) if ops[i][2] is not None), None)
+            cut = (before is None or after is None or seg[before] != seg[after])
+            missed["segment_edge" if cut else "inner"] += 1
+        elif op == "ins":
+            rep = _repeat_kind(hyp, seg, h)
+            lo, hi = seg_hit.get(seg[h], (h, h))
+            cause = ("hallucinated_line" if seg[h] in hall else rep if rep
+                     else "segment_edge" if h < lo or h > hi else "inner")
+            extra[cause] += 1
+    out["missed"], out["extra"] = sum(missed.values()), sum(extra.values())
+    out["missed_by"], out["extra_by"] = missed, extra
+    out["wer"] = round((out["sub"] + out["missed"] + out["extra"]) / len(ref), 4) if ref else 0.0
+    return out
+
+
+def breakdown_table(b: dict) -> str:
+    rows = [f"Reference: {b['ref_words']} words in {b['ref_lines']} lines; hypothesis: {b['hyp_words']} words in "
+            f"{b['hyp_segments']} segments", "",
+            f"WER {100 * b['wer']:.1f}% = substituted {b['sub']} + missed {b['missed']} + extra {b['extra']}", "",
+            "| kind | cause | words |", "|---|---|---|"]
+    rows += [f"| missed | {c} | {b['missed_by'][c]} |" for c in EDGE_CAUSES]
+    rows += [f"| extra | {c} | {b['extra_by'][c]} |" for c in EXTRA_CAUSES]
+    return "\n".join(rows)
+
+
+def _hallucination_check():
+    """The app's own credit / sign-off filter (tinglongwu.hallucination), or None when it cannot be imported."""
+    sys.path.insert(0, str(REPO / "src" / "core"))
+    try:
+        from tinglongwu.hallucination import is_hallucination
+    except ImportError:
+        return None
+    return lambda t: is_hallucination(t)
+
+
+TEXT_KEYS = ("text", "source", "asr")  # JSONL text field: plain, `--record` segments.jsonl, a `run` row
+
+
+def _read_texts(p: Path) -> list[str]:
+    """Lines of a .txt file (one reference line / hypothesis segment each), or the text field of each JSONL row."""
+    raw = [x for x in p.read_text("utf-8").splitlines() if x.strip()]
+    if p.suffix == ".jsonl":
+        rows = [json.loads(x) for x in raw]
+        return [next((str(r[k]) for k in TEXT_KEYS if r.get(k)), "") for r in rows]
+    return raw
+
+
+def cmd_breakdown(a) -> int:
+    if a.run:
+        rows = read_run(Path(a.run))
+        ref, hyp = [r["ref_text"] for r in rows], [r.get("asr", "") for r in rows]
+    elif a.ref and a.hyp:
+        ref, hyp = _read_texts(Path(a.ref)), _read_texts(Path(a.hyp))
+    else:
+        sys.exit("ru_meeting_ab: breakdown needs RUN, or --ref and --hyp")
+    b = breakdown(ref, hyp, _hallucination_check())
+    if a.json:
+        Path(a.json).write_text(json.dumps(b, indent=1), "utf-8")
+    print(breakdown_table(b))
+    return 0
+
+
 # ---------- synth (Piper ru, run with the TTS venv's python) ----------
 
 def cmd_synth(a) -> int:
@@ -301,12 +456,17 @@ def main(argv=None) -> int:
     p.add_argument("a", help="run A: folder with meeting.jsonl (or the file)")
     p.add_argument("b", help="run B")
     p.add_argument("--json", help="also write the numbers to this file")
+    k = sub.add_parser("breakdown", help="missed / extra words by cause (#2251); prints numbers only")
+    k.add_argument("run", nargs="?", help="a run folder with meeting.jsonl (or the file)")
+    k.add_argument("--ref", help="reference: .txt (one line each) or .jsonl (text / source field); use with --hyp")
+    k.add_argument("--hyp", help="hypothesis: .txt (one segment each) or .jsonl (text / source, e.g. --record segments.jsonl)")
+    k.add_argument("--json", help="also write the numbers to this file")
     sub.add_parser("text", help="print the reference text")
     a = ap.parse_args(argv)
     if a.cmd == "text":
         print("\n".join(s for s, _ in MEETING))
         return 0
-    return {"synth": cmd_synth, "run": cmd_run, "report": cmd_report}[a.cmd](a)
+    return {"synth": cmd_synth, "run": cmd_run, "report": cmd_report, "breakdown": cmd_breakdown}[a.cmd](a)
 
 
 if __name__ == "__main__":

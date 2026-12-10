@@ -147,3 +147,57 @@ def test_script_runs_as_cli(tmp_path):
                        cwd=REPO, timeout=60)
     assert p.returncode == 0, p.stderr
     assert "MT lines changed: 0" in p.stdout
+
+
+# ---------- #2251: missed / extra words by cause ----------
+
+def test_breakdown_clean_run_has_no_errors(mab):
+    b = mab.breakdown(["раз два три", "четыре пять"], ["раз два", "три четыре пять"])
+    assert (b["missed"], b["extra"], b["sub"], b["wer"]) == (0, 0, 0, 0.0)
+    assert (b["ref_words"], b["hyp_words"], b["hyp_segments"]) == (5, 5, 2)
+
+
+def test_breakdown_missed_words_by_cause(mab):
+    ref = ["альфа бета гамма дельта", "эпсилон дзета эта тета", "йота каппа лямбда"]
+    # "дельта эпсилон" lost at the cut between two segments, "эта" lost inside a segment, the last line never heard
+    hyp = ["альфа бета гамма", "дзета тета"]
+    b = mab.breakdown(ref, hyp)
+    assert b["missed_by"] == {"dropped_line": 3, "segment_edge": 2, "inner": 1}
+    assert (b["missed"], b["extra"], b["sub"]) == (6, 0, 0)
+    assert b["wer"] == round(6 / 11, 4)
+
+
+def test_breakdown_extra_words_by_cause(mab):
+    ref = ["альфа бета гамма", "дельта эпсилон дзета"]
+    hyp = ["альфа альфа бета гамма",           # loop inside one segment
+           "гамма дельта эпсилон шум дзета",   # seam repeat (gamma again after the cut) + one inner extra
+           "продолжение следует"]              # a line that matches no reference word
+    b = mab.breakdown(ref, hyp)
+    assert b["extra_by"] == {"hallucinated_line": 2, "repeat_seam": 1, "repeat_loop": 1, "segment_edge": 0,
+                             "inner": 1}
+    assert (b["extra"], b["missed"]) == (5, 0)
+
+
+def test_breakdown_edge_extra_and_filter_hook(mab):
+    b = mab.breakdown(["альфа бета"], ["ну альфа бета", "спасибо альфа"], is_halluc=lambda t: "спасибо" in t)
+    # "ну" sits before the segment's first reference-matched word; the 2nd segment is flagged by the filter hook
+    assert b["extra_by"]["segment_edge"] == 1 and b["extra_by"]["hallucinated_line"] == 2
+
+
+def test_breakdown_cli_prints_numbers_only(mab, tmp_path, capsys):
+    ref, hyp = tmp_path / "ref.txt", tmp_path / "segments.jsonl"
+    ref.write_text("альфа бета гамма\nдельта эпсилон\n", "utf-8")
+    _write(hyp, [{"start": 0, "end": 1, "source": "альфа бета"}, {"start": 1, "end": 2, "source": "дельта эпсилон"}])
+    out = tmp_path / "b.json"
+    assert mab.main(["breakdown", "--ref", str(ref), "--hyp", str(hyp), "--json", str(out)]) == 0
+    text = capsys.readouterr().out
+    assert "| missed | segment_edge | 1 |" in text and "альфа" not in text
+    assert json.loads(out.read_text("utf-8"))["missed_by"]["segment_edge"] == 1
+
+
+def test_breakdown_reads_a_run_folder(mab, tmp_path, capsys):
+    run = tmp_path / "off"
+    run.mkdir()
+    _write(run / "meeting.jsonl", [{"id": "l0", "ref_text": "Альфа, бета!", "asr": "альфа бета бета"}])
+    assert mab.main(["breakdown", str(run)]) == 0
+    assert "| extra | repeat_loop | 1 |" in capsys.readouterr().out

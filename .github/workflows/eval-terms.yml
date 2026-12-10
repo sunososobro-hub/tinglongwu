@@ -111,6 +111,8 @@ jobs:
           if python scripts/bench/ru_meeting_ab.py run --data "$HOME/meeting" --out out/meeting/scenario --hotwords-mode scenario --whisper "$WHISPER"; then B=scenario; fi
           python scripts/bench/ru_meeting_ab.py report out/meeting/off "out/meeting/$B" --json out/meeting/summary.json | tee out/meeting/report.md
           { echo "## ru technical meeting: hotwords off vs $B (#2220)"; cat out/meeting/report.md; echo; } >> "$GITHUB_STEP_SUMMARY"
+          python scripts/bench/ru_meeting_ab.py breakdown out/meeting/off --json out/meeting/breakdown.json | tee out/meeting/breakdown.md
+          { echo "## ru technical meeting: missed / extra words by cause, hotwords off (#2251)"; cat out/meeting/breakdown.md; echo; } >> "$GITHUB_STEP_SUMMARY"
       - name: ASR + MT with and without the glossary (CPU)
         run: python scripts/bench/term_eval.py run --data "$DATA" --out out --whisper "$WHISPER"
       - name: Report
