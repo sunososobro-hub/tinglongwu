@@ -20,7 +20,7 @@ BAR_BTN, BAR_BTN_ACTIVE = "#2a2a2a", "#3a3a3a"  # floating-subtitle bar buttons
 
 def _pal(t):
     return {"win": t["surface"], "bg": t["bg"], "sep": t["separator"], "fg": t["text"], "muted": t["text_muted"],
-            "accent": t["accent"], "warn": t["warning"], "err": t["error"]}
+            "accent": t["accent"], "warn": t["warning"], "err": t["error"], "ok": t["success"]}
 
 
 # #1662 Linear-style palette (see TOKENS); PAL keeps the short keys the GUI code uses
