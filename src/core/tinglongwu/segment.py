@@ -20,7 +20,7 @@ QUIET_MAX = 3.0
 # within this many seconds of the previous segment's end, the next segment starts exactly there instead (no audio
 # between two segments is dropped); a longer silence is trimmed as before.
 BRIDGE_S = 3.0
-# #2251 (child 2, opt-in, default off until the owner rerun measures it): `seam_cut` makes every seam overlap-free.
+# #2251 (child 2; on by default since #2260, TLWU_SEAM_CUT=0 opts out): `seam_cut` makes every seam overlap-free.
 # Owner ru meeting run: 38 extra + 10 missed words sat at segment edges (dedupe catches only exact repeats). A forced
 # cut (chunk limit, speech goes on) splits at the quietest QUIET_FRAME_S window of the last QUIET_SEARCH_S of the
 # buffer (usually between two words) instead of at the buffer end, and no audio is sent twice: the next segment
