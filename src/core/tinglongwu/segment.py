@@ -20,6 +20,14 @@ QUIET_MAX = 3.0
 # within this many seconds of the previous segment's end, the next segment starts exactly there instead (no audio
 # between two segments is dropped); a longer silence is trimmed as before.
 BRIDGE_S = 3.0
+# #2251 (child 2, opt-in, default off until the owner rerun measures it): `seam_cut` makes every seam overlap-free.
+# Owner ru meeting run: 38 extra + 10 missed words sat at segment edges (dedupe catches only exact repeats). A forced
+# cut (chunk limit, speech goes on) splits at the quietest QUIET_FRAME_S window of the last QUIET_SEARCH_S of the
+# buffer (usually between two words) instead of at the buffer end, and no audio is sent twice: the next segment
+# starts exactly where the previous one ended (no `overlap` re-sent after a forced or a pause cut).
+QUIET_SEARCH_S = 1.5
+QUIET_FRAME_S = 0.03
+SEAM_CUT_ENV = "TLWU_SEAM_CUT"
 
 
 def silero_vad(audio: np.ndarray, pad_ms: int = 400) -> list[tuple[int, int]]:
@@ -31,11 +39,27 @@ def silero_vad(audio: np.ndarray, pad_ms: int = 400) -> list[tuple[int, int]]:
     return [(t["start"], t["end"]) for t in get_speech_timestamps(audio, opts)]
 
 
+def quiet_point(buf: np.ndarray, lo: int, hi: int) -> int:
+    """#2251: sample index in [lo, hi] at the centre of the lowest-energy QUIET_FRAME_S window inside the last
+    QUIET_SEARCH_S before `hi` (ties: the latest, so the segment stays as long as possible); `hi` when the range is
+    shorter than one window."""
+    w = max(1, int(QUIET_FRAME_S * SR))
+    lo = max(lo, hi - int(QUIET_SEARCH_S * SR), 0)
+    if hi - lo < w:
+        return hi
+    x = np.asarray(buf[lo:hi], np.float64) ** 2
+    c = np.concatenate([[0.0], np.cumsum(x)])
+    e = c[w:] - c[:-w]  # energy of each window starting at lo + i
+    i = len(e) - 1 - int(np.argmin(e[::-1]))
+    return lo + i + w // 2
+
+
 class Segmenter:
     def __init__(self, chunk: float = 10.0, use_vad: bool = True, overlap: float = 0.5,
                  min_silence: float = 0.6, step: float = 0.5, vad_fn: VadFn | None = None,
-                 vad_pad: float | None = None):
+                 vad_pad: float | None = None, seam_cut: bool = False):
         self.chunk, self.use_vad = int(chunk * SR), use_vad
+        self.seam_cut = bool(seam_cut)  # #2251: overlap-free seams, forced cut at the quietest point
         self.ov, self.min_sil, self.step = int(overlap * SR), int(min_silence * SR), int(step * SR)
         # vad_pad (#186, live speak): Silero span padding in seconds instead of the 0.4 s default. The pad delays
         # every cut by itself, so it is also added to last_pause (= real silence after the speech). None = unchanged.
@@ -115,6 +139,11 @@ class Segmenter:
             gap = len(buf) - e
             self.last_forced, self.last_pause = True, (gap / SR + self.pad if gap > 0 else 0.0)
             self._quiet = self.last_pause if gap > 0 else None
+            if self.seam_cut:  # #2251: split between words, nothing re-sent
+                cut = quiet_point(buf, start + self.chunk // 2, len(buf))
+                self.last_trail = len(buf) - cut
+                self._lead = 0
+                return buf[start:cut], buf[cut:]
             self.last_trail = 0
             # #2083: the remainder is the cut overlap (audio this segment already holds); what follows is speech that
             # goes on, so it is bridged like a pause cut: kept until the VAD finds it again, never trimmed away (a
@@ -139,7 +168,10 @@ class Segmenter:
     def _start(self, start: int) -> int:
         """#1252: where the next segment starts: `start`, or earlier at the previous segment's end when audio after
         it was not sent yet (bridged pause), so no audio between two segments is dropped."""
-        return start if self._lead is None else min(start, self._lead)
+        if self._lead is None:
+            return start
+        # #2251 seam_cut: start exactly at the previous segment's end (never re-send audio it already held)
+        return self._lead if self.seam_cut else min(start, self._lead)
 
     def _flush(self, buf, fresh):
         if self.use_vad:
