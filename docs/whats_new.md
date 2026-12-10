@@ -10,6 +10,11 @@ and a release without it stays a draft.
 - Subtitles appear faster on laptops without an NVIDIA card.
 -->
 
+## v0.5.18
+- Segment seam trimming on by default.
+- Ru_meeting_ab --device vulkan and RTF report.
+- Opt-in overlap-free segment seams (TLWU_SEAM_CUT=1).
+
 ## v0.5.17
 - Ru meeting ASR breakdown: missed / extra words by cause (child 1 tool).
 - A completed newer run no longer blocks the macOS no-runner re-run.
