@@ -1018,6 +1018,53 @@ def download_size_text(model: str) -> str:
     return f"{mb / 1000:.1f} GB" if mb >= 1000 else f"{mb} MB"
 
 
+def keepup_text(verdict: str, rtf: float | None) -> str:
+    """#2274: one line for a speedprobe.check_model verdict (keeps-up / borderline / too-slow) with the measured real-time
+    factor. "too slow" still allows the choice: it says the model is for after the meeting. "" for anything else."""
+    if rtf is None or verdict not in ("keeps-up", "borderline", "too-slow"):
+        return ""
+    if verdict == "keeps-up":
+        return f"Keeps up: {rtf:.2f}x real time on this PC."
+    if verdict == "borderline":
+        return f"Borderline: {rtf:.2f}x real time, it may fall behind a fast speaker."
+    return f"Too slow for live use ({rtf:.2f}x real time). You can still pick it for after the meeting."
+
+
+def keepup_wanted(label: str, current: str) -> bool:
+    """#2274: True when the picked dropdown entry is a larger recognizer than the current one (download size order)."""
+    new, old = WHISPER_MB.get(model_from_label(label)), WHISPER_MB.get(model_from_label(current))
+    return new is not None and old is not None and new > old
+
+
+def keepup_line(label: str, mdir=None, check=None) -> str:
+    """#2274: the line shown next to a picked recognizer. A model that is not downloaded shows its size and says the check
+    runs after the download (nothing is timed); an installed one is timed with `check(size, mdir)` (default
+    speedprobe.check_model, blocking: call it off the UI thread)."""
+    from ..models import whisper_installed
+
+    m = model_from_label(label)
+    if m not in whisper_installed(mdir):
+        size = download_size_text(m)
+        return f"Not downloaded yet (about {size}); the keep-up check runs after the download." if size else ""
+    if check is None:
+        from ..models import models_dir
+        from ..speedprobe import check_model as check
+        mdir = mdir if mdir is not None else models_dir()
+    verdict, rtf = check(m, mdir)
+    return keepup_text(verdict, rtf)
+
+
+def run_keepup(label: str, put, mdir=None, check=None) -> None:
+    """#2274: thread body: put(("keepup", model, line)) when done (an error puts an empty line, never raises)."""
+    m = model_from_label(label)
+    try:
+        line = keepup_line(label, mdir, check)
+    except Exception:  # noqa: BLE001 - the check is advice, never a reason to break the picker
+        _diag.swallowed(__name__)
+        line = ""
+    put(("keepup", m, line))
+
+
 def quality_hint(model: str, cuda: bool, downloaded: bool) -> str:
     """#1385: the line under the Speed buttons: which speech model runs, in plain words, and (before any download)
     how big its download is. Example: "Speech model: large-v3-turbo (most accurate, slower on this PC). The next
