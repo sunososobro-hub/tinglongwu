@@ -22,6 +22,34 @@ def models_dir(arg: str | None = None) -> Path:
     return APP_ROOT / "models"
 
 
+def _populated(d: Path) -> bool:
+    try:
+        return d.is_dir() and any(not e.name.startswith(".") for e in d.iterdir())
+    except OSError:
+        return False
+
+
+def models_dir_hint(arg: str | None = None) -> str | None:
+    """#2270: None when the models dir in use has any model; otherwise one line naming the folder used and the first
+    populated candidate ($TLWU_MODELS, the per-user folder, a sibling app copy's models) with the TLWU_MODELS fix.
+    Never downloads and never changes where models are stored."""
+    used = models_dir(arg)
+    if _populated(used):
+        return None
+    cands: list[Path] = []
+    if os.environ.get("TLWU_MODELS"):
+        cands.append(Path(os.environ["TLWU_MODELS"]))
+    cands.append(Path.home() / ".local" / "share" / "tinglongwu" / "models")
+    try:
+        cands += [d / "models" for d in sorted(APP_ROOT.parent.iterdir()) if d != APP_ROOT]
+    except OSError:
+        pass
+    for c in cands:
+        if c != used and _populated(c):
+            return f"Models folder in use is empty: {used}. Found models in {c}; to use them: export TLWU_MODELS={c}"
+    return None
+
+
 VOSK_TTS_RU_DIR = "vosk-model-tts-ru-0.7-multi"  # OPT-IN (tlwu-setup --vosk-tts-ru); keep in sync with tinglongwu_setup
 
 

@@ -27,6 +27,8 @@ fi
 # Blocked-connection reports from the network guard: asks; nothing is sent unless you say y and submit on GitHub.
 tlwu_report_check
 
+# #2270: say where models were looked for when the folder in use is empty but another one is populated (no download).
+python -c "from tinglongwu.models import models_dir_hint; h = models_dir_hint(); h and print(h)" 2>/dev/null || true
 # Never download silently: every model download from this menu is confirmed first (default = no).
 ask_setup() {
   local ans=""
