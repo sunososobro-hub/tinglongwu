@@ -1876,6 +1876,11 @@ class App(GpuOfferMixin, UpdateMixin):
                                     justify="left")
         self._tok(self.lbl_notice, "warn")
         self._tok(self.lbl_status, "muted")
+        from .lag import LagIndicator  # #2273: lag dot + switch-back hint, shown only while listening
+        self.lag = LagIndicator()
+        self.v_lag_hint = tk.StringVar(value="")
+        self.lbl_lag = ttk.Label(sb, textvariable=self.v_lag_hint, wraplength=MAIN_W - 40, justify="left")
+        self._tok(self.lbl_lag, "muted")
         self.v_notice.trace_add("write", lambda *_: self._notice_refresh())  # #1662: no empty band when there is no notice
         self._notice_refresh()
         sb.bind("<Configure>", lambda e: self._wrap_status(e.width), add="+")  # #1241
@@ -3096,6 +3101,24 @@ class App(GpuOfferMixin, UpdateMixin):
         return status_wait_text(max([n for (k, _), n in waits.items() if k == "backlog"] or [0]),
                                 sum(n for (k, _), n in waits.items() if k == "mtwait"))
 
+    def _lag_update(self):
+        """#2273: the dot follows the slowest leg's backlog; red for 30 s in a row adds one hint line (never switches)."""
+        from .lag import DOT_TOKEN
+
+        waits = getattr(self, "_waits", {})
+        state = self.lag.update(max([n for (k, _), n in waits.items() if k == "backlog"] or [0]))
+        if state == "green":
+            self.v_lag_hint.set("")
+            self.lbl_lag.pack_forget()
+            return
+        self._tok(self.lbl_lag, DOT_TOKEN[state])
+        hint = t("gui_lag_hint") if self.lag.hint_due() else ""
+        self.v_lag_hint.set(f"● {t('gui_lag_label')}" + (f" - {hint}" if hint else ""))
+        if not self.lbl_lag.winfo_ismapped():
+            self.lbl_lag.pack(anchor="w", fill="x")
+        if state == "red" and not hint:
+            self.root.after(1000, self._lag_update)  # tick on so the hint shows even with no new backlog reading
+
     def toggle(self, mode: str | None = None):
         """Start / Stop. `mode`: None or BOTH_MODE = the one Start (#1001: listen + speak together); "listen" /
         "speak" = one leg only (kept for tests and the #983 restart of an older session)."""
@@ -3332,6 +3355,8 @@ class App(GpuOfferMixin, UpdateMixin):
                     if getattr(self, "_waits", None) is None:
                         self._waits = {}
                     self._waits[(kind, ev[2] if len(ev) > 2 else "")] = ev[1]
+                    if kind == "backlog":
+                        self._lag_update()
                     if self.load_t0 is None and not self.errored:
                         line = self._wait_line()
                         if line:
@@ -3403,6 +3428,7 @@ class App(GpuOfferMixin, UpdateMixin):
                     self.root.lift()
                 elif kind == "stopped":
                     self._waits, self._pre_backlog = {}, None  # #1253: a new session starts with no old backlog
+                    self.lag.reset(), self.v_lag_hint.set(""), self.lbl_lag.pack_forget()  # #2273
                     if self.gate is not None:
                         self.gate.clear()
                         self._gate_tick()
