@@ -74,6 +74,7 @@ M_DOWNLOAD_DECLINED='Not downloaded. Run tlwu-setup yourself (see README), then 
 M_ASK_KOKORO='English voice (Kokoro, ~120 MB) is not installed. Install it now? This connects to the internet, one time only. [y/N] '
 M_VOSK_LICENSE='Russian voice model license is not stated upstream; download at your own responsibility'
 M_ASK_VOSK='Download the Russian voice model now (optional)? [y/N] '
+M_ASK_PIPER_RU='Download the Piper Russian voice now (CC0, recommended)? [y/N] '
 M_VOSK_OPTIN='Russian voice model not installed (optional, opt-in): Russian will be subtitles only. To enable it later: tlwu-setup --vosk-tts-ru'
 M_UPD_PKG_ASK='Dependencies changed. Run "python -m pip install -e ." now? [y/N] '
 M_OFFLINE_BANNER='[OFFLINE MODE] TLWU_OFFLINE=1: no updates, no downloads.'
