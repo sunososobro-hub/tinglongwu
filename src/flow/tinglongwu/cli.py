@@ -598,7 +598,7 @@ def listen_segmenter(a) -> Segmenter:
     #2260: overlap-free seams are on by default for file input; TLWU_SEAM_CUT=0 / =1 forces them off / on.
     #2288: off by default on the live path (mic / loopback / --paced file): on the mic-room runner seams cost live mic
     WER x1.28-x1.52 of file WER, while TLWU_SEAM_CUT=0 gave x0.69-x0.74 (runs 48965249926, 48965254088, 48965257940)."""
-    from .segment import SEAM_CUT_ENV, Segmenter
+    from .segment import Segmenter
 
     sil = getattr(a, "end_silence", None)
     extra = {} if sil is None else {"min_silence": sil}
