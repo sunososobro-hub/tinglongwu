@@ -141,3 +141,39 @@ def test_cli_rerun_posts_only_for_a_no_runner_failure(tmp_path, jobs, others, po
     assert r.returncode == 0, r.stderr
     assert ("-X POST repos/o/r/actions/runs/46965735046/rerun-failed-jobs" in log.read_text()) == posted
     assert "install-test run 46965735046" in summary.read_text()
+
+
+def _job(status, conclusion):
+    return {"name": "macos", "status": status, "conclusion": conclusion, "runner_name": "r", "steps": []}
+
+
+def test_settled_jobs_rereads_until_macos_job_completes_2284():
+    reads = [[_job("in_progress", None)], [_job("completed", "success")]]
+    sleeps = []
+    jobs = mv.settled_jobs(lambda: reads.pop(0), sleep=sleeps.append)
+    assert reads == [] and sleeps == [mv.REREAD_DELAY]
+    assert mv.verdict(jobs)[0] == 0
+
+
+def test_settled_jobs_gives_up_after_last_reread_2284():
+    n = []
+
+    def read():
+        n.append(1)
+        return [_job("in_progress", None)]
+
+    jobs = mv.settled_jobs(read, sleep=lambda _s: None)
+    assert len(n) == 1 + mv.REREADS
+    code, lines = mv.verdict(jobs)
+    assert code == 1 and "macos: FAILED (macos: in_progress/None)" in lines[0]
+
+
+def test_settled_jobs_single_read_when_completed_or_no_macos_2284():
+    n = []
+
+    def read():
+        n.append(1)
+        return [_job("completed", "success"), {"name": "linux", "status": "in_progress"}]
+
+    mv.settled_jobs(read, sleep=lambda _s: pytest.fail("must not sleep"))
+    assert len(n) == 1

@@ -23,7 +23,7 @@ from .core import scene_of as scene_mode_name
 from . import core
 from .core import (SpeakerColors, reading_column, SPK_AVATAR_FG, speaker_initial, speaker_text, SCENES, WATCH_MODE, scene_mode, scene_runs, mic_toggle_visible, toggled_source, strip_silent_hint, GUI_SEND_MODES, BOTH_MODE, SPEAK_MARK, SpeakQueueSink, start_button, cpu_ram_gb, choice_label, choice_labels, choice_value, SPEAK_HINT_CABLE, meeting_cable, quick_settings, SameLanguageError, SEND_MODES, send_mode_notice_key, restart_needed, send_gate_line, speak_route, speak_start_view, tour_on_start, USAGE_CHOICES, usage_answer, usage_should_ask, tour_text, ALPHA_STEP, FONT_MAX, FONT_MIN, ROWS_MAX, ROWS_MIN, HISTORY_LINES, PRESETS, QUALITIES, SOURCES, TARGETS, QueueDraftRenderer,
                    QueueSink, SubtitleState, engine_from_label, engine_labels, clamp_font, clamp_rows, follow_newest, load_settings,
-                   combo_width, doctor_lang, is_downloaded, label_for_model, model_from_label, model_labels, rows_after_drag, run_download, run_setup_check, missing_start_model, StartDownload, quality_hint, quality_speech_model,
+                   combo_width, doctor_lang, is_downloaded, label_for_model, model_download_note, model_from_label, keepup_wanted, run_keepup, model_labels, rows_after_drag, run_download, run_setup_check, missing_start_model, StartDownload, quality_hint, quality_speech_model,
                    save_settings, settings_to_argv, topics_on, topics_model_path, voice_outputs, listen_outputs, mic_inputs, clamp_alpha, run_pack_download, gui_error_text, load_status_text)
 from . import autoupdate, pack_on_demand
 from .topics_panel import notes_float_on
@@ -1796,6 +1796,7 @@ class App(GpuOfferMixin, UpdateMixin):
         self.v_adv = tk.BooleanVar(value=False)
         self.v_model = self._combo(3, "gui_model", "model", model_labels(ram_gb=self._cpu_ram()))
         self.v_model.set(label_for_model(self.settings["model"], ram_gb=self._cpu_ram()))
+        self._model_seen = self.v_model.get()  # #2274: the keep-up check compares a new pick with this
         self.combos["model"].configure(width=combo_width(model_labels(ram_gb=self._cpu_ram())))
         self.combos["model"].bind("<<ComboboxSelected>>", lambda _e: self._model_picked())
         self.downloading = None
@@ -1876,6 +1877,11 @@ class App(GpuOfferMixin, UpdateMixin):
                                     justify="left")
         self._tok(self.lbl_notice, "warn")
         self._tok(self.lbl_status, "muted")
+        from .lag import LagIndicator  # #2273: lag dot + switch-back hint, shown only while listening
+        self.lag = LagIndicator()
+        self.v_lag_hint = tk.StringVar(value="")
+        self.lbl_lag = ttk.Label(sb, textvariable=self.v_lag_hint, wraplength=MAIN_W - 40, justify="left")
+        self._tok(self.lbl_lag, "muted")
         self.v_notice.trace_add("write", lambda *_: self._notice_refresh())  # #1662: no empty band when there is no notice
         self._notice_refresh()
         sb.bind("<Configure>", lambda e: self._wrap_status(e.width), add="+")  # #1241
@@ -2596,6 +2602,14 @@ class App(GpuOfferMixin, UpdateMixin):
     def _model_picked(self):
         """#739: picking a model downloads nothing; a missing one downloads on the first Start (_offer_model)."""
         self._asr_hint()  # #1385: Manual: the hint names the picked model and its download size
+        note = model_download_note(self.v_model.get())  # #2272: a missing model shows its download size before Start
+        lbl = getattr(self, "lbl_asr", None)
+        if note and lbl is not None:
+            lbl.configure(text=note)
+        picked, prev = self.v_model.get(), getattr(self, "_model_seen", None)
+        self._model_seen = picked
+        if prev and keepup_wanted(picked, prev):  # #2274: a bigger recognizer: "will it keep up?" off the UI thread
+            threading.Thread(target=run_keepup, args=(picked, self.q.put), daemon=True, name="tlwu-keepup").start()
 
     def _offer_model(self, run: dict, mode) -> bool:
         """#739: True when the chosen speech model is missing: its download starts now with a progress bar and this
@@ -3096,6 +3110,24 @@ class App(GpuOfferMixin, UpdateMixin):
         return status_wait_text(max([n for (k, _), n in waits.items() if k == "backlog"] or [0]),
                                 sum(n for (k, _), n in waits.items() if k == "mtwait"))
 
+    def _lag_update(self):
+        """#2273: the dot follows the slowest leg's backlog; red for 30 s in a row adds one hint line (never switches)."""
+        from .lag import DOT_TOKEN
+
+        waits = getattr(self, "_waits", {})
+        state = self.lag.update(max([n for (k, _), n in waits.items() if k == "backlog"] or [0]))
+        if state == "green":
+            self.v_lag_hint.set("")
+            self.lbl_lag.pack_forget()
+            return
+        self._tok(self.lbl_lag, DOT_TOKEN[state])
+        hint = t("gui_lag_hint") if self.lag.hint_due() else ""
+        self.v_lag_hint.set(f"● {t('gui_lag_label')}" + (f" - {hint}" if hint else ""))
+        if not self.lbl_lag.winfo_ismapped():
+            self.lbl_lag.pack(anchor="w", fill="x")
+        if state == "red" and not hint:
+            self.root.after(1000, self._lag_update)  # tick on so the hint shows even with no new backlog reading
+
     def toggle(self, mode: str | None = None):
         """Start / Stop. `mode`: None or BOTH_MODE = the one Start (#1001: listen + speak together); "listen" /
         "speak" = one leg only (kept for tests and the #983 restart of an older session)."""
@@ -3332,6 +3364,8 @@ class App(GpuOfferMixin, UpdateMixin):
                     if getattr(self, "_waits", None) is None:
                         self._waits = {}
                     self._waits[(kind, ev[2] if len(ev) > 2 else "")] = ev[1]
+                    if kind == "backlog":
+                        self._lag_update()
                     if self.load_t0 is None and not self.errored:
                         line = self._wait_line()
                         if line:
@@ -3385,6 +3419,10 @@ class App(GpuOfferMixin, UpdateMixin):
                 elif kind == "dl_line":
                     self._dl_event(ev)
                     self._status_text(ev[1])
+                elif kind == "keepup":  # #2274: verdict of the keep-up check for the model picked meanwhile
+                    lbl = getattr(self, "lbl_asr", None)
+                    if ev[2] and lbl is not None and model_from_label(self.v_model.get()) == ev[1]:
+                        lbl.configure(text=ev[2])
                 elif kind == "doctor":
                     self._show_setup_check(ev[1], ev[2])
                 elif kind == "clip_ai":
@@ -3403,6 +3441,7 @@ class App(GpuOfferMixin, UpdateMixin):
                     self.root.lift()
                 elif kind == "stopped":
                     self._waits, self._pre_backlog = {}, None  # #1253: a new session starts with no old backlog
+                    self.lag.reset(), self.v_lag_hint.set(""), self.lbl_lag.pack_forget()  # #2273
                     if self.gate is not None:
                         self.gate.clear()
                         self._gate_tick()

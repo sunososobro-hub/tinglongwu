@@ -770,17 +770,39 @@ def drop_cpu_mode_notice(notice: str, status: str) -> str:
     return chr(10).join(keep).strip()
 
 
-def model_labels(mdir=None, ram_gb: float | None = None) -> list[str]:
+_MODEL_PLAIN = {  # #2272: plain recognizer wording (tech_labels off); the model ids stay the technical names
+    "tiny": "Fastest, rough", "base": "Fast", "small": "Balanced", "medium": "More accurate",
+    "large-v3-turbo": "Very accurate", "large-v3": "Best, after meeting"}  # short: the dropdown must stay narrow (#886)
+_MODEL_PLAIN_ID = {v: k for k, v in _MODEL_PLAIN.items()}
+
+
+def model_download_note(label: str, mdir=None) -> str:
+    """#2272: one line for a picked dropdown entry whose model is not downloaded: its download size before Start;
+    "" when it is on disk or the size is unknown."""
+    from ..models import whisper_installed
+
+    m = model_from_label(label)
+    size = download_size_text(m)
+    if not size or m in whisper_installed(mdir):
+        return ""
+    return f"Not downloaded yet: the next Start downloads it first (about {size})."
+
+
+def model_labels(mdir=None, ram_gb: float | None = None, tech: bool | None = None) -> list[str]:
     """Dropdown entries: downloaded Whisper models first, marked with a check; the rest plain (#739: a missing model
     downloads on the first Start with a progress bar, so the list shows no "not downloaded" state).
-    ram_gb (CPU mode, #780): heavy models get a "too heavy for this PC" mark when RAM is below 24 GB."""
+    ram_gb (CPU mode, #780): heavy models get a "too heavy for this PC" mark when RAM is below 24 GB.
+    #2272: with the technical switch off the entries are plain words ("Fast" / "More accurate" / ...) (the download size
+    of a missing one is model_download_note); with it on, the technical names as before."""
     from ..hwprobe import too_heavy
     from ..models import whisper_installed
 
     have = whisper_installed(mdir)
+    plain = not (tech_labels() if tech is None else tech)
+    name = (lambda m: _MODEL_PLAIN[m]) if plain else (lambda m: m)
     heavy = lambda m: _MARK_HEAVY if too_heavy(m, ram_gb) else ""  # noqa: E731
-    return ([_MARK_OK + m + heavy(m) for m in MODELS if m in have]
-            + [m + heavy(m) for m in MODELS if m not in have])  # #739: a missing model downloads on the first Start
+    return ([_MARK_OK + name(m) + heavy(m) for m in MODELS if m in have]
+            + [name(m) + heavy(m) for m in MODELS if m not in have])  # #739: a missing model downloads on the first Start
 
 
 _ENGINE_DIR = {"hymt": "hymt2-1.8b", "hymt7b": "hymt2-7b"}  # models/<dir> per engine (auto needs no model of its own); #471: no opus
@@ -824,7 +846,8 @@ def model_from_label(label: str) -> str:
     label = label.replace(_MARK_OK, "", 1).replace(_MARK_HEAVY, "")
     for mark in (_MARK_MISSING_OLD, *_MARK_MISSING.values()):  # old saved labels (#739 / #884)
         label = label.replace(mark, "")
-    return label.strip()
+    label = label.strip()
+    return _MODEL_PLAIN_ID.get(label, label)  # #2272: a plain label maps back to its model id
 
 
 def label_for_model(name: str, mdir=None, ram_gb: float | None = None) -> str:
@@ -993,6 +1016,53 @@ def download_size_text(model: str) -> str:
     if mb is None:
         return ""
     return f"{mb / 1000:.1f} GB" if mb >= 1000 else f"{mb} MB"
+
+
+def keepup_text(verdict: str, rtf: float | None) -> str:
+    """#2274: one line for a speedprobe.check_model verdict (keeps-up / borderline / too-slow) with the measured real-time
+    factor. "too slow" still allows the choice: it says the model is for after the meeting. "" for anything else."""
+    if rtf is None or verdict not in ("keeps-up", "borderline", "too-slow"):
+        return ""
+    if verdict == "keeps-up":
+        return f"Keeps up: {rtf:.2f}x real time on this PC."
+    if verdict == "borderline":
+        return f"Borderline: {rtf:.2f}x real time, it may fall behind a fast speaker."
+    return f"Too slow for live use ({rtf:.2f}x real time). You can still pick it for after the meeting."
+
+
+def keepup_wanted(label: str, current: str) -> bool:
+    """#2274: True when the picked dropdown entry is a larger recognizer than the current one (download size order)."""
+    new, old = WHISPER_MB.get(model_from_label(label)), WHISPER_MB.get(model_from_label(current))
+    return new is not None and old is not None and new > old
+
+
+def keepup_line(label: str, mdir=None, check=None) -> str:
+    """#2274: the line shown next to a picked recognizer. A model that is not downloaded shows its size and says the check
+    runs after the download (nothing is timed); an installed one is timed with `check(size, mdir)` (default
+    speedprobe.check_model, blocking: call it off the UI thread)."""
+    from ..models import whisper_installed
+
+    m = model_from_label(label)
+    if m not in whisper_installed(mdir):
+        size = download_size_text(m)
+        return f"Not downloaded yet (about {size}); the keep-up check runs after the download." if size else ""
+    if check is None:
+        from ..models import models_dir
+        from ..speedprobe import check_model as check
+        mdir = mdir if mdir is not None else models_dir()
+    verdict, rtf = check(m, mdir)
+    return keepup_text(verdict, rtf)
+
+
+def run_keepup(label: str, put, mdir=None, check=None) -> None:
+    """#2274: thread body: put(("keepup", model, line)) when done (an error puts an empty line, never raises)."""
+    m = model_from_label(label)
+    try:
+        line = keepup_line(label, mdir, check)
+    except Exception:  # noqa: BLE001 - the check is advice, never a reason to break the picker
+        _diag.swallowed(__name__)
+        line = ""
+    put(("keepup", m, line))
 
 
 def quality_hint(model: str, cuda: bool, downloaded: bool) -> str:

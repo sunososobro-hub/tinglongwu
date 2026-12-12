@@ -73,6 +73,7 @@ M_DOWNLOAD_DECLINED='ダウンロードしませんでした。tlwu-setup を自
 M_ASK_KOKORO='英語の音声（Kokoro、約 120 MB）がインストールされていません。今すぐインストールしますか？インターネットに接続します（一度だけ）。 [y/N] '
 M_VOSK_LICENSE='ロシア語音声モデルのライセンスは配布元で明記されていません。自己責任でダウンロードしてください'
 M_ASK_VOSK='ロシア語の音声モデルを今ダウンロードしますか（任意）？ [y/N] '
+M_ASK_PIPER_RU='Piper のロシア語音声を今ダウンロードしますか（CC0・推奨）？ [y/N] '
 M_VOSK_OPTIN='ロシア語の音声モデルは未インストールです（任意・オプトイン）：ロシア語は字幕のみになります。後で有効にするには：tlwu-setup --vosk-tts-ru'
 M_UPD_PKG_ASK='依存関係が変わりました。今すぐ "python -m pip install -e ." を実行しますか？ [y/N] '
 M_OFFLINE_BANNER='[オフラインモード] TLWU_OFFLINE=1：更新もダウンロードも行いません。'

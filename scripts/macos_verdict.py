@@ -34,6 +34,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 SELF = "macos-verdict"
 PASS = ("success", "skipped", "neutral")
@@ -129,11 +130,31 @@ def live_rerun(run_id: str) -> tuple[int, list[str]]:
     return 0, [line]
 
 
-def live_jobs() -> list[dict]:
+REREADS = 6        # #2284: the jobs API can lag a finished job; re-read up to 6 times
+REREAD_DELAY = 10  # seconds between reads
+
+
+def settled_jobs(read, self_name: str = SELF, rereads: int = REREADS, delay: float = REREAD_DELAY,
+                 sleep=time.sleep) -> list[dict]:
+    """#2284: read the jobs; while any macOS job is not `completed`, re-read (up to `rereads` times, `delay` s apart)."""
+    jobs = read()
+    for _ in range(rereads):
+        if all(j.get("status") == "completed" for j in jobs if is_macos(j.get("name", ""), self_name)):
+            break
+        sleep(delay)
+        jobs = read()
+    return jobs
+
+
+def _read_live_jobs() -> list[dict]:
     repo, run, attempt = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_RUN_ID"], os.environ.get("GITHUB_RUN_ATTEMPT", "1")
     out = subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100"],
                          check=True, capture_output=True, text=True).stdout
     return json.loads(out).get("jobs", [])
+
+
+def live_jobs(self_name: str = SELF) -> list[dict]:
+    return settled_jobs(_read_live_jobs, self_name)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -152,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
             data = json.load(f)
         jobs = data.get("jobs", []) if isinstance(data, dict) else data
     else:
-        jobs = live_jobs()
+        jobs = live_jobs(a.self_name)
     code, lines = verdict(jobs, a.self_name)
     print("\n".join(lines))
     _summary(lines)
