@@ -31,6 +31,7 @@ concurrency:
 
 env:
   TLWU_NO_UPDATE: "1"
+  TLWU_SEAM_CUT: "0"  # #2287 A/B eval only
   PYTHONUTF8: "1"
   WHISPER: small  # the default CPU model; the --file and --mic halves use the same one
 
