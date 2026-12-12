@@ -32,4 +32,4 @@ Listen mode has two pause knobs, both off their defaults only when set: `--end-s
 
 ## Segment seam trimming (#2251, #2260)
 
-Listen mode cuts segment seams without overlap by default (`TLWU_SEAM_CUT`, on): a forced cut splits at the quietest point and no audio is decoded twice. Set `TLWU_SEAM_CUT=0` to opt out (kept for one release). Owner private rerun on #2251: WER 29.1% -> 28.6%, missed 76 -> 66, extra 98 -> 94.
+Listen mode cuts segment seams without overlap by default for file input (`TLWU_SEAM_CUT`): a forced cut splits at the quietest point and no audio is decoded twice. Live input (mic, loopback, `--paced`) keeps overlapping seams, because on the mic-room runner seam cuts raised live mic WER to 1.3-1.5x file WER (#2288). `TLWU_SEAM_CUT=0` / `=1` forces seams off / on for every input. Owner private rerun on #2251: WER 29.1% -> 28.6%, missed 76 -> 66, extra 98 -> 94.
