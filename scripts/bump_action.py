@@ -88,10 +88,23 @@ def last_release_tag(version: str, tags: set[str]) -> str | None:
     return f"v{max(older, key=key)}" if older else None
 
 
-def bullets(titles: list[str]) -> list[str]:
-    """Up to 3 plain-language bullets from merged PR titles: no PR/issue numbers, no TODO, no infra work."""
+_TOOLING_LABELS = {"infra", "area:ci", "area:release", "area:eval"}
+_LOWER_IDENTS = {"pwsh", "macos", "ios", "npm", "pip", "pytest", "ffmpeg", "vulkan", "cuda"}  # #2296: never re-cased
+
+
+def _keep_case(word: str) -> bool:
+    """#2296: a code identifier (snake_case, --flag, mixed case or a known lower-case tool name) keeps its spelling."""
+    return "_" in word or "--" in word or word != word.lower() or word.lower().strip(".,:;") in _LOWER_IDENTS
+
+
+def bullets(titles: list[str], tooling_issues: set[int] | None = None) -> list[str]:
+    """Up to 3 plain-language bullets from merged PR titles: no PR/issue numbers, no TODO, no infra work.
+    `tooling_issues` (#2296): issue numbers carrying a tooling label; a `fix #N:` title for one of them is dropped."""
     out: list[str] = []
     for t in titles:
+        m = re.match(r"\s*(?:fix|feat)\s*#(\d+)\s*:", t, flags=re.I)
+        if m and tooling_issues and int(m.group(1)) in tooling_issues:
+            continue
         t = re.sub(r"\s*\(#\d+\)\s*$", "", t.strip())
         t = re.sub(r"^(?:fix|feat)\s*#\d+\s*:\s*", "", t, flags=re.I)
         t = re.sub(r"\s*#\d+\b", "", t).strip(" -:")
@@ -99,7 +112,8 @@ def bullets(titles: list[str]) -> list[str]:
         t = re.sub(r"^(?:(?:[#>*+=<\-]|[0-9]+[.)](?=\s|$))\s*)*", "", t)
         if not t or _SKIP_TITLE.search(t) or "TODO" in t:
             continue
-        line = "- " + t[0].upper() + t[1:].rstrip(".") + "."
+        head = t if _keep_case(t.split()[0]) else t[0].upper() + t[1:]
+        line = "- " + head.rstrip(".") + "."
         if line not in out:
             out.append(line)
         if len(out) == MAX_BULLETS:
@@ -185,6 +199,20 @@ def _bug_fix_since(ref: str, priorities: set[str] | None) -> bool:
     return False
 
 
+def tooling_issue_numbers(titles: list[str]) -> set[int]:
+    """#2296: numbers named by `fix #N:` / `feat #N:` titles whose issue has a tooling label (infra, area:ci / release / eval)."""
+    nums = {int(n) for t in titles for n in re.findall(r"^\s*(?:fix|feat)\s*#(\d+)\s*:", t, flags=re.I)}
+    found: set[int] = set()
+    for n in sorted(nums)[:50]:
+        try:
+            names = {lb["name"] for lb in _gh("api", f"repos/{REPO}/issues/{n}")["labels"]}
+        except subprocess.CalledProcessError:
+            continue
+        if names & _TOOLING_LABELS:
+            found.add(n)
+    return found
+
+
 def _p01_since(tag: str) -> bool:
     """A merged PR since the last release tag whose linked issue is a P0/P1 bug."""
     return _bug_fix_since(tag, {"P0", "P1"})
@@ -209,7 +237,7 @@ def apply(version: str, reason: str) -> None:
     new = next_patch(version)
     titles = _git("log", f"{last_release_tag(version, set(_git('tag').split())) or 'origin/main'}..origin/dev",
                   "--format=%s").splitlines()
-    lines = bullets(titles)
+    lines = bullets(titles, tooling_issue_numbers(titles))
     issue = _gh("api", f"repos/{REPO}/issues", "-X", "POST", "-f", f"title=[release] bump __version__ to {new}",
                 "-f", "body=Why: release cadence (rules section 14).\nGoal: patch bump PR for the next release.\n"
                 "Acceptance: `scripts/release_notes.py bump-check` exits 0 on the PR.\nVerify: "
@@ -242,7 +270,8 @@ def main() -> int:
     if ok:
         new = next_patch(facts["version"])
         since = last_release_tag(facts["version"], facts["tags"]) or "origin/main"
-        lines = bullets(_git("log", f"{since}..origin/dev", "--format=%s").splitlines())
+        titles = _git("log", f"{since}..origin/dev", "--format=%s").splitlines()
+        lines = bullets(titles, tooling_issue_numbers(titles))
         print(pr_body(0, new, reason, lines).replace("#0", "#<issue>"))
         if args.apply:
             apply(facts["version"], reason)
