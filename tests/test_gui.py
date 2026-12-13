@@ -326,7 +326,7 @@ def _log(a):
 
     skip = {t("gui_chat_other"), t("gui_chat_me"), t("gui_chat_empty"), EMPTY_MARK, t("gui_chat_title")}
     lines = [ln.strip() for ln in a.log_text.get("1.0", "end-1c").split("\n")]
-    return "\n".join(ln for ln in lines if ln and ln not in skip and ln != a._empty_hint())
+    return "\n".join(ln for ln in lines if ln and ln not in skip and ln not in (a._empty_hint(), a._keys_hint()))
 
 
 def test_start_shows_listening_in_main_window_and_bar_stays_hidden(gui_app):
