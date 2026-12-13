@@ -5,6 +5,10 @@ from __future__ import annotations
 
 MESSAGES: dict[str, dict[str, str]] = {
     "en": {
+        "gui_key_start": "Ctrl+Enter",
+        "gui_key_copy": "Alt+C",
+        "gui_key_topics": "Alt+S",
+        "gui_key_help": "Shortcuts: {start} Start/Stop · {copy} Copy all · {topics} Topics",
         "gui_src_lang": "Source language",
         "gui_target": "Translate to",
         "gui_engine": "Engine",
@@ -142,6 +146,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "gui_wrong_none": "No subtitle line to report yet.",
     },
     "ru": {
+        "gui_key_start": "Ctrl+Enter",
+        "gui_key_copy": "Alt+C",
+        "gui_key_topics": "Alt+S",
+        "gui_key_help": "Клавиши: {start} Старт/Стоп · {copy} Копировать всё · {topics} Темы",
         "gui_src_lang": "Язык источника",
         "gui_target": "Перевести на",
         "gui_engine": "Движок",
@@ -279,6 +287,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "gui_wrong_none": "Пока нет строки субтитров для сообщения.",
     },
     "zh-TW": {
+        "gui_key_start": "Ctrl+Enter",
+        "gui_key_copy": "Alt+C",
+        "gui_key_topics": "Alt+S",
+        "gui_key_help": "快捷鍵：{start} 開始/停止 · {copy} 複製全部 · {topics} 重點整理",
         "gui_src_lang": "來源語言",
         "gui_target": "翻譯成",
         "gui_engine": "引擎",
@@ -416,6 +428,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "gui_wrong_none": "目前還沒有可回報的字幕。",
     },
     "ja": {
+        "gui_key_start": "Ctrl+Enter キー",
+        "gui_key_copy": "Alt+C キー",
+        "gui_key_topics": "Alt+S キー",
+        "gui_key_help": "ショートカット: {start} スタート/停止 · {copy} すべてコピー · {topics} トピック",
         "gui_src_lang": "話す言語",
         "gui_target": "翻訳先",
         "gui_engine": "エンジン",

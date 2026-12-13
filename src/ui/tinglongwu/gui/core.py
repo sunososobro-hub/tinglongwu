@@ -1433,3 +1433,16 @@ def default_listen_cmd(mdir=None, bundled: bool | None = None) -> list[str]:
     cmd = download_cmd("small", mdir, bundled)
     i = cmd.index("--whisper")
     return [*cmd[:i], "--default-listen", *cmd[i + 2:]]
+
+
+# #2292: main-window shortcuts. Typing in an Entry / Combobox is never hijacked.
+SHORTCUTS = {"<Control-Return>": "start", "<Alt-c>": "copy", "<Alt-s>": "topics"}
+TEXT_FOCUS = ("Entry", "TEntry", "TCombobox", "Combobox")
+
+
+def run_shortcut(name: str, focus_class: str, actions: dict):
+    """Call actions[name] and return "break", unless the focus is in a text-entry widget (then None, nothing runs)."""
+    if focus_class in TEXT_FOCUS:
+        return None
+    actions[name]()
+    return "break"
