@@ -840,3 +840,23 @@ def test_main_window_live_draft_switch(gui_app):
     assert a.settings["live_draft"] is start
     a.root.update()
     assert a.toggle_row.winfo_reqwidth() <= 560  # the toggles row keeps the window <= 560 px (#1028)
+
+
+def test_shortcut_hover_tips_show_the_key_hint_on_start_copy_and_topics(gui_app):
+    """#2292: hovering Start / Copy all / Topics shows its key hint as text; leaving removes it."""
+    from tinglongwu.i18n import t
+
+    a = gui_app
+
+    def tip_texts():
+        return [c.cget("text") for top in a.root.winfo_children() if top.winfo_class() == "Toplevel"
+                for c in top.winfo_children() if c.winfo_class() == "Label"]
+
+    a.root.update()
+    for w, key in ((a.btn, "gui_key_start"), (a.pill_copy, "gui_key_copy"), (a.pill_topics, "gui_key_topics")):
+        w.event_generate("<Enter>")
+        a.root.update()
+        assert t(key) in tip_texts(), key
+        w.event_generate("<Leave>")
+        a.root.update()
+        assert t(key) not in tip_texts(), key

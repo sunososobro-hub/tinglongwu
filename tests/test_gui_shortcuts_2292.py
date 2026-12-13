@@ -55,3 +55,4 @@ def test_bound_handlers_drive_actions_on_tk_root():
         assert calls == ["copy"]
     finally:
         root.destroy()
+
