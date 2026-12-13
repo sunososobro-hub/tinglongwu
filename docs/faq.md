@@ -28,6 +28,8 @@ The preset sets the trade-off:
 
 With `--stream`, a dim draft line is shown while the speaker is still talking and is replaced by the final line. Measured numbers per hardware tier, with p50 / p90 and the method, are on the [latency page](latency.md).
 
+The GUI also shows a Lag dot that tells you how far speech recognition is behind the audio: green when the backlog is 0-1 s, yellow at 2-4 s, red at 5 s or more. If the dot stays red for 30 s in a row it shows "Subtitles are falling behind. A faster recognizer may keep up better." The dot only reports; it never switches the recognizer for you. To pick a faster one, choose a smaller speech model in the GUI (or `--model small` / `--model base` on the command line, or `--quality fast`), at some cost in accuracy.
+
 ## Can it translate a lecture or an in-person meeting (sound in the room, not on the PC)?
 
 Yes. In the GUI choose the "Watching video (listen only)" scene, then Adjust > Advanced > Audio source = Microphone, and pick the microphone under "Microphone (room sound)"; on the command line use `tlwu --mic` (add `--capture-device <name>` for a specific one). It runs fully offline, like PC sound. A microphone close to the speaker works best; from 2-3 m away the room echo and noise cost accuracy. If the translation is also read aloud, use a headset, otherwise the microphone hears the spoken translation again. More in [usage](usage.md).
