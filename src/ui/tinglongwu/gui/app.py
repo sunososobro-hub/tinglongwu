@@ -2207,8 +2207,8 @@ class App(GpuOfferMixin, UpdateMixin):
         bar2 = bar
         from .pills import make_pill  # #2212: rounded pills sized from their label, never clipped
         make_pill(bar2, t("gui_save"), variable=self.v_save).pack(side="left")
-        make_pill(bar2, t("gui_copy_all") + " " + t("gui_key_copy"), command=lambda: self._log_copy(True)).pack(side="left", padx=(6, 0))
-        make_pill(bar2, t("gui_topics_menu") + " " + t("gui_key_topics"), command=self._topics_toggle).pack(side="left", padx=(6, 0))
+        make_pill(bar2, t("gui_copy_all"), command=lambda: self._log_copy(True)).pack(side="left", padx=(6, 0))
+        make_pill(bar2, t("gui_topics_menu"), command=self._topics_toggle).pack(side="left", padx=(6, 0))
         self.lbl_cpu = self._tok(ttk.Label(bar2, text="", font="TkSmallCaptionFont"), "muted")  # smaller: Linux fonts run wider (#1632)
         self.lbl_cpu.pack(side="left", padx=(6, 0))
         self._cpu_prev = None
