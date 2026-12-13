@@ -923,9 +923,17 @@ class App(GpuOfferMixin, UpdateMixin):
         self.gate = None  # reverse.sendgate.SendGate of the running speak session
         self.gate_parent, self.gate_frm = f, None
         self.v_gate = tk.StringVar(value="")
+        self._bind_shortcuts()
         for w in (self.root, self.panel):  # keys only act while a line is held, so typing elsewhere is untouched
             w.bind("<space>", lambda _e: self._gate_key("stop"), add="+")
             w.bind("<Escape>", lambda _e: self._gate_key("stop"), add="+")
+
+    def _bind_shortcuts(self):
+        """#2292: Ctrl+Enter = Start/Stop, Alt+C = Copy all, Alt+S = Topics (`core.run_shortcut`)."""
+        acts = {"start": lambda: self.toggle(None), "copy": lambda: self._log_copy(True), "topics": self._topics_toggle}
+        for seq, name in core.SHORTCUTS.items():
+            self.root.bind(seq, lambda _e, n=name: core.run_shortcut(n, self.root.focus_get().winfo_class()
+                                                                     if self.root.focus_get() else "", acts), add="+")
 
     def _gate_widgets(self):
         if self.gate_frm is None:
@@ -2368,7 +2376,7 @@ class App(GpuOfferMixin, UpdateMixin):
                 tx.insert("end", ph[0][0], "hint")
             else:  # #2183: mark, headline, then the language line
                 tx.insert("end", EMPTY_MARK + "\n", "empty_mark", t("gui_chat_title") + "\n", "empty_title",
-                          self._empty_hint(), "empty_sub")
+                          self._empty_hint() + "\n" + self._keys_hint(), "empty_sub")
         newest = max((i for i, (s, x, d) in enumerate(hist)  # #1644: newest finished line of the other side
                       if not d and not (x.startswith(SPEAK_MARK) or s.startswith(SPEAK_MARK))), default=-1)
         speaker = None  # #2183: (side, speaker label) of the previous row: the heading shows only when it changes
@@ -2406,6 +2414,9 @@ class App(GpuOfferMixin, UpdateMixin):
             self._log_to_end()
         else:
             tx.yview(top)
+
+    def _keys_hint(self) -> str:
+        return t("gui_key_help", start=t("gui_key_start"), copy=t("gui_key_copy"), topics=t("gui_key_topics"))
 
     def _empty_hint(self) -> str:
         """#1605: the empty subtitle area names the current source and target language."""
@@ -3517,10 +3528,12 @@ class App(GpuOfferMixin, UpdateMixin):
         self.log_menu.entryconfigure(0, state="normal" if can_report else "disabled")
         self.log_menu.tk_popup(event.x_root, event.y_root)
 
-    def _log_copy(self):
-        """Copy the selected log text (or the whole log if nothing is selected) to the clipboard."""
+    def _log_copy(self, whole: bool = False):
+        """Copy the selected log text (or the whole log if nothing is selected, or `whole`) to the clipboard."""
         tx = self.log_text
         try:
+            if whole:
+                raise tk.TclError("whole")
             txt = tx.get("sel.first", "sel.last")
         except tk.TclError:
             txt = tx.get("1.0", "end-1c")
