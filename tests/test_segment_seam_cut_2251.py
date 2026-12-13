@@ -96,11 +96,24 @@ def test_quiet_point_picks_the_lowest_energy_window():
     assert quiet_point(buf, len(buf) - 10, len(buf)) == len(buf)  # range shorter than one window
 
 
-def test_listen_segmenter_seam_cut_default_on_with_opt_out(monkeypatch):
-    a = SimpleNamespace(chunk=10.0, no_vad=False, vad_pad=0.1, end_silence=None)
+def test_listen_segmenter_seam_cut_default_on_for_file_with_opt_out(monkeypatch):
+    a = SimpleNamespace(chunk=10.0, no_vad=False, vad_pad=0.1, end_silence=None, file="talk.wav", paced=False)
     monkeypatch.delenv("TLWU_SEAM_CUT", raising=False)
-    assert listen_segmenter(a).seam_cut is True  # #2260: default on
+    assert listen_segmenter(a).seam_cut is True  # #2260: default on for file input
     monkeypatch.setenv("TLWU_SEAM_CUT", "1")
     assert listen_segmenter(a).seam_cut is True
     monkeypatch.setenv("TLWU_SEAM_CUT", "0")
     assert listen_segmenter(a).seam_cut is False  # opt-out
+
+
+def test_listen_segmenter_seam_cut_default_off_on_live_path_2288(monkeypatch):
+    """#2288: live mic WER regressed to x1.28-x1.52 of file WER with seams on; live input defaults off."""
+    monkeypatch.delenv("TLWU_SEAM_CUT", raising=False)
+    mic = SimpleNamespace(chunk=10.0, no_vad=False, vad_pad=0.1, end_silence=None, file=None, mic=True)
+    paced = SimpleNamespace(chunk=10.0, no_vad=False, vad_pad=0.1, end_silence=None, file="talk.wav", paced=True)
+    assert listen_segmenter(mic).seam_cut is False
+    assert listen_segmenter(paced).seam_cut is False  # --paced runs on the live clock
+    monkeypatch.setenv("TLWU_SEAM_CUT", "1")
+    assert listen_segmenter(mic).seam_cut is True  # explicit opt-in still wins
+    monkeypatch.setenv("TLWU_SEAM_CUT", "0")
+    assert listen_segmenter(mic).seam_cut is False
