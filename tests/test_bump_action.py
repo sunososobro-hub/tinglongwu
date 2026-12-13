@@ -131,3 +131,17 @@ def test_last_release_tag_falls_back_to_newest_older_tag():  # #1893: P0/P1 wind
     assert b.last_release_tag("0.5.8", {"v0.5.8", "v0.5.7"}) == "v0.5.8"
     assert b.last_release_tag("0.5.8", {"v0.5.6", "v0.5.7", "v0.5.7-rc1", "mac-ok"}) == "v0.5.7"
     assert b.last_release_tag("0.5.8", {"mac-ok"}) is None
+
+
+def test_tooling_issue_titles_are_dropped_and_identifiers_keep_case():  # #2296
+    titles = ["fix #10: MacOS no-runner cancels no longer turn e2e red.", "fix #11: Run_pwsh retries a pwsh abort.",
+              "fix #12: A completed newer run no longer blocks the re-run.", "fix #13: ru_meeting_ab --device vulkan and RTF report.",
+              "fix #14: Subtitles no longer lag after a pause (#99)"]
+    assert b.bullets(titles, {10, 11, 12, 13}) == ["- Subtitles no longer lag after a pause."]
+    assert b.bullets(titles[:3], {10, 11, 12}) == [b.FALLBACK_BULLET]
+    assert b.bullets(titles[:2]) == ["- MacOS no-runner cancels no longer turn e2e red.", "- Run_pwsh retries a pwsh abort."]
+    out = b.bullets(["fix #1: ru_meeting_ab --device vulkan and RTF report", "fix #2: macOS audio no longer drops",
+                     "fix #3: pwsh retry works", "fix #4: speaker labels sort"])
+    assert out == ["- ru_meeting_ab --device vulkan and RTF report.", "- macOS audio no longer drops.",
+                   "- pwsh retry works."]
+    assert b.bullets(["fix #4: speaker labels sort"]) == ["- Speaker labels sort."]
