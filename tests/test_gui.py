@@ -848,15 +848,15 @@ def test_shortcut_hover_tips_show_the_key_hint_on_start_copy_and_topics(gui_app)
 
     a = gui_app
 
-    def tip_texts():
-        return [c.cget("text") for top in a.root.winfo_children() if top.winfo_class() == "Toplevel"
+    def tip_texts(w):  # the tip is a Toplevel child of the hovered widget
+        return [c.cget("text") for top in w.winfo_children() if top.winfo_class() == "Toplevel"
                 for c in top.winfo_children() if c.winfo_class() == "Label"]
 
     a.root.update()
     for w, key in ((a.btn, "gui_key_start"), (a.pill_copy, "gui_key_copy"), (a.pill_topics, "gui_key_topics")):
         w.event_generate("<Enter>")
         a.root.update()
-        assert t(key) in tip_texts(), key
+        assert t(key) in tip_texts(w), key
         w.event_generate("<Leave>")
         a.root.update()
-        assert t(key) not in tip_texts(), key
+        assert t(key) not in tip_texts(w), key
