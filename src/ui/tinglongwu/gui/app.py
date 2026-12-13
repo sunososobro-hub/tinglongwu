@@ -1272,8 +1272,6 @@ class App(GpuOfferMixin, UpdateMixin):
         self.btn = self.both_btn = ttk.Button(row2, text=t("gui_start"), command=lambda: self.toggle(None),
                                               style="Start.Accent.TButton", width=8)
         self.btn.pack(side="right")
-        self.lbl_key_start = ttk.Label(row2, text=t("gui_key_start"), font="TkSmallCaptionFont")
-        self.lbl_key_start.pack(side="right", padx=(0, 4))  # #2292: the Start shortcut as text
         self._mic_label()
         self._sync_quick()
 
