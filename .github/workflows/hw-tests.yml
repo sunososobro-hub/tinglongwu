@@ -207,6 +207,25 @@ jobs:
         timeout-minutes: 30
         run: python scripts/private_eval.py run --models-dir "$TLWU_MODELS"
 
+      - name: "#1737 Vulkan MT warm-up: first line mt within 2x of the p50, 10 runs (report only)"
+        # Dev dispatches only; the Vulkan pack goes to RUNNER_TEMP (TLWU_VULKAN_PACK), never into the kept venv.
+        # Runs whose log does not say MT ran on vulkan are not counted (scripts/mt_first_line.py).
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}
+        continue-on-error: true  # #1737: report only (rules section 20) until a baseline exists
+        timeout-minutes: 40
+        run: |
+          export TLWU_VULKAN_PACK="$RUNNER_TEMP/vulkan-pack" TLWU_DEVICE=vulkan
+          D="$RUNNER_TEMP/warm_1737"
+          rm -rf "$D" "$TLWU_VULKAN_PACK"; mkdir -p "$D"
+          tlwu-setup --vulkan-pack
+          CLIP="$RUNNER_TEMP/live/meet_b_en.wav"  # 60 s of pinned FLEURS en speech (#1194 step above)
+          for i in $(seq 1 10); do
+            python -m tinglongwu --file "$CLIP" --paced --to zh --engine hymt --models-dir "$TLWU_MODELS" \
+              --latency-jsonl "$D/run_$i.jsonl" > /dev/null 2> "$D/run_$i.log" || echo "run $i exited $?"
+          done
+          python scripts/mt_first_line.py "$D" | tee "$D/report.txt"
+          { echo '### #1737 Vulkan first-line MT (report only)'; echo '```'; cat "$D/report.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: "#313 tlwu doctor on the owner PC (real GPU, real audio devices)"
         if: ${{ !cancelled() }}
         run: python scripts/ci_e2e.py doctor --to en --models-dir "$TLWU_MODELS" --expect-ok "speech model" "translation model" "voice (en)"
