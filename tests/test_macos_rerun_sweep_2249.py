@@ -95,6 +95,13 @@ def test_cli_reruns_only_the_triggering_run_when_it_qualifies(tmp_path):
     assert posted == [f"api -X POST repos/o/r/actions/runs/{RUN['id']}/rerun-failed-jobs"]  # one re-run per trigger
 
 
+def test_cli_lists_runs_by_branch_only_not_by_event(tmp_path):
+    # #2349: a running workflow_dispatch run on the same ref must block the sweep, so the list has no event filter
+    _cli(tmp_path, dict(RUN, id=CUR, conclusion="success", event="push"), REAL_SHAPE, [_old(CUR, "success")])
+    listing = [line for line in (tmp_path / "gh.log").read_text().splitlines() if "/runs" in line and "workflows/" in line]
+    assert listing and all("branch=" in line and "event=" not in line for line in listing)
+
+
 def test_workflow_runs_after_every_completion_of_the_three_workflows():
     wf = yaml.safe_load((ROOT / ".github/workflows/macos-rerun.yml").read_text(encoding="utf-8"))
     on = wf.get("on", wf.get(True))

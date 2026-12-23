@@ -147,7 +147,7 @@ def live_rerun(run_id: str) -> tuple[int, list[str]]:
     attempt = run.get("run_attempt") or 1
     jobs = json.loads(_gh(f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")).get("jobs", [])
     others = json.loads(_gh("-X", "GET", f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs",
-                            "-f", f"branch={run.get('head_branch') or ''}", "-f", f"event={run.get('event') or ''}",
+                            "-f", f"branch={run.get('head_branch') or ''}",
                             "-f", f"per_page={SWEEP_N + 5}")).get("workflow_runs", [])
     newer = newer_run_active(others, run_id)
     go, reason = rerun_decision(run, jobs, newer)
