@@ -23,6 +23,7 @@ from .mt_pending import live
 from .segment import Segmenter
 from .sink import Result, Sink, pass_source
 from .speakers import UNKNOWN
+from . import spec_asr
 from .hymt import streaming
 from .translate import Translation, Translator, translate_checked
 
@@ -217,6 +218,7 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
     # the device then dropped audio with no trace; segments wait here instead (raw 16 kHz float32: 64 KB per second).
     # Offline files (audio_clock) keep the bound: they are read faster than real time and lose nothing by waiting.
     q: queue.Queue = queue.Queue(maxsize=8 if audio_clock else 0)
+    spec = spec_asr.Spec() if spec_asr.enabled(draft) else None  # #2319 TLWU_SPEC_ASR=1 (spike, off by default)
     consumed = [0]
     frame_t = [0.0]  # monotonic arrival time of the newest frame (#323)
     stop = threading.Event()
@@ -263,6 +265,8 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                 send = getattr(merger, "pause_send", None)
                 if send is not None and hasattr(segmenter, "quiet_max"):  # an explicit --pause-send must be reachable
                     segmenter.quiet_max = max(segmenter.quiet_max, float(send))
+            if spec is not None and hasattr(segmenter, "on_tentative"):  # #2319: decode during the pause
+                segmenter.on_tentative = lambda a, ep, end: put(spec_asr.Tentative(a.copy(), ep, end))
             frames = source.frames()
             try:
                 for seg in segmenter.segments(counted(frames)):
@@ -275,7 +279,8 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                     end_s = (consumed[0] - int(getattr(segmenter, "last_trail", 0) or 0)) / SAMPLE_RATE
                     if not put((seg, end_s, getattr(segmenter, "epoch", 1) - 1,
                                 bool(getattr(segmenter, "last_forced", False)), pause,
-                                (frame_t[0] - pause, time.monotonic()))):  # (end of speech, cut) for on_record
+                                (frame_t[0] - pause, time.monotonic()),  # (end of speech, cut) for on_record
+                                getattr(segmenter, "last_speech_end", None))):  # #2319: matches a tentative decode
                         return
             finally:
                 # #10: end the capture generator here, on the thread that opened the recorder (owns its COM
@@ -590,10 +595,17 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                 if translator is not None:
                     emit_units(merger.quiet(item.seconds, item.stamp if audio_clock else time.monotonic()))
                 continue
+            if isinstance(item, spec_asr.Tentative):  # #2319: decode now only when no segment waits for ASR
+                if not carry and not back and q.empty():
+                    with model_lock("asr"):
+                        pin = getattr(asr, "pinned", None)
+                        spec.decode(item, pin() if callable(pin) else asr)
+                continue
             join_start[0] = None
             if not audio_clock and not from_carry and time.monotonic() - item[5][1] > ASR_JOIN_S:
                 item = catch_up(item)  # #1369: waited since its cut
-            seg, stamp, last_ep[0], forced_cut, pause, (t_eos, t_cut) = item
+            seg, stamp, last_ep[0], forced_cut, pause, (t_eos, t_cut) = item[:6]
+            speech_end = item[6] if len(item) > 6 and not from_carry and join_start[0] is None else None
             with bl_lock:
                 queued_s[0] = max(0.0, queued_s[0] - len(seg) / SAMPLE_RATE)
             if float(np.sqrt(np.mean(seg ** 2))) < SILENCE_RMS:
@@ -615,13 +627,21 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                 elif draft is not None and getattr(draft, "commit", None) is not None:  # #2126 diagnosis: why not
                     say(f"latency: la-commit none: {la_commit_miss(got, cur, from_carry, join_start[0] is not None)}"
                         f" ({getattr(draft, 'last_partials', 0)} partials)")
-                try:
-                    t = cur.transcribe(seg, prefix=prefix) if prefix else cur.transcribe(seg)
-                finally:
+                used, t = spec.take(last_ep[0], speech_end, cur, speech_end is not None) if spec is not None \
+                    else (False, None)
+                if used:  # #2319: decoded during the pause; the speaker really stopped
+                    say("latency: spec-asr used")
+                    tail = None
                     with bl_lock:
                         asr_start[0] = None
-                pop_tail = getattr(cur, "pop_tail", None)
-                tail = pop_tail() if callable(pop_tail) else None
+                else:
+                    try:
+                        t = cur.transcribe(seg, prefix=prefix) if prefix else cur.transcribe(seg)
+                    finally:
+                        with bl_lock:
+                            asr_start[0] = None
+                    pop_tail = getattr(cur, "pop_tail", None)
+                    tail = pop_tail() if callable(pop_tail) else None
             if tail is not None and len(tail):  # #1252: a budget cut left the end of this segment undecoded:
                 # transcribe it next, before any newer segment (lost source text cannot be recovered; late is fine)
                 carry.append((tail, stamp, last_ep[0], forced_cut, pause, (t_eos, t_cut)))
@@ -669,6 +689,9 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
             span = None if cut_s and join_start[0] is not None else (a_start, stamp - cut_s)
             emit_units(merger.add(t.text, script_lang(t.text, t.lang), stamp if audio_clock else time.monotonic(),
                                    forced_cut=forced_cut, pause=pause, tag=tag, span=span))
+        if spec is not None:
+            spec.drop()  # a decode kept for a cut that never came (end of input / Stop)
+            say(f"latency: spec-asr started {spec.started} used {spec.used}")
         if merger is not None and translator is not None:
             emit_units(merger.flush())
         asr_over.set()
