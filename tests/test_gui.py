@@ -326,7 +326,7 @@ def _log(a):
 
     skip = {t("gui_chat_other"), t("gui_chat_me"), t("gui_chat_empty"), EMPTY_MARK, t("gui_chat_title")}
     lines = [ln.strip() for ln in a.log_text.get("1.0", "end-1c").split("\n")]
-    return "\n".join(ln for ln in lines if ln and ln not in skip and ln != a._empty_hint())
+    return "\n".join(ln for ln in lines if ln and ln not in skip and ln not in (a._empty_hint(), a._keys_hint()))
 
 
 def test_start_shows_listening_in_main_window_and_bar_stays_hidden(gui_app):
@@ -840,3 +840,23 @@ def test_main_window_live_draft_switch(gui_app):
     assert a.settings["live_draft"] is start
     a.root.update()
     assert a.toggle_row.winfo_reqwidth() <= 560  # the toggles row keeps the window <= 560 px (#1028)
+
+
+def test_shortcut_hover_tips_show_the_key_hint_on_start_copy_and_topics(gui_app):
+    """#2292: hovering Start / Copy all / Topics shows its key hint as text; leaving removes it."""
+    from tinglongwu.i18n import t
+
+    a = gui_app
+
+    def tip_texts(w):  # the tip is a Toplevel child of the hovered widget
+        return [c.cget("text") for top in w.winfo_children() if top.winfo_class() == "Toplevel"
+                for c in top.winfo_children() if c.winfo_class() == "Label"]
+
+    a.root.update()
+    for w, key in ((a.btn, "gui_key_start"), (a.pill_copy, "gui_key_copy"), (a.pill_topics, "gui_key_topics")):
+        w.event_generate("<Enter>")
+        a.root.update()
+        assert t(key) in tip_texts(w), key
+        w.event_generate("<Leave>")
+        a.root.update()
+        assert t(key) not in tip_texts(w), key
