@@ -22,6 +22,9 @@ from .langfollow import script_lang
 from .translate import translate_checked
 
 DRAFT_INTERVAL = 0.6  # min seconds between partial passes (ASR and MT alternate on one thread)
+# #2126: at shutdown, wait this long for the draft thread to finish the pass it is in (one partial ASR or one draft MT
+# call; the loop checks `stop` between them). An upper bound only: the join returns as soon as the thread ends.
+DRAFT_JOIN_S = 15.0
 TRANSLATE_MIN_CHARS = 8  # re-translate when the partial grew by >= this many chars ...
 TRANSLATE_MIN_GAP = 1.0  # ... or when >= this many seconds passed since the last draft translation
 DIM, RESET = "\x1b[2m", "\x1b[0m"
@@ -431,6 +434,11 @@ class DraftEngine:
         # #2126: LocalAgreement-2 committed source per segment epoch, forced into its final ASR (flag, default off)
         self.commit = AgreementCommit() if (la_commit_default() if la_commit is None else la_commit) else None
         self.commits: dict[int, tuple[str, str]] = {}  # epoch -> (committed text, lang)
+        # #2126 diagnosis: epoch -> partial hypotheses with text fed to the commit; last_partials = that count for the
+        # epoch committed_for() was last asked about (a commit needs two agreeing partials of one segment)
+        self.partials: dict[int, int] = {}
+        self.last_partials = 0
+        self._thread: threading.Thread | None = None
         # held() -> (text, lang): ASR text the sentence merger still holds (set by pipeline.run). The draft translates
         # it together with the live partial, so it stays on screen until the whole-sentence final replaces it (#273)
         self.held = None
@@ -524,6 +532,7 @@ class DraftEngine:
         cjk = is_cjk_text(t.text, t.lang)
         conf, tail = self.agree.update(t.text, cjk)
         if getattr(self, "commit", None) is not None:
+            self.partials[epoch] = self.partials.get(epoch, 0) + 1
             done = self.commit.update(t.text, cjk)
             if done:
                 self.commits[epoch] = (done, t.lang)
@@ -543,8 +552,10 @@ class DraftEngine:
         if epoch is None or getattr(self, "commit", None) is None:
             return None
         got = self.commits.pop(epoch, None)
-        for e in [e for e in self.commits if e < epoch]:
-            del self.commits[e]
+        self.last_partials = self.partials.pop(epoch, 0)
+        for d in (self.commits, self.partials):
+            for e in [e for e in d if e < epoch]:
+                del d[e]
         return got
 
     def _with_held(self, text: str, lang: str, cjk: bool) -> str:
@@ -664,13 +675,25 @@ class DraftEngine:
             while not stop.is_set():
                 try:
                     a = self.tick()
-                    b = self.translate_pending()
+                    b = False if stop.is_set() else self.translate_pending()
                     if not (a or b):
                         stop.wait(0.05)
                 except Exception:  # noqa: BLE001
                     stop.wait(0.5)
 
-        threading.Thread(target=loop, daemon=True).start()
+        self._thread = threading.Thread(target=loop, daemon=True)
+        self._thread.start()
+
+    def join(self, timeout: float = DRAFT_JOIN_S) -> bool:
+        """Wait for the draft thread after `stop` was set; True when it ended. #2126: a daemon thread still inside a
+        CTranslate2 call when the interpreter exits is killed by Python's finalization with a forced unwind through
+        C++ frames: "terminate called without an active exception", exit code 134, in about half the --stream replays
+        on the 4-core runner (run 51400660287), so the A/B lost every pair."""
+        t = self._thread
+        if t is None or t is threading.current_thread():
+            return True
+        t.join(timeout)
+        return not t.is_alive()
 
 
 class PacedSource(AudioSource):
