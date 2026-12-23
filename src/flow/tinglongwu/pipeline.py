@@ -671,6 +671,8 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                                    forced_cut=forced_cut, pause=pause, tag=tag, span=span))
         if merger is not None and translator is not None:
             emit_units(merger.flush())
+            if getattr(merger, "clause_cut", 0):  # #2124: the A/B reads how often the early cut fired in this replay
+                say(f"latency: clause cuts {getattr(merger, 'clause_cuts', 0)}")
         asr_over.set()
         mtq.put(_DONE)
         while worker.is_alive():  # finish the queued lines (short waits: Ctrl+C stays responsive)

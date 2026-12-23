@@ -171,6 +171,7 @@ class SentenceMerger:
         # #2124: an unfinished sentence of at least this many units is released up to its last clause boundary at
         # once instead of waiting for the sentence end / max_wait (long ru sentences). 0 = off (default).
         self.clause_cut = clause_cut
+        self.clause_cuts = 0  # #2124: how often the early clause cut fired (the A/B counts it per replay)
         # #21: pause (s) that releases an unfinished buffer; None = the language's MERGE_PAUSE_SEND / PAUSE_SEND.
         # Set from --pause-send / TLWU_PAUSE_SEND so the 0.8 -> 0.5 s change can be measured before it ships.
         self.pause_send = pause_send
@@ -359,6 +360,7 @@ class SentenceMerger:
         head, rest = split_clause_early(self.buf, self.lang)
         if not head:
             return []
+        self.clause_cuts += 1
         return [self._cut_head(head, rest, now)]
 
     def _quiet(self, seconds: float, now: float) -> list[Unit]:

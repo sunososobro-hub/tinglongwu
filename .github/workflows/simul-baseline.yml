@@ -4,6 +4,8 @@ name: simul-baseline
 # stage. ru also runs with --stream for speech start -> first draft. The other jobs are the A/B runs of #2124
 # (--clause-cut 12) and #2126 (TLWU_LA_COMMIT=1): both arms in one job, in turn, because two runners differ by more
 # than the effect; each posts its table on its own ticket. Report only: it never gates a PR.
+# clause-cut-ru-long (#2124 round 2): the smoke ru clips never triggered the cut, so the same A/B runs on the ru clips
+# of eval/matrix_pins.json whose reference has >= 13 words (at most 10), and the table counts the cuts per run.
 on:
   workflow_dispatch:
     inputs:
@@ -36,6 +38,7 @@ jobs:
           - { id: baseline, issue: 2119 }
           - { id: clause-cut-ru, issue: 2124, test: clause-cut, lang: ru }
           - { id: clause-cut-en, issue: 2124, test: clause-cut, lang: en }
+          - { id: clause-cut-ru-long, issue: 2124, test: clause-cut, lang: ru, long: true }
           - { id: la-commit-ru, issue: 2126, test: la-commit, lang: ru }
     env:
       WHISPER: small
@@ -75,6 +78,16 @@ jobs:
       - name: Smoke clips (FLEURS, pinned by sha256 in eval/ci_smoke.json)
         run: |
           if [ -f eval_data/smoke/manifest.jsonl ]; then echo "cached"; else python scripts/bench/make_ci_smoke.py --out eval_data/smoke; fi
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        if: ${{ matrix.long }}
+        with:
+          path: eval_data/matrix_pins
+          key: eval-langs-data-v1-${{ hashFiles('eval/matrix_pins.json', 'scripts/bench/make_ci_smoke.py') }}
+      - name: Long-sentence clips (FLEURS, pinned in eval/matrix_pins.json)
+        if: ${{ matrix.long }}
+        run: |
+          if [ -f eval_data/matrix_pins/manifest.jsonl ]; then echo "cached"; else
+            python scripts/bench/make_ci_smoke.py --pins eval/matrix_pins.json --out eval_data/matrix_pins; fi
       - name: Paced replays
         if: ${{ !matrix.test }}
         run: |
@@ -95,16 +108,21 @@ jobs:
         env:
           TEST: ${{ matrix.test }}
           L: ${{ matrix.lang }}
+          LONG: ${{ matrix.long && 'true' || '' }}
         run: |
           set +e
           B=scripts/bench/simul_baseline.py
           mkdir -p simul
-          python $B build --data eval_data/smoke --lang "$L" --out "$L.wav"
-          python $B ab --test "$TEST" --data eval_data/smoke --audio "$L.wav" --lang "$L" --out-dir "simul/$TEST-$L" \
-            --runs "$RUNS" --engine hymt --model "$WHISPER" --models-dir "$TLWU_MODELS" > table.md
+          DATA=eval_data/smoke; SEL=""
+          if [ -n "$LONG" ]; then DATA=eval_data/matrix_pins; SEL="--min-words 13 --max-clips 10"; fi
+          python $B build --data "$DATA" --lang "$L" --out "$L.wav" $SEL
+          python $B ab --test "$TEST" --data "$DATA" --audio "$L.wav" --lang "$L" --out-dir "simul/$TEST-$L" \
+            --runs "$RUNS" --engine hymt --model "$WHISPER" --models-dir "$TLWU_MODELS" $SEL > table.md
           rc=$?
           if [ -s table.md ]; then
-            { echo "## simul-baseline A/B (#${{ matrix.issue }}) $(git rev-parse --short HEAD), CPU ${TLWU_CPU_THREADS} threads, $(nproc) cores"; echo; cat table.md; } > simul/summary.md
+            { echo "## simul-baseline A/B (#${{ matrix.issue }}) ${{ matrix.id }} $(git rev-parse --short HEAD), CPU ${TLWU_CPU_THREADS} threads, $(nproc) cores"
+              if [ -n "$LONG" ]; then echo; echo "clips: $DATA, $L, reference >= 13 words, at most 10"; fi
+              echo; cat table.md; } > simul/summary.md
             cat simul/summary.md | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           exit $rc
