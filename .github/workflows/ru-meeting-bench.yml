@@ -1,0 +1,222 @@
+name: ru-meeting-bench
+# Public ru technical-meeting set (scripts/bench/ru_meeting_ab.py, Piper TTS) on the 4-core GitHub-hosted CPU, the
+# low-end baseline. Report only: it gates nothing and changes no default. One run answers three tickets, each table
+# posted as a comment on its ticket because agents cannot download artifacts:
+#   #2261 Whisper small / medium / large-v3-turbo: WER, real-time factor, zh term hits (CPU only; no Vulkan here)
+#   #2222 scenario-term hotwords off vs on, small (CPU default) and large-v3-turbo (GPU default)
+#   #2260 TLWU_SEAM_CUT=0 vs 1 for `tlwu --file` on the joined meeting (the per-line bench never reaches the segmenter)
+# Piper varies per synthesis, so every question is measured on the same TAKES spoken copies and pooled
+# (ru_meeting_pool.py).
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [dev]
+    paths:
+      - .github/workflows/ru-meeting-bench.yml
+      - scripts/bench/ru_meeting_ab.py
+      - scripts/bench/ru_meeting_pool.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ru-meeting-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TLWU_NO_UPDATE: "1"
+  TLWU_HYMT_TEMP: "0"  # greedy: repeatable numbers
+  PYTHONUTF8: "1"
+  TAKES: "1 2 3"
+
+jobs:
+  speak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Piper ru voice
+        run: |
+          pip install -e .
+          tlwu-setup --piper-ru dmitri --models-dir "$HOME/voice"
+      - name: Speak the meeting once per take (Piper, own venv)
+        run: |
+          python -m venv "$HOME/tts"
+          "$HOME/tts/bin/pip" install --only-binary=:all: piper-tts numpy
+          for T in $TAKES; do
+            "$HOME/tts/bin/python" scripts/bench/ru_meeting_ab.py synth --voice "$HOME/voice/piper-ru_RU-dmitri-medium" --data "takes/$T"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ru-meeting-takes
+          path: takes/
+          if-no-files-found: error
+
+  measure:
+    needs: speak
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: asr, whisper: small, modes: "off scenario" }
+          - { part: asr, whisper: medium, modes: "off" }
+          - { part: asr, whisper: large-v3-turbo, modes: "off scenario" }
+          - { part: seam, whisper: small, modes: "" }
+    env:
+      WHISPER: ${{ matrix.whisper }}
+      MODES: ${{ matrix.modes }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: System libraries
+        timeout-minutes: 8
+        run: |
+          APT="-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
+          for i in 1 2 3; do
+            sudo apt-get $APT update && sudo apt-get $APT install -y --no-install-recommends libsndfile1 libpulse0 && exit 0
+            sleep 15
+          done
+          exit 1
+      - name: Install tlwu + Hy-MT2 CPU engine
+        run: |
+          pip install -e .
+          pip install -r requirements/requirements-llama-cpu.txt --only-binary=:all:
+          echo "TLWU_MODELS=$HOME/tlwu-models" >> "$GITHUB_ENV"
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/tlwu-models
+          key: ru-meeting-models-v1-${{ matrix.whisper }}-${{ hashFiles('src/system/tinglongwu_setup/manifest.json', 'src/system/tinglongwu_setup/downloader.py') }}
+      - name: Models (Hy-MT2 1.8B + Whisper)
+        run: tlwu-setup --hymt --whisper "$WHISPER" --models-dir "$TLWU_MODELS"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ru-meeting-takes
+          path: takes
+      - name: "#2261 / #2222: per-line ASR + MT"
+        if: matrix.part == 'asr'
+        run: |
+          for T in $TAKES; do
+            for M in $MODES; do
+              python scripts/bench/ru_meeting_ab.py run --data "takes/$T" --out "out/$WHISPER/$M-$T" --hotwords-mode "$M" --whisper "$WHISPER"
+            done
+            python scripts/bench/ru_meeting_ab.py run --data "takes/$T" --out "out/$WHISPER/live-$T" --live-cpu --whisper "$WHISPER"
+          done
+      - name: "#2260: tlwu --file on the joined meeting, seam cut 0 vs 1"
+        if: matrix.part == 'seam'
+        run: |
+          mkdir -p out/seam
+          for T in $TAKES; do
+            for G in 0.2 0.8; do
+              python scripts/bench/ru_meeting_pool.py join --data "takes/$T" --gap "$G" --out "m-$G-$T.wav" --ref "ref-$T.txt"
+              for S in 0 1; do
+                TLWU_SEAM_CUT=$S python -m tinglongwu --file "m-$G-$T.wav" --lang ru --to zh --device cpu --engine hymt \
+                  --model "$WHISPER" --models-dir "$TLWU_MODELS" --builtin-glossary --no-adapt --no-splash \
+                  --record "rec-$G-$S-$T" > /dev/null
+                python scripts/bench/ru_meeting_ab.py breakdown --ref "ref-$T.txt" --hyp "rec-$G-$S-$T/segments.jsonl" --json "out/seam/gap$G-seam$S-$T.json"
+              done
+            done
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: ru-meeting-out-${{ matrix.part }}-${{ matrix.whisper }}
+          path: out/
+          if-no-files-found: warn
+
+  report:
+    needs: measure
+    if: ${{ !cancelled() && needs.measure.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write  # one table comment per ticket (#2261, #2222, #2260), never on a fork PR
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: ru-meeting-out-*
+          path: out
+          merge-multiple: true
+      - name: Tables
+        shell: bash
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          P=scripts/bench/ru_meeting_pool.py
+          mkdir -p md
+          # comma list of the takes that finished; a take counts only when every given pattern (%T = take) exists
+          takes() { local l="" t p ok; for t in $TAKES; do ok=1; for p in "$@"; do [ -s "${p//%T/$t}" ] || ok=0; done; [ $ok = 1 ] && l="$l $t"; done; echo "$l"; }
+          list() { local l="" t; for t in $2; do l="$l,${1//%T/$t}"; done; echo "${l#,}"; }
+          {
+            echo "## Whisper size on the 4-core GitHub CPU, public ru meeting set (#2261)"
+            for V in live off; do
+              G=""
+              for W in small medium large-v3-turbo; do
+                K=$(takes "out/$W/$V-%T/meeting.jsonl"); [ -n "$K" ] && G="$G $W=$(list "out/$W/$V-%T" "$K")"
+              done
+              echo
+              if [ $V = live ]; then echo "### Live CPU settings (beam / threads of live CPU mode on this machine)"; else echo "### Bench settings of #2257 (beam 5)"; fi
+              echo
+              if [ -n "$G" ]; then python "$P" models $G; else echo "no data"; fi
+            done
+            echo
+            echo "RTF = ASR decode time / audio time, measured with no translation running at the same time. The Vulkan iGPU column is not measured here and stays open."
+          } > md/2261.md
+          {
+            echo "## Scenario-term hotwords off vs on, public ru meeting set (#2222)"
+            for W in small large-v3-turbo; do
+              K=$(takes "out/$W/off-%T/meeting.jsonl" "out/$W/scenario-%T/meeting.jsonl")
+              echo; echo "### $W"; echo
+              if [ -n "$K" ]; then python "$P" ab "$(list "out/$W/off-%T" "$K")" "$(list "out/$W/scenario-%T" "$K")"; else echo "no data"; fi
+            done
+            echo
+            echo "Default turns on only if the rule is met for both models."
+          } > md/2222.md
+          {
+            echo "## TLWU_SEAM_CUT 0 vs 1, tlwu --file, Whisper small, public ru meeting set (#2260)"
+            echo
+            G=""
+            for X in 0.2 0.8; do
+              K=$(takes "out/seam/gap$X-seam0-%T.json" "out/seam/gap$X-seam1-%T.json")
+              [ -n "$K" ] && G="$G pause-${X}s:$(list "out/seam/gap$X-seam0-%T.json" "$K"):$(list "out/seam/gap$X-seam1-%T.json" "$K")"
+            done
+            if [ -n "$G" ]; then python "$P" seams $G; else echo "no data"; fi
+            echo
+            echo "File input only: live input stays off by default since #2288 / #2289 and is not judged here."
+          } > md/2260.md
+          for N in 2261 2222 2260; do
+            { echo; echo "Takes asked: $TAKES. Commit $SHA, run: $RUN_URL"; } >> md/$N.md
+            cat md/$N.md >> "$GITHUB_STEP_SUMMARY"
+          done
+          cat md/*.md
+      - name: Post each table on its ticket (open tickets only)
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          for N in 2261 2222 2260; do
+            test -s "md/$N.md" || continue
+            if [ "$(gh api "repos/$R/issues/$N" --jq .state)" = open ]; then
+              gh api -X POST "repos/$R/issues/$N/comments" -F body=@"md/$N.md" > /dev/null
+            fi
+          done
