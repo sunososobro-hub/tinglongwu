@@ -1,0 +1,20 @@
+{"acronym": "KASAN", "set": "core", "en": "Please add KASAN to the debug build."}
+{"acronym": "KCSAN", "set": "core", "en": "The race was found by KCSAN last night."}
+{"acronym": "UBSAN", "set": "core", "en": "We enabled UBSAN in the test kernel."}
+{"acronym": "DFS", "set": "core", "en": "The router must check DFS before it changes the channel."}
+{"acronym": "UAF", "set": "core", "en": "This crash is a UAF in the timer code."}
+{"acronym": "MLO", "set": "core", "en": "The phone connects with MLO on two bands."}
+{"acronym": "WFDMA", "set": "core", "en": "The driver resets WFDMA after the timeout."}
+{"acronym": "DMA", "set": "core", "en": "The buffer is mapped for DMA before the transfer."}
+{"acronym": "IOMMU", "set": "core", "en": "Turn on the IOMMU and run the test again."}
+{"acronym": "OOM", "set": "core", "en": "The process was killed by the OOM handler."}
+{"acronym": "RCU", "set": "core", "en": "The list is protected by RCU on the read side."}
+{"acronym": "NAPI", "set": "core", "en": "The network driver uses NAPI to receive packets."}
+{"acronym": "SKB", "set": "core", "en": "We free the SKB after the packet is sent."}
+{"acronym": "WMM", "set": "core", "en": "Voice traffic gets priority from WMM on this router."}
+{"acronym": "EHT", "set": "core", "en": "The new access point supports EHT rates."}
+{"acronym": "OFDMA", "set": "extra", "en": "The access point schedules users with OFDMA in each frame."}
+{"acronym": "MU-MIMO", "set": "extra", "en": "We tested MU-MIMO with four clients."}
+{"acronym": "SSID", "set": "extra", "en": "Please rename the SSID of the guest network."}
+{"acronym": "BSSID", "set": "extra", "en": "The log shows the BSSID of every access point."}
+{"acronym": "GRO", "set": "extra", "en": "Throughput went up after we enabled GRO on the bridge."}
