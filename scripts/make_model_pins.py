@@ -10,6 +10,7 @@ means upstream changed (or was tampered with).
     python scripts/make_model_pins.py --only whisper-cpp-   # refresh only the keys with this prefix (#1401);
                                                             # every other committed pin is kept byte-for-byte
     python scripts/make_model_pins.py --only piper-de        # the German Piper voice (#2144)
+    python scripts/make_model_pins.py --only whisper-cpp-large-v3-turbo-q   # quantized whisper.cpp files (#2313)
 """
 import argparse
 import json
