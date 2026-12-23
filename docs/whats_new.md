@@ -10,6 +10,9 @@ and a release without it stays a draft.
 - Subtitles appear faster on laptops without an NVIDIA card.
 -->
 
+## v0.5.20
+- Seam cut off by default on the live path.
+
 ## v0.5.19
 - Run the keep-up check when a bigger recognizer is picked.
 - Linux menu says where models were looked for.
