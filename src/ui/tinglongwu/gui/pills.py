@@ -11,9 +11,9 @@ def pill_size(text_w: int, text_h: int, pad_x: int = PAD_X, pad_y: int = PAD_Y, 
     return text_w + 2 * pad_x + tick, text_h + 2 * pad_y
 
 
-def pill_colors(active: bool, hover: bool):
-    """(fill, text, outline) from the v2 palette: active = selected / on, hover lifts the card colour."""
-    v2 = theme.V2
+def pill_colors(active: bool, hover: bool, name=None):
+    """(fill, text, outline) from the v2 palette of the resolved theme: active = selected / on, hover lifts the card."""
+    v2 = theme.v2_palette(name)
     if active:
         return v2["accent"], v2["bg"], v2["accent"]
     return (v2["card_hi"] if hover else v2["card"]), v2["text"], v2["border"]
@@ -24,14 +24,31 @@ def label_text(text: str, on, check: bool = False) -> str:
     return ("✓ " if check and on else "") + text
 
 
+def parent_bg(parent):
+    """Background of `parent` (tk or ttk), so the canvas corners outside the round shape match it (#2321)."""
+    import tkinter as tk
+    from tkinter import ttk
+
+    try:
+        return parent.cget("background")
+    except tk.TclError:
+        pass
+    try:
+        style = parent.cget("style") or parent.winfo_class()
+        return ttk.Style(parent).lookup(style, "background") or theme.v2_palette()["bg"]
+    except tk.TclError:
+        return theme.v2_palette()["bg"]
+
+
 def make_pill(parent, text, command=None, variable=None, bg=None):
-    """A Canvas pill; with a BooleanVar it toggles and shows the tick, otherwise it is a plain button."""
+    """A Canvas pill; with a BooleanVar it toggles and shows the tick, otherwise it is a plain button.
+    It redraws itself when the app switches theme (#2321)."""
     import tkinter as tk
     import tkinter.font as tkfont
 
     fnt = tkfont.Font(family=theme.FONT_FAMILY, size=theme.TYPE["caption"])
     check = variable is not None
-    cv = tk.Canvas(parent, highlightthickness=0, bd=0, bg=bg or theme.V2["bg"], cursor="hand2")
+    cv = tk.Canvas(parent, highlightthickness=0, bd=0, bg=bg or parent_bg(parent), cursor="hand2")
     state = {"hover": False}
 
     def draw(*_):
@@ -40,7 +57,7 @@ def make_pill(parent, text, command=None, variable=None, bg=None):
         w, h = pill_size(max(fnt.measure(shown), fnt.measure("✓ " + text) if check else 0), fnt.metrics("linespace"))
         fill, fg, line = pill_colors(on, state["hover"])
         cv.delete("all")
-        cv.configure(width=w, height=h)
+        cv.configure(width=w, height=h, bg=bg or parent_bg(parent))
         cv.create_polygon(theme.round_rect_points(1, 1, w - 1, h - 1, h // 2), smooth=True, fill=fill, outline=line)
         cv.create_text(w // 2, h // 2, text=shown, fill=fg, font=fnt)
 
@@ -55,6 +72,8 @@ def make_pill(parent, text, command=None, variable=None, bg=None):
     cv.bind("<Leave>", lambda e: (state.update(hover=False), draw()))
     if check:
         variable.trace_add("write", draw)
+    cv.bind("<Destroy>", lambda e: e.widget is cv and off(), add="+")
+    off = theme.on_v2_change(lambda: cv.winfo_exists() and draw())
     draw()
     return cv
 
