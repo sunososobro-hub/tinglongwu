@@ -14,9 +14,11 @@ def test_15_core_acronyms_all_in_the_shipped_map_and_every_sentence_has_only_its
     cases = ev.load_cases()
     core = {c["acronym"] for c in cases if c["set"] == "core"}
     assert len(core) == 15 and {"KASAN", "DFS", "UAF", "MLO", "WFDMA"} <= core  # the ones the issue names
-    assert {c["acronym"] for c in cases} <= set(tts_acronyms.load_map())
+    mapped = [c for c in cases if not c.get("accept")]  # a case with an accepted spoken form is left to the voice
+    assert {c["acronym"] for c in mapped} <= set(tts_acronyms.load_map()) and len(tts_acronyms.load_map()) >= 15
     rx = tts_acronyms.build_regex(tts_acronyms.load_map())
-    assert all(rx.findall(c["en"]) == [c["acronym"]] for c in cases)
+    assert all(rx.findall(c["en"]) == [c["acronym"]] for c in mapped)
+    assert all(rx.findall(c["en"]) == [] for c in cases if c.get("accept"))
 
 
 def test_judge():
@@ -26,6 +28,16 @@ def test_judge():
     assert ev.judge("MU-MIMO", "tested MU MIMO with") == "spelled"
     assert ev.judge("KASAN", "add Casin to") == ev.judge("KASAN", "") == "miss"
     assert ev.judge("DMA", "the WFDMA block") == "miss"  # inside another word
+
+
+def test_judge_accepts_the_spoken_form_of_a_case():
+    """#2073: NAPI is said "nappy"; the map leaves it alone and the case accepts that reading."""
+    napi = next(c for c in ev.load_cases() if c["acronym"] == "NAPI")
+    assert ev.judge("NAPI", "The network driver uses Nappy to receive packets.", napi["accept"]) == "exact"
+    assert ev.judge("NAPI", "uses Nappy to", ()) == "miss"
+    assert ev.judge("NAPI", "uses NIPI to", napi["accept"]) == "miss"
+    from tinglongwu.reverse import tts_acronyms as ta
+    assert "NAPI" not in ta.load_map() and ta.respell("uses NAPI to") == "uses NAPI to"
 
 
 def test_main_counts_core_only_and_turns_the_map_off_for_the_control(tmp_path, monkeypatch, capsys):
@@ -45,7 +57,7 @@ def test_main_counts_core_only_and_turns_the_map_off_for_the_control(tmp_path, m
     assert ev.main(["--out", str(out)], (speak, hear, lambda: closed.append(1))) == 0
     md = out.read_text("utf-8")
     assert closed == [1] and len(sent) == 60
-    assert "kay-ay-san" in sent[0][1] and "KASAN" in sent[40][1]
+    assert "kay-san" in sent[0][1] and "KASAN" in sent[40][1]
     assert "- try_text voice 4 (bm_george): core exact 15/15 (needs 14: met), 0 more spelled apart; extra exact 5/5" in md
     assert "- app default voice 0 (am_michael): core exact 13/15 (needs 14: not met)" in md
     assert "| KASAN | core | exact | miss: `a / 'b' @c` | exact |" in md

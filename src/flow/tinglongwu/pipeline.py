@@ -152,6 +152,20 @@ def sink_shows_source(sink) -> bool:
     return getattr(type(sink), "write_source", Sink.write_source) is not Sink.write_source
 
 
+
+def la_commit_miss(got, asr, from_carry: bool, joined: bool) -> str:
+    """#2126 diagnosis: why a final ASR call under TLWU_LA_COMMIT=1 decoded without a committed prefix."""
+    if from_carry:
+        return "carry"  # the undecoded tail of a budget-cut segment
+    if joined:
+        return "catch-up"  # several queued segments joined into one call
+    if not got:
+        return "no-agree"  # no two consecutive partials of this segment agreed on a word
+    if not getattr(asr, "supports_prefix", False):
+        return "no-prefix-support"
+    return "lang"  # the model is locked to another language than the partials
+
+
 def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
         translator: Translator | None, sink: Sink, tgt: str = "zh",
         merger: SentenceMerger | None = None, audio_clock: bool = False, draft=None,
@@ -598,6 +612,9 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                     and getattr(cur, "lang", None) in (None, got[1]) else None
                 if prefix:
                     say(f"latency: la-commit {len(prefix)} chars forced")
+                elif draft is not None and getattr(draft, "commit", None) is not None:  # #2126 diagnosis: why not
+                    say(f"latency: la-commit none: {la_commit_miss(got, cur, from_carry, join_start[0] is not None)}"
+                        f" ({getattr(draft, 'last_partials', 0)} partials)")
                 try:
                     t = cur.transcribe(seg, prefix=prefix) if prefix else cur.transcribe(seg)
                 finally:
@@ -670,6 +687,9 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
         asr_over.set()
         mtq.put(_DONE)
         if draft is not None:
+            join = getattr(draft, "join", None)
+            if callable(join):  # #2126: never exit with the draft thread inside a CTranslate2 call (exit code 134)
+                join()
             draft.renderer.clear()
         source.close()  # releases the capture device (mic indicator off)
         producer.join(timeout=1.0)

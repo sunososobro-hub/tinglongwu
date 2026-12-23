@@ -28,6 +28,13 @@ BRIDGE_S = 3.0
 QUIET_SEARCH_S = 1.5
 QUIET_FRAME_S = 0.03
 SEAM_CUT_ENV = "TLWU_SEAM_CUT"
+# #2319 (spike, off by default): with TLWU_SPEC_ASR=1 the consumer may start recognizing during the pause. The
+# segmenter announces a tentative segment (on_tentative) at the first step that sees at least TENTATIVE_S of silence
+# after the speech, at most once per pause; the real cut later reports the same epoch and speech end
+# (last_speech_end) when the speaker really stopped, so the consumer can match the two. The tentative audio ends at
+# the buffer end (up to `overlap` after the speech), the real cut `overlap` after it: only trailing silence differs.
+SPEC_ASR_ENV = "TLWU_SPEC_ASR"
+TENTATIVE_S = 0.25
 
 
 def silero_vad(audio: np.ndarray, pad_ms: int = 400) -> list[tuple[int, int]]:
@@ -81,13 +88,23 @@ class Segmenter:
         self.quiet_max = QUIET_MAX
         self._quiet: float | None = None  # silence (s) after the newest segment's speech; None = speech / none yet
         self.bridge = int(BRIDGE_S * SR)
+        # #2319: on_tentative(audio, epoch, speech_end) during a pause (see SPEC_ASR_ENV); speech_end is the absolute
+        # input sample where the speech ends. last_speech_end: the same for the segment just yielded at a pause cut
+        # (None after a forced cut or the end-of-input flush).
+        self.on_tentative: Callable[[np.ndarray, int, int], None] | None = None
+        self.tentative_after = int(TENTATIVE_S * SR)
+        self.last_speech_end: int | None = None
+        self._pos = 0  # input samples read so far (the buffer ends here)
+        self._told: tuple[int, int] | None = None  # (epoch, speech_end) already announced
         self._lead: int | None = None  # #1252: buffer index where the audio no segment holds yet starts (after a cut)
 
     def segments(self, frames: Iterable[np.ndarray]) -> Iterator[np.ndarray]:
         buf, since, fresh = np.zeros(0, np.float32), 0, 0
         self._quiet, self._lead = None, None
+        self._pos, self._told = 0, None
         for f in frames:
             buf = np.concatenate([buf, f])
+            self._pos += len(f)
             since += len(f)
             fresh += len(f)
             if since < self.step:
@@ -106,6 +123,7 @@ class Segmenter:
                 fresh = 0
         self.live = None
         self.last_forced, self.last_pause, self.last_trail = False, 0.0, 0
+        self.last_speech_end = None
         tail = self._flush(buf, fresh)
         if tail is not None:
             yield tail
@@ -127,6 +145,7 @@ class Segmenter:
         s, e = spans[0][0], spans[-1][1]
         if len(buf) - e >= self.min_sil:  # pause after speech: cut here
             self.last_forced, self.last_pause = False, (len(buf) - e) / SR + self.pad
+            self.last_speech_end = self._pos - (len(buf) - e)
             self._quiet = self.last_pause
             end = min(len(buf), e + self.ov)
             self.last_trail = len(buf) - end
@@ -138,6 +157,7 @@ class Segmenter:
             # #716: speech that already ended inside the cut (silence shorter than min_silence) reports that silence
             gap = len(buf) - e
             self.last_forced, self.last_pause = True, (gap / SR + self.pad if gap > 0 else 0.0)
+            self.last_speech_end = None
             self._quiet = self.last_pause if gap > 0 else None
             if self.seam_cut:  # #2251: split between words, nothing re-sent
                 cut = quiet_point(buf, start + self.chunk // 2, len(buf))
@@ -153,11 +173,20 @@ class Segmenter:
             return buf[start:], tail
         self._quiet = None  # speech since the newest segment
         start = self._start(max(0, s - self.ov))
+        if self.on_tentative is not None and len(buf) - e >= self.tentative_after:
+            self._tentative(buf[start: min(len(buf), e + self.ov)], self._pos - (len(buf) - e))
         keep = buf[start:]  # drop leading silence (#1252: never audio after the previous segment's end)
         if self._lead is not None:
             self._lead -= start  # 0 when the kept audio starts at the previous segment's end
         self.live = (self.epoch, keep[-self.chunk:])
         return None, keep
+
+    def _tentative(self, audio: np.ndarray, speech_end: int) -> None:
+        """#2319: announce the segment a pause cut would yield now, once per (epoch, speech end)."""
+        key = (self.epoch, speech_end)
+        if key != self._told:
+            self._told = key
+            self.on_tentative(audio, *key)
 
     def _drop_long_bridge(self, spans, n: int) -> None:
         """#1252: a silence after the previous segment longer than BRIDGE_S (up to the next speech, or the buffer end
