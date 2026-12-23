@@ -129,6 +129,8 @@ def test_paced_speak_record_matches_stopwatch(monkeypatch, clip):
     assert r["total_first_audio"] == pytest.approx(r["total"] + r["tts_first_audio"], abs=0.003)
     assert all(round(r[k], 3) == r[k] for k in want)
     assert r["lang"] == "en" and r["text"] == "Hello friend."
+    # #2083 live check: the source line and the first audio's clock time (same perf_counter clock as the stopwatch)
+    assert r["source"] == "你好朋友" and r["first_audio_at"] == pytest.approx(w["push"], abs=TOL)
     # real time: the record can only exist after the clip was (nearly) played
     assert time.perf_counter() - w["start"] >= SPEECH_S + 0.5
 
