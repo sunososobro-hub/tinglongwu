@@ -32,7 +32,7 @@ def gui(tmp_path, monkeypatch):
 
 def test_toolbar_widgets_share_one_parent_row(gui):
     a = gui
-    widgets = [a.btn_pair, a.scene_combo, a.lbl_offline, a.btn_font_down, a.btn_font_up, a.btn_settings]
+    widgets = [a.btn_pair, a.scene_combo, a.badge, a.font_frame, a.btn_settings]
     assert all(w.master is a.toolbar for w in widgets)
     assert all(w.master is a.btn_pair for w in (a.btn_src, a.btn_swap, a.btn_tgt))  # #2326: one framed control
     assert all(w.winfo_ismapped() for w in widgets + [a.btn_src, a.btn_swap, a.btn_tgt])
@@ -112,3 +112,43 @@ def test_pair_control_not_clipped_at_common_widths(gui, monkeypatch, ui, width):
         assert w.winfo_reqwidth() <= w.winfo_width() + 1, (ui, width, w)
     assert a.btn_pair.winfo_rootx() + a.btn_pair.winfo_width() <= a.root.winfo_rootx() + a.root.winfo_width()
     assert a.toolbar.winfo_reqwidth() <= max(560, width) and a.toolbar.winfo_reqwidth() <= 560 or width > 560
+
+
+def test_font_buttons_share_one_frame_and_badge_dot_follows_status(gui):
+    """#2327: A- / A+ in one frame; the badge dot is `success` when ready, `text_muted` for any other status."""
+    a = gui
+    assert a.btn_font_down.master is a.font_frame and a.btn_font_up.master is a.font_frame
+    assert str(a.badge_dot.cget("foreground")) == a.pal["ok"]
+    a._status_text("Loading speech model, please wait")
+    a.root.update()
+    assert str(a.badge_dot.cget("foreground")) == a.pal["muted"] and "Loadin" in a.lbl_offline.cget("text")
+    a.set_status("gui_ready")
+    a.root.update()
+    assert str(a.badge_dot.cget("foreground")) == a.pal["ok"]
+
+
+def test_version_stands_after_the_name_in_muted_text(gui):
+    from tinglongwu import __version__
+
+    a = gui
+    labels = [w for w in a.menubar_row.winfo_children() if w.winfo_class() == "TLabel"]
+    assert [w.cget("text") for w in labels][0] == "tinglongwu"
+    ver = labels[1]
+    assert __version__ in ver.cget("text") and str(ver.cget("foreground")) == a.pal["muted"]
+
+
+@pytest.mark.parametrize("ui", ["en", "ru", "zh-TW", "ja"])
+@pytest.mark.parametrize("width", [560, 900, 1366, 1920])
+def test_right_side_not_clipped_at_common_widths(gui, monkeypatch, ui, width):
+    from tinglongwu import i18n
+
+    a = gui
+    monkeypatch.setattr(i18n, "_override", ui)
+    a.root.geometry(f"{width}x700")
+    for _ in range(6):
+        a.root.update()
+    for w in (a.font_frame, a.btn_font_down, a.btn_font_up, a.badge, a.badge_dot, a.btn_settings):
+        assert w.winfo_ismapped() and w.winfo_reqwidth() <= w.winfo_width() + 1, (ui, width, w)
+    assert a.badge.winfo_rootx() + a.badge.winfo_width() <= a.btn_font_down.winfo_rootx() + 2  # the badge ends before A-
+    if width <= 560:
+        assert a.toolbar.winfo_reqwidth() <= 560
