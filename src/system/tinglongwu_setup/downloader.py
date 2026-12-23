@@ -183,6 +183,9 @@ def get_whisper(man, mdir, size):
 WHISPER_CPP_DIR = "whisper-cpp"  # keep in sync with tinglongwu.asr_vulkan.MODEL_DIR (setup does not import tinglongwu)
 WHISPER_CPP_REPO = "ggerganov/whisper.cpp"  # MIT; ggml-<size>.bin conversions of the OpenAI Whisper weights
 WHISPER_CPP_SIZES = ["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"]
+# #2313: quantized files for benchmarks / opt-in use only. Never in models.WHISPER_SIZES, asr_vulkan.installed_sizes or the GUI.
+WHISPER_CPP_QUANT = ["large-v3-turbo-q5_0", "large-v3-turbo-q8_0", "medium-q5_0"]
+WHISPER_CPP_SIZES += WHISPER_CPP_QUANT
 
 
 def whisper_cpp_file(size: str) -> str:

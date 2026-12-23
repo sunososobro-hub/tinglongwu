@@ -109,3 +109,36 @@ def test_whisper_cpp_without_a_committed_pin_refuses_to_download(tmp_path, monke
 def test_whisper_cpp_model_dir_matches_asr_vulkan():
     assert dl.WHISPER_CPP_DIR == av.MODEL_DIR
     assert dl.whisper_cpp_file("small") == "ggml-small.bin"
+
+
+QUANT = ["large-v3-turbo-q5_0", "large-v3-turbo-q8_0", "medium-q5_0"]  # #2313
+
+
+def test_quantized_names_are_accepted_but_never_picked_automatically(tmp_path):  # #2313
+    from tinglongwu import models
+
+    for q in QUANT:
+        assert q in dl.WHISPER_CPP_SIZES
+        assert dl.whisper_cpp_file(q) == f"ggml-{q}.bin"
+    assert models.WHISPER_SIZES == ["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"]
+    d = tmp_path / av.MODEL_DIR
+    d.mkdir()
+    for q in QUANT:
+        (d / f"ggml-{q}.bin").write_bytes(b"x")
+    assert av.installed_sizes(tmp_path) == []  # quantized files are not offered as sizes
+
+
+@pytest.mark.parametrize("name", QUANT)
+def test_quantized_download_lands_in_whisper_cpp_dir_and_wrong_checksum_is_refused(tmp_path, monkeypatch, net, name):
+    fname = f"ggml-{name}.bin"
+    pins = {"models": {f"whisper-cpp-{name}": {"repo": dl.WHISPER_CPP_REPO, "revision": REV,
+                                              "files": {fname: hashlib.sha256(BODY).hexdigest()}}}, "argos": {}}
+    monkeypatch.setattr(dl, "load_pins", lambda: pins)
+    models = tmp_path / "models"
+    assert dl.main(["--whisper-cpp", name, "--models-dir", str(models)]) == 0
+    assert (models / av.MODEL_DIR / fname).read_bytes() == BODY
+    bad = tmp_path / "bad"
+    net["served"] = BODY[:-1] + b"X"
+    with pytest.raises(ValueError):
+        dl.main(["--whisper-cpp", name, "--models-dir", str(bad)])
+    assert not (bad / av.MODEL_DIR / fname).exists()
