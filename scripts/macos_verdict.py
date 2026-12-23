@@ -17,7 +17,8 @@ tag does not move for that release (#1596 per-platform lanes); `macos-verdict` m
     python scripts/macos_verdict.py                     live: this run's jobs via `gh api` (GH_TOKEN, actions: read)
     python scripts/macos_verdict.py --jobs JOBS.json    dry run on a saved `.../jobs` response
     python scripts/macos_verdict.py --rerun RUN_ID      macos-rerun.yml: re-run the failed jobs of a completed run
-                                                        when its only failure is a never-acquired macOS job
+                                                        when its only failure is a never-acquired macOS job; else
+                                                        the newest older such run of the branch (#2249 r2)
 
 #2167 r2: job-level `continue-on-error` does not cover a job GitHub cancels before it starts (run 46965735046
 concluded `failure` with `macos` cancelled / no runner while `macos-verdict` passed). So `macos-rerun.yml`
@@ -110,6 +111,26 @@ def newer_run_active(others: list[dict], run_id: str | int) -> bool:
     return any(int(r.get("id", 0)) > int(run_id) and r.get("status") != "completed" for r in others)
 
 
+SWEEP_N = 5   # #2249 r2: older red runs of the workflow on the branch checked per trigger (dev runs: a few per hour)
+
+
+def older_rerun(run_id: str | int, others: list[dict], jobs_of, max_check: int = SWEEP_N) -> tuple[dict | None, str]:
+    """#2249 r2: (older run to re-run or None, reason). A run left red because a newer run was still active when it
+    completed is never looked at again by its own trigger, so every later completion of the workflow on the branch
+    re-checks the older runs: when no run is active, the newest older run whose only failure is a never-acquired macOS
+    job is re-run, one per trigger (two re-runs would cancel each other in the concurrency group); its completion
+    triggers the next check. `jobs_of(run)` returns the jobs of that run's newest attempt."""
+    if any(r.get("status") != "completed" for r in others if int(r.get("id", 0)) != int(run_id)):
+        return None, "a run of this workflow is still active: older runs are checked when it completes"
+    older = sorted((r for r in others if int(r.get("id", 0)) < int(run_id) and r.get("status") == "completed"
+                    and r.get("conclusion") == "failure"), key=lambda r: -int(r["id"]))[:max_check]
+    for r in older:
+        go, reason = rerun_decision(r, jobs_of(r), newer_run=False)
+        if go:
+            return r, f"older run {r['id']}: {reason}"
+    return None, "no older run is red only for a never-acquired macOS job"
+
+
 def _gh(*args: str) -> str:
     return subprocess.run(["gh", "api", *args], check=True, capture_output=True, text=True).stdout
 
@@ -121,13 +142,23 @@ def live_rerun(run_id: str) -> tuple[int, list[str]]:
     jobs = json.loads(_gh(f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")).get("jobs", [])
     others = json.loads(_gh("-X", "GET", f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs",
                             "-f", f"branch={run.get('head_branch') or ''}", "-f", f"event={run.get('event') or ''}",
-                            "-f", "per_page=5")).get("workflow_runs", [])
+                            "-f", f"per_page={SWEEP_N + 5}")).get("workflow_runs", [])
     newer = newer_run_active(others, run_id)
     go, reason = rerun_decision(run, jobs, newer)
-    line = f"{run.get('name')} run {run_id}: {reason}"
+    lines = [f"{run.get('name')} run {run_id}: {reason}"]
     if go:
         _gh("-X", "POST", f"repos/{repo}/actions/runs/{run_id}/rerun-failed-jobs")
-    return 0, [line]
+        return 0, lines
+
+    def jobs_of(r: dict) -> list[dict]:
+        url = f"repos/{repo}/actions/runs/{r['id']}/attempts/{r.get('run_attempt') or 1}/jobs?per_page=100"
+        return json.loads(_gh(url)).get("jobs", [])
+
+    old, why = older_rerun(run_id, others, jobs_of)
+    lines.append(f"{run.get('name')}: {why}")
+    if old is not None:
+        _gh("-X", "POST", f"repos/{repo}/actions/runs/{old['id']}/rerun-failed-jobs")
+    return 0, lines
 
 
 REREADS = 6        # #2284: the jobs API can lag a finished job; re-read up to 6 times
