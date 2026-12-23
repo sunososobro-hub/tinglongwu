@@ -42,9 +42,42 @@ ACCENT_HOVER = "#4a70ee"  # #2183: the primary Start button under the pointer
 # #455: control-bar status dot: idle / models loading / listening (fully offline) / stopped on an error
 DOT = {"idle": "#8a8a8a", "loading": "#e0a000", "on": "#2ea043", "error": "#d0453a"}
 
-# #2212 (GUI v2, owner-approved look): flat dark card layout; the sidebar uses it first, later PRs move the other pages over
-V2 = {"bg": "#0a1020", "sidebar": "#0d1526", "card": "#111a2e", "card_hi": "#16233f", "border": "#1d2a47",
-      "text": "#e8eefc", "muted": "#8fa0c4", "accent": "#4aa3ff", "primary": "#2f7fe6"}
+# #2212 (GUI v2, owner-approved look): flat card layout, same names in both themes (#2321). `V2` stays the dark set
+# (the sidebar reads it directly); pills, key hints and the history page ask `v2_palette()` for the resolved theme.
+V2_SETS = {
+    "dark": {"bg": "#0a1020", "sidebar": "#0d1526", "card": "#111a2e", "card_hi": "#16233f", "border": "#1d2a47",
+             "text": "#e8eefc", "muted": "#8fa0c4", "accent": "#4aa3ff", "primary": "#2f7fe6"},
+    "light": {"bg": "#ffffff", "sidebar": "#eef1f8", "card": "#eef1f8", "card_hi": "#dfe6f6", "border": "#c4cde4",
+              "text": "#1d2447", "muted": "#4a5280", "accent": "#1f5fd0", "primary": "#2f7fe6"},
+}
+V2 = V2_SETS["dark"]
+_v2_state = {"name": "dark", "listeners": []}
+
+
+def v2_palette(name=None):
+    """The v2 colour set for `name` ('dark' / 'light'), or for the theme the app resolved last (default dark)."""
+    return V2_SETS["light" if (name or _v2_state["name"]) == "light" else "dark"]
+
+
+def set_v2_theme(name):
+    """The app calls this when the resolved theme changes; every registered redraw callback runs once if it did."""
+    name = "light" if name == "light" else "dark"
+    if name == _v2_state["name"]:
+        return
+    _v2_state["name"] = name
+    for fn in list(_v2_state["listeners"]):
+        try:
+            fn()
+        except Exception:  # noqa: BLE001 - a destroyed widget must not stop the others
+            pass
+
+
+def on_v2_change(fn):
+    """Call `fn()` after a theme switch; returns a function that removes it (call it when the widget is destroyed)."""
+    _v2_state["listeners"].append(fn)
+    return lambda: fn in _v2_state["listeners"] and _v2_state["listeners"].remove(fn)
+
+
 V2_ICONS = ("#4aa3ff", "#3ecf8e", "#f0a64a", "#c78bff", "#ff7a90")  # round history-card icons
 V2_RADIUS = 10  # px, Canvas smooth-polygon corners (no gradients / glass / glow)
 BRAND = ("聽攏有", "TingLongWu")  # name per #1020 (a test forbids 聽龍); issue #2212 wrote 聽龍

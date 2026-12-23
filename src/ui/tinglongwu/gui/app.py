@@ -81,7 +81,7 @@ MAIN_W, MAIN_H, MAIN_MIN_W, MAIN_MIN_H = 560, 640, 380, 480  # #2183: 460 squeez
 # #1644: "latest" = the newest finished line from the other side (brighter, so the eye lands on it first)
 # #1662 Linear-style palette: window / transcript backgrounds differ slightly, 1 px separators, muted secondary text,
 # bright primary text and ONE accent (the existing blue); warn / err are the only other colours
-from .theme import (resolve_theme, BG, BUBBLE, DOT, FG_DRAFT, FG_FINAL, FG_SRC, GRIP, GRIP_HOVER, NOTES, PAL,  # noqa: E402
+from .theme import (resolve_theme, set_v2_theme, BG, BUBBLE, DOT, FG_DRAFT, FG_FINAL, FG_SRC, GRIP, GRIP_HOVER, NOTES, PAL,  # noqa: E402
                     SIDE_ACTIVE_FG, WARNING_LIGHT, BAR_BTN, BAR_BTN_ACTIVE, FONT_FAMILY, bump, font as tfont, small_size,
                     ACCENT_HOVER, V2, V2_RADIUS, BRAND, round_rect_points)
 # settings-panel sidebar: dragon logo on a lapis-blue -> lavender gradient (mascot palette), nav drawn on the canvas
@@ -733,6 +733,7 @@ class App(GpuOfferMixin, UpdateMixin):
                            lambda e: self.root.after_idle(self._retint) if e.widget is self.root else None, add="+")
         if getattr(self, "side", None) is not None:
             self._draw_sidebar()
+        set_v2_theme(name)  # #2321: pills, key hints and the history page redraw in the new theme
 
     def _style_start(self, st):
         """#2183: the one primary action, solid accent in both themes."""
