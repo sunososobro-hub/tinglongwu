@@ -1,0 +1,104 @@
+name: eval-silence-floor
+# #1608: SILENCE_RMS -60 vs -80 dBFS (#1326) on quiet speech, room noise / fan hum and instrumental music, with the
+# shipped Whisper sizes on GitHub-hosted CPU runners (the cloud agent sandbox cannot reach the model host).
+# scripts/bench/silence_floor_ab.py has the sets; all clips are public, pinned by sha256 and downloaded at run time.
+# Report-only: it never fails on a number. The `post` job puts the tables on #1608, because agents cannot read
+# artifacts; it is skipped for forks and is the only job with a write permission.
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - .github/workflows/eval-silence-floor.yml
+      - scripts/bench/silence_floor_ab.py
+      - scripts/bench/fetch_nonspeech.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-silence-floor-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TLWU_NO_UPDATE: "1"
+  PYTHONUTF8: "1"
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        whisper: [small, large-v3-turbo]  # the CPU and the GPU default
+    env:
+      WHISPER: ${{ matrix.whisper }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: System libraries
+        timeout-minutes: 8
+        run: |
+          APT="-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
+          for i in 1 2 3; do
+            sudo apt-get $APT update && sudo apt-get $APT install -y --no-install-recommends libsndfile1 libpulse0 && exit 0
+            sleep 15
+          done
+          exit 1
+      - name: Install tlwu
+        run: |
+          pip install -e .
+          echo "TLWU_MODELS=$HOME/tlwu-models" >> "$GITHUB_ENV"
+          echo "DATA=$HOME/silence-floor" >> "$GITHUB_ENV"
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/tlwu-models
+            ~/silence-floor
+          key: eval-silence-floor-v1-${{ matrix.whisper }}-${{ hashFiles('src/system/tinglongwu_setup/manifest.json', 'src/system/tinglongwu_setup/downloader.py', 'eval/matrix_pins.json', 'scripts/bench/make_ci_smoke.py', 'scripts/bench/fetch_nonspeech.py') }}
+      - name: Whisper + pinned public clips (FLEURS ru, MS-SNSD noise, librosa example music)
+        run: |
+          tlwu-setup --whisper "$WHISPER" --models-dir "$TLWU_MODELS"
+          # run 51333678094 failed on one HTTP 504 from huggingface.co: retry (a sha256 mismatch fails every try)
+          for i in 1 2 3 4; do
+            { [ -f "$DATA/manifest.jsonl" ] || python scripts/bench/make_ci_smoke.py --pins eval/matrix_pins.json --out "$DATA"; } \
+              && python scripts/bench/fetch_nonspeech.py --out "$DATA" && exit 0
+            sleep $((i * 20))
+          done
+          exit 1
+      - name: A/B (CPU)
+        run: |
+          python scripts/bench/silence_floor_ab.py --data "$DATA" --model "$WHISPER" --device cpu --out "table-$WHISPER.md"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: silence-floor-${{ matrix.whisper }}
+          path: table-${{ matrix.whisper }}.md
+
+  post:
+    needs: run
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: silence-floor-*
+          merge-multiple: true
+          path: tables
+      - name: Post the tables on #1608
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          ls tables/table-*.md >/dev/null 2>&1 || { echo "no table was produced: $RUN" >&2; exit 1; }
+          for f in tables/table-*.md; do cat "$f"; echo; done > body.md
+          echo "run: $RUN" >> body.md
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/1608/comments" -F body=@body.md > /dev/null
