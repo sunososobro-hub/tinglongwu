@@ -165,24 +165,74 @@ def pick_asr(tier: Tier, models_dir, *, make_asr=None, clip=None, installed=None
     return m, rtf, f"speech model {m}: {rtf:.2f}x real time ({ok})"
 
 
-def check_model(size: str, models_dir, *, make_asr=None, clip=None, clock=None, installed=None) -> tuple[str, float | None]:
+def _vulkan_asr(models_dir, size: str):
+    from .asr_vulkan import WhisperCppVulkanRecognizer
+
+    return WhisperCppVulkanRecognizer(Path(models_dir), size, "en").transcribe
+
+
+def _use_vulkan(size: str, models_dir, *, env=None, cuda=None, vulkan=None, ready=None, allowed=None) -> bool:
+    """#2316: would a live session with `size` run it on whisper.cpp Vulkan? Same rule as cli.live_recognizer:
+    no CUDA, a Vulkan pack + device, the ggml file on disk and the CPU-vs-Vulkan check not preferring the CPU.
+    TLWU_DEVICE=cpu forces the CPU. Never raises (any doubt = CPU, as today)."""
+    import os
+
+    env = os.environ if env is None else env
+    try:
+        if (env.get("TLWU_DEVICE") or "").strip().lower() == "cpu":
+            return False
+        if cuda is None:
+            from .device import resolve_device
+
+            cuda = lambda: resolve_device("auto", warn=lambda _m: None) == "cuda"  # noqa: E731
+        if cuda():
+            return False
+        from . import asr_vulkan, mt_backend, vulkan_probe
+
+        vulkan = vulkan or mt_backend.vulkan_available
+        ready = ready or asr_vulkan.vulkan_ready
+        allowed = allowed or (lambda: vulkan_probe.vulkan_allowed(env))
+        return bool(vulkan()) and bool(ready(Path(models_dir), size)) and bool(allowed())
+    except Exception:  # noqa: BLE001 - a probe that cannot decide keeps the CPU check
+        _diag.swallowed(__name__)
+        return False
+
+
+def check_model(size: str, models_dir, *, make_asr=None, clip=None, clock=None, installed=None,
+                make_vulkan=None, use_vulkan=None) -> tuple[str, float | None]:
     """(verdict, RTF) for one Whisper `size` on the bundled clip (#2271). Verdicts: `keeps-up` (RTF <=
     ASR_CPU_MAX_RTF), `borderline` (<= 1.0, real time), `too-slow` (above), `not-installed` (model folder missing,
-    nothing timed, RTF None). A clip or model that cannot be read or loaded is also `not-installed`."""
+    nothing timed, RTF None). A clip or model that cannot be read or loaded is also `not-installed`.
+    #2316: times the engine a live session would use: whisper.cpp on Vulkan (warmed up first) when `_use_vulkan`,
+    else the CPU engine (`make_asr`). A ggml-only size counts as installed when Vulkan is used; a Vulkan load
+    failure falls back to the CPU engine when that model is installed, else `not-installed`."""
     if installed is None:
         from .models import whisper_installed
 
         installed = whisper_installed(Path(models_dir))
-    if size not in installed:
+    vk = use_vulkan(size, models_dir) if use_vulkan is not None else _use_vulkan(size, models_dir)
+    cpu_ok = size in installed
+    if not vk and not cpu_ok:
         return "not-installed", None
     audio = _load_clip(CLIP if clip is None else clip)
     if audio is None:
         return "not-installed", None
-    try:
-        rtf = time_asr((make_asr or _whisper_cpu)(models_dir, size), audio, clock=clock)
-    except Exception:  # noqa: BLE001 - a model that does not load cannot be judged
-        _diag.swallowed(__name__)
-        return "not-installed", None
+    rtf = None
+    if vk:
+        try:
+            transcribe = (make_vulkan or _vulkan_asr)(models_dir, size)
+            transcribe(audio[:16000])  # warm-up: the first Vulkan decode also builds shaders
+            rtf = time_asr(transcribe, audio, clock=clock)
+        except Exception:  # noqa: BLE001 - Vulkan did not load: judge the CPU engine if that model is installed
+            _diag.swallowed(__name__)
+    if rtf is None:
+        if not cpu_ok:
+            return "not-installed", None
+        try:
+            rtf = time_asr((make_asr or _whisper_cpu)(models_dir, size), audio, clock=clock)
+        except Exception:  # noqa: BLE001 - a model that does not load cannot be judged
+            _diag.swallowed(__name__)
+            return "not-installed", None
     if rtf <= ASR_CPU_MAX_RTF:
         return "keeps-up", rtf
     return ("borderline" if rtf <= 1.0 else "too-slow"), rtf
