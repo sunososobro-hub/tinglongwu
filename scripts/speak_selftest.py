@@ -45,6 +45,84 @@ CABLE_IN, CABLE_OUT = "CABLE Input", "CABLE Output"
 LINUX_MIC = "tlwu_mic"  # Linux: the pipeline creates tlwu_sink + tlwu_mic itself (vmic.py); we record tlwu_mic
 
 
+# #24 --original-voice N check (report-only in audio-routing.yml until a baseline exists): how loud the source clip
+# is in the recording, measured per window by least squares against the aligned clip (the TTS voice is uncorrelated
+# with it, so it adds noise, not bias). The mixed-in clip is then subtracted so TTS completeness is scored alone.
+MIX_SR = 16000
+MIX_WIN_S = 1.0            # gain is estimated per window, so clock drift between clip pacing and the cable is local
+MIX_LOCAL_LAG_S = 0.02     # per-window lag search around the global lag (clock drift: ~2 ms per 20 s at 100 ppm)
+MIX_MAX_LAG_S = (-2.0, 15.0)  # global lag search range (recording starts at "listening", the clip a bit later)
+MIX_REL_TOL = 0.4          # PASS if the median gain is within +-40 % of N/100 (initial, report-only)
+MIX_OFF_MAX_GAIN = 0.05    # --original-voice 0: the clip must not be in the recording above this gain
+MIX_CLIP_BLOCK_S = 0.1     # the real mic delivers 100 ms blocks (_soundcard.BLOCK); 0.5 s blocks overflow the
+                           # 0.3 s MicMix backlog and would drop clip audio that a real mic never loses
+
+
+def _to_mix_sr(x: np.ndarray, sr: int) -> np.ndarray:
+    from tinglongwu.reverse.logic import resample
+
+    return np.asarray(resample(np.asarray(x, np.float32).reshape(-1), int(sr), MIX_SR), np.float64)
+
+
+def _xcorr(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """c[k] = sum_t a[t + k] * b[t] for k in [-(len(b) - 1), len(a) - 1], returned with index k + len(b) - 1."""
+    n = len(a) + len(b) - 1
+    nf = 1 << max(1, (n - 1).bit_length())
+    c = np.fft.irfft(np.fft.rfft(a, nf) * np.conj(np.fft.rfft(b, nf)), nf)
+    return np.concatenate([c[nf - len(b) + 1:], c[:len(a)]])
+
+
+def mix_presence(rec: np.ndarray, rec_sr: int, clip: np.ndarray, clip_sr: int) -> dict:
+    """#24: the median least-squares gain of the clip in the recording over the clip's voiced windows, plus the
+    recording with that clip removed (`residual`, MIX_SR). gain ~ N/100 when the clip was mixed in at N %."""
+    r, c = _to_mix_sr(rec, rec_sr), _to_mix_sr(clip, clip_sr)
+    out = {"gain": 0.0, "lag_s": None, "windows": 0, "residual": r.astype(np.float32)}
+    if len(r) < MIX_SR or len(c) < MIX_SR:
+        return out
+    xc = _xcorr(r, c)
+    lags = np.arange(-(len(c) - 1), len(r))
+    ok = (lags >= MIX_MAX_LAG_S[0] * MIX_SR) & (lags <= MIX_MAX_LAG_S[1] * MIX_SR)
+    if not ok.any():
+        return out
+    lag0 = int(lags[ok][np.argmax(np.abs(xc[ok]))])
+    win, loc = int(MIX_WIN_S * MIX_SR), int(MIX_LOCAL_LAG_S * MIX_SR)
+    thr = (10 ** (SPEECH_DBFS / 20)) ** 2
+    res, gains = r.copy(), []
+    for s in range(0, len(c) - win + 1, win):
+        cw = c[s:s + win]
+        e = float(cw @ cw)
+        if e / win < thr:  # silence in the clip says nothing about the gain
+            continue
+        best = None
+        for k in range(lag0 - loc, lag0 + loc + 1):
+            a0 = s + k
+            if a0 < 0 or a0 + win > len(r):
+                continue
+            g = float(r[a0:a0 + win] @ cw) / e
+            if best is None or abs(g) > abs(best[0]):
+                best = (g, a0)
+        if best is None:
+            continue
+        gains.append(best[0])
+        res[best[1]:best[1] + win] -= best[0] * cw
+    if gains:
+        out.update(gain=round(float(np.median(gains)), 3), lag_s=round(lag0 / MIX_SR, 3), windows=len(gains),
+                   residual=res.astype(np.float32))
+    return out
+
+
+def mix_verdict(percent: int, gain: float, windows: int) -> list[str]:
+    """Reasons the #24 check failed ([] = PASS)."""
+    if percent <= 0:
+        return [] if gain <= MIX_OFF_MAX_GAIN else [f"source clip present at gain {gain} with --original-voice 0"]
+    want = percent / 100.0
+    if not windows:
+        return ["source clip not found in the recording (no voiced window aligned)"]
+    if abs(gain - want) > MIX_REL_TOL * want:
+        return [f"source clip at gain {gain}, expected {want} +-{MIX_REL_TOL * 100:.0f}%"]
+    return []
+
+
 def record_name(platform: str | None = None) -> str:
     return CABLE_OUT if (platform or sys.platform) == "win32" else LINUX_MIC
 
@@ -152,7 +230,7 @@ def _child(a) -> int:
             pass
 
         def frames(self):
-            blk = SAMPLE_RATE // 2
+            blk = int(SAMPLE_RATE * (MIX_CLIP_BLOCK_S if "--original-voice" in a.proto_args else 0.5))
             t0 = time.monotonic()
             padded = np.concatenate([clip, np.zeros(int(3.0 * SAMPLE_RATE), np.float32)])
             for i in range(0, len(padded), blk):
@@ -319,6 +397,8 @@ def _proto_args(a, platform: str | None = None) -> list[str]:
     if a.to in ("en", "ja"):
         args += ["--tts-engine", "kokoro", "--tts-python", kpy, "--tts-model", kmodel, "--speaker", "0"]
     args += ["--mt", a.mt]
+    if getattr(a, "original_voice", None) is not None:  # #24: the player mixes the (clip) mic in at N %
+        args += ["--original-voice", str(a.original_voice)]
     return args + (["--whisper", a.whisper] if a.whisper else [])
 
 
@@ -382,10 +462,22 @@ def run_once(a) -> dict:
         import soundfile as sf
 
         sf.write(a.keep_wav, audio, rec.sr)
-    rs = speech_stats(audio, rec.sr)
+    mix = None
+    if getattr(a, "original_voice", None) is not None:  # #24: measure the clip in the mix, score TTS without it
+        import soundfile as sf
+
+        data, csr = sf.read(a.clip, dtype="float32", always_2d=True)
+        m_ = mix_presence(audio, rec.sr, data.mean(axis=1), csr)
+        mix = {"percent": a.original_voice, "gain": m_["gain"], "lag_s": m_["lag_s"], "windows": m_["windows"],
+               "reasons": mix_verdict(a.original_voice, m_["gain"], m_["windows"])}
+        rs = speech_stats(m_["residual"], MIX_SR)
+    else:
+        rs = speech_stats(audio, rec.sr)
     log = parse_log(text)
     tts_speech = float(child.get("tts_speech_s", 0.0))
     res = score(tts_speech, rs)
+    if mix and mix["reasons"]:
+        res = {**res, "verdict": "FAIL", "reasons": res["reasons"] + mix["reasons"]}
     if "error" in out:
         res = {**res, "verdict": "FAIL", "reasons": [out["error"]] + res["reasons"]}
     gap = stream_gap_reason(log["streams"])
@@ -399,6 +491,8 @@ def run_once(a) -> dict:
                 "stream_gap_max_s": max((d["gap_max"] for d in log["streams"]), default=0.0),
                 "tts_rtf": [d["rtf"] for d in log["streams"]], "background_cpu": load.stats(),
                 "verdict": res["verdict"], "reasons": res["reasons"]})
+    if mix is not None:
+        out["original_voice"] = mix
     return out
 
 
@@ -411,6 +505,8 @@ def summary(o: dict) -> str:
             + (f" bg_cpu_p50={o['background_cpu']['p50']}%" if o.get("background_cpu") else "")
             + (f" (re-run: first attempt {o['retried_after_load']['reasons'][0]} under load)"
                if o.get("retried_after_load") else "")
+            + (f" original_voice={o['original_voice']['percent']}% gain={o['original_voice']['gain']}"
+               if o.get("original_voice") else "")
             + (" reasons: " + "; ".join(o["reasons"]) if o["reasons"] else ""))
 
 
@@ -427,6 +523,9 @@ def main(argv=None) -> int:
     ap.add_argument("--json", default=None, metavar="PATH", help="also write the JSON here")
     ap.add_argument("--keep-wav", default=None, metavar="PATH", help="save the recorded virtual-mic audio")
     ap.add_argument("--keep-log", default=None, metavar="PATH", help="save the speak pipeline console log (has transcripts)")
+    ap.add_argument("--original-voice", type=int, default=None, metavar="N",
+                    help="#24 (Windows): run with --original-voice N and check the clip is in the recording at about "
+                         "N%% (0: absent); TTS completeness is scored with the clip subtracted")
     ap.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("proto_args", nargs="*", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
@@ -434,6 +533,10 @@ def main(argv=None) -> int:
         return _child(a)
     if sys.platform not in ("win32", "linux"):
         print("FAIL speak_selftest supports Windows (VB-CABLE) and Linux (PulseAudio/PipeWire) only", file=sys.stderr)
+        return 1
+    if a.original_voice is not None and sys.platform != "win32":
+        print("FAIL --original-voice check is Windows-only (Linux mixes the real mic with pactl, not the clip)",
+              file=sys.stderr)
         return 1
     if not Path(a.clip).is_file():
         print(f"FAIL clip not found: {a.clip}", file=sys.stderr)

@@ -40,7 +40,7 @@ jobs:
     # dev push / release-pr.yml dispatch run, which is what the release gate reads
     if: ${{ !startsWith(github.head_ref, 'release/') }}
     runs-on: windows-latest
-    timeout-minutes: 30  # #4 meeting check adds ~10 min (FLEURS clips + both sides' models + 60 s clip)
+    timeout-minutes: 45  # #4 meeting check adds ~10 min (FLEURS clips + both sides' models + 60 s clip); #24 two speak runs ~10 min
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -173,6 +173,34 @@ jobs:
           python scripts/speak_selftest.py --clip "$RUNNER_TEMP/zh.wav" --to ru --models-dir "$TLWU_MODELS" \
             --tts-python "$TLWU_KOKORO_PYTHON" --tts-model "$TLWU_KOKORO_MODEL" --json "$RUNNER_TEMP/speak_ru.json"
           { echo '### speak_selftest ru (windows-latest, VB-CABLE)'; echo '```'; cat "$RUNNER_TEMP/speak_ru.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: "#24 --original-voice 25: the source clip reaches CABLE Output at ~25 %, TTS still complete"
+        if: ${{ (!cancelled()) && steps.changes.outputs.build == 'true' }}
+        continue-on-error: true  # #24: report only until a baseline of green dev runs exists, then a merger drops this line
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          rc=0
+          python scripts/speak_selftest.py --clip "$RUNNER_TEMP/zh.wav" --to en --models-dir "$TLWU_MODELS" --original-voice 25 \
+            --tts-python "$TLWU_KOKORO_PYTHON" --tts-model "$TLWU_KOKORO_MODEL" --json "$RUNNER_TEMP/speak_ov25.json" || rc=$?
+          { echo '### #24 speak_selftest --original-voice 25 (windows-latest, VB-CABLE; macOS BlackHole not measured)'; echo '```'
+            python -c "import json,sys; o=json.load(open(sys.argv[1])); print(json.dumps({k: o.get(k) for k in ('verdict','reasons','original_voice','recorded_ratio','expected_tts_speech_s','recorded_speech_s')}, indent=1))" "$RUNNER_TEMP/speak_ov25.json" || echo "no JSON"
+            echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+
+      - name: "#24 --original-voice 0: no source clip on CABLE Output"
+        if: ${{ (!cancelled()) && steps.changes.outputs.build == 'true' }}
+        continue-on-error: true  # #24: report only, as above
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          rc=0
+          python scripts/speak_selftest.py --clip "$RUNNER_TEMP/zh.wav" --to en --models-dir "$TLWU_MODELS" --original-voice 0 \
+            --tts-python "$TLWU_KOKORO_PYTHON" --tts-model "$TLWU_KOKORO_MODEL" --json "$RUNNER_TEMP/speak_ov0.json" || rc=$?
+          { echo '### #24 speak_selftest --original-voice 0 (windows-latest, VB-CABLE)'; echo '```'
+            python -c "import json,sys; o=json.load(open(sys.argv[1])); print(json.dumps({k: o.get(k) for k in ('verdict','reasons','original_voice','recorded_ratio')}, indent=1))" "$RUNNER_TEMP/speak_ov0.json" || echo "no JSON"
+            echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
 
       - name: "#4 FLEURS clips (pinned sha256) for the meeting check"
         if: ${{ (!cancelled()) && steps.changes.outputs.build == 'true' }}
