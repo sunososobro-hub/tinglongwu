@@ -25,6 +25,13 @@ CHILD_TIMEOUT = 900
 _MT = re.compile(r"\bmt: (\w+)")
 
 
+def translated_lines(text: str, to: str) -> list[str]:
+    """Target-language lines of the CLI's subtitle output (sink: `  → [EN] text` under each source line); source-only
+    output (translation rejected or empty) gives []."""
+    tag = re.escape(f"[{to.upper()}]")
+    return [m.group(1) for m in re.finditer(rf"→ {tag} (\S.*)", text or "")]
+
+
 def worker_cmd(exe: Path, mdir: Path) -> list[str]:
     """The app's own `--gpu-pack` command (gpu_offer.gpu_pack_cmd, bundled), with `exe` as the running tlwu.exe."""
     from tinglongwu.gui import gpu_offer
@@ -73,13 +80,17 @@ def check(app: Path, clip: Path, mdir: Path, to: str = "en", log: Path | None = 
                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=CHILD_TIMEOUT,
                       env=child_env())
             overlap = worker.poll() is None
-            if cpu.returncode == 0 and (cpu.stdout or "").strip():
-                lines.append("PASS #1736 CPU translation of the clip finished while the pack worker ran")
+            got = translated_lines(cpu.stdout, to)
+            if cpu.returncode == 0 and got and overlap:
+                lines.append(f"PASS #1736 CPU translated the clip ({len(got)} {to} lines) while the pack worker ran")
+            elif cpu.returncode == 0 and got:
+                ok = False  # the download ended first: this run proves nothing about CPU subtitles meanwhile
+                lines.append("FAIL #1736 the pack worker ended before the CPU translation: no overlap shown")
             else:
                 ok = False
-                lines.append(f"FAIL #1736 CPU translation during the download (exit {cpu.returncode}): "
+                lines.append(f"FAIL #1736 CPU translation during the download (exit {cpu.returncode}, "
+                             f"{len(got)} {to} lines): "
                              + ((cpu.stderr or cpu.stdout or "").strip().splitlines() or [""])[-1][:160])
-            lines.append(f"report: download still running when the CPU translation ended: {'yes' if overlap else 'no'}")
             rc = worker.wait(timeout=WORKER_TIMEOUT)
         except BaseException:
             if worker.poll() is None:

@@ -46,7 +46,7 @@ def _app(tmp_path: Path) -> Path:
     return app
 
 
-def _runs(cpu_rc=0, cpu_out="你好\n", st_rc=0, st_out="selftest OK asr: cuda mt: cuda (total 3.1 s)"):
+def _runs(cpu_rc=0, cpu_out="12:00 你好\n    → [EN] Hello\n\n", st_rc=0, st_out="selftest OK asr: cuda mt: cuda (total 3.1 s)"):
     calls = []
 
     def run(cmd, **kw):
@@ -83,7 +83,7 @@ def test_all_pass_cpu_runs_while_download_is_running(tmp_path):
     run, calls = _runs()
     ok, lines = H.check(app, tmp_path / "zh.wav", tmp_path / "m", popen=worker, run=run)
     assert ok, lines
-    assert "report: download still running when the CPU translation ended: yes" in lines
+    assert lines[0].startswith("PASS #1736 CPU translated the clip (1 en lines)")
     cpu_cmd = calls[0][0]
     assert cpu_cmd[cpu_cmd.index("--device") + 1] == "cpu"
     assert "--gpu-pack" in worker.cmd and "TLWU_GPU_PACK" not in worker.env
@@ -128,3 +128,25 @@ def test_worker_killed_when_cpu_run_raises(tmp_path):
     with pytest.raises(subprocess.TimeoutExpired):
         H.check(app, tmp_path / "zh.wav", tmp_path / "m", popen=worker, run=run)
     assert worker.killed
+
+
+def test_translated_lines():
+    out = "12:00 你好\n    → [EN] Hello\n\n12:01 再见\n\n"
+    assert H.translated_lines(out, "en") == ["Hello"]
+    assert H.translated_lines(out, "ru") == []
+
+
+def test_source_only_output_is_not_a_translation(tmp_path):
+    app = _app(tmp_path)
+    run, _ = _runs(cpu_out="12:00 你好\n\n")
+    ok, lines = H.check(app, tmp_path / "zh.wav", tmp_path / "m", popen=FakeWorker(app, 0, "", True), run=run)
+    assert not ok and lines[0].startswith("FAIL #1736 CPU translation") and "0 en lines" in lines[0]
+
+
+def test_download_finished_before_cpu_translation_is_no_proof(tmp_path):
+    app = _app(tmp_path)
+    worker = FakeWorker(app, 0, "", True)
+    worker.done = True  # poll() says exited before the CPU run ended
+    run, _ = _runs()
+    ok, lines = H.check(app, tmp_path / "zh.wav", tmp_path / "m", popen=worker, run=run)
+    assert not ok and "no overlap shown" in lines[0]
