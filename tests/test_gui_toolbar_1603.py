@@ -32,10 +32,12 @@ def gui(tmp_path, monkeypatch):
 
 def test_toolbar_widgets_share_one_parent_row(gui):
     a = gui
-    widgets = [a.btn_pair, a.btn_swap, a.scene_combo, a.lbl_offline, a.btn_font_down, a.btn_font_up, a.btn_settings]
+    widgets = [a.btn_pair, a.scene_combo, a.lbl_offline, a.btn_font_down, a.btn_font_up, a.btn_settings]
     assert all(w.master is a.toolbar for w in widgets)
-    assert all(w.winfo_ismapped() for w in widgets)
-    assert len({w.winfo_rooty() for w in widgets}) <= 2  # one row (a few px of centring at most)
+    assert all(w.master is a.btn_pair for w in (a.btn_src, a.btn_swap, a.btn_tgt))  # #2326: one framed control
+    assert all(w.winfo_ismapped() for w in widgets + [a.btn_src, a.btn_swap, a.btn_tgt])
+    mids = [w.winfo_rooty() + w.winfo_height() // 2 for w in widgets]
+    assert max(mids) - min(mids) <= 2  # one row: the centres line up (the framed pair is a few px taller)
     assert a.btn_adjust is a.btn_settings
     assert a.toolbar.winfo_reqwidth() <= 560  # same bound as the bottom bar (MAIN_BAR_MAX_W); CI fonts run ~20% wider than 460 px in the widest UI language
     assert not a.home_lang.winfo_ismapped() and not a.home_target.winfo_ismapped()
@@ -48,12 +50,12 @@ def test_swap_exchanges_the_two_languages(gui):
     a.v_lang.set(a.home_lang.cget("values")[[from_label(x) for x in a.home_lang.cget("values")].index("ja")])
     a.v_target.set("en")
     a.root.update()
-    before = a.btn_pair.cget("text")
+    before = (a.btn_src.cget("text"), a.btn_tgt.cget("text"))
     assert a.btn_swap.cget("text") and a.btn_swap.accessible_name == "swap languages"
     a.btn_swap.invoke()
     a.root.update()
     assert from_label(a.v_lang.get()) == "en" and a.v_target.get() == "ja"
-    assert a.btn_pair.cget("text") != before and "→" in a.btn_pair.cget("text")
+    assert (a.btn_src.cget("text"), a.btn_tgt.cget("text")) != before
 
 
 def test_badge_says_offline_and_carries_other_statuses(gui):
@@ -65,3 +67,48 @@ def test_badge_says_offline_and_carries_other_statuses(gui):
     a.set_status("gui_ready")
     a.root.update()
     assert "Offline" in a.lbl_offline.cget("text") and not a.lbl_status.winfo_ismapped()
+
+
+def test_pair_control_shows_names_and_codes_swap_in_the_middle(gui):
+    """#2326: "Russian RU" | swap | "Chinese ZH"; auto has no code; a click on a side opens that side's list."""
+    a = gui
+    a.root.geometry("1366x700")
+    for _ in range(6):
+        a.root.update()
+    a.v_lang.set(a.home_lang.cget("values")[[x.lower().startswith("russian") for x in a.home_lang.cget("values")].index(True)])
+    a.v_target.set("zh-tw")
+    a.root.update()
+    assert a.btn_src.cget("text") == "Russian RU" and a.btn_tgt.cget("text").endswith(" ZH")
+    assert a.btn_src.winfo_rootx() < a.btn_swap.winfo_rootx() < a.btn_tgt.winfo_rootx()
+    assert a.btn_swap.accessible_name == "swap languages"
+    a.v_lang.set(a.home_lang.cget("values")[0])  # auto
+    a.root.update()
+    assert a.btn_src.cget("text") == "Auto"
+    opened = []
+    a._pair_menu = lambda side="src": opened.append(side)
+    a.btn_tgt.invoke()
+    a.btn_src.invoke()
+    assert opened == ["tgt", "src"]
+    a.root.geometry("560x700")  # narrow: the pair shortens to codes, still two sides and the swap
+    for _ in range(12):
+        a.root.update()
+    assert a.btn_pair.winfo_reqwidth() < 330 and a.btn_swap.winfo_ismapped()
+
+
+@pytest.mark.parametrize("ui", ["en", "ru", "zh-TW", "ja"])
+@pytest.mark.parametrize("width", [560, 900, 1366, 1920])
+def test_pair_control_not_clipped_at_common_widths(gui, monkeypatch, ui, width):
+    from tinglongwu import i18n
+
+    a = gui
+    monkeypatch.setattr(i18n, "_override", ui)
+    a.v_lang.set(a.home_lang.cget("values")[1])
+    a.v_target.set("zh-tw")
+    a.root.geometry(f"{width}x700")
+    for _ in range(6):
+        a.root.update()
+    for w in (a.btn_pair, a.btn_src, a.btn_swap, a.btn_tgt):
+        assert w.winfo_ismapped()
+        assert w.winfo_reqwidth() <= w.winfo_width() + 1, (ui, width, w)
+    assert a.btn_pair.winfo_rootx() + a.btn_pair.winfo_width() <= a.root.winfo_rootx() + a.root.winfo_width()
+    assert a.toolbar.winfo_reqwidth() <= max(560, width) and a.toolbar.winfo_reqwidth() <= 560 or width > 560

@@ -757,6 +757,10 @@ class App(GpuOfferMixin, UpdateMixin):
             except tk.TclError:
                 pass
         try:
+            self.btn_pair.configure(bg=pal["win"], highlightbackground=pal["muted"])  # #2326
+        except (tk.TclError, AttributeError):
+            pass
+        try:
             self.root.configure(bg=pal["win"])
             self.panel.configure(bg=pal["win"])
         except (tk.TclError, AttributeError):
@@ -1468,12 +1472,18 @@ class App(GpuOfferMixin, UpdateMixin):
         settings. Replaces the two full-width dropdowns, the A-/A+ row and the "Ready. Fully offline." line."""
         tb = self.toolbar
         self.scene_line = ttk.Frame(tb)  # #2183: second row for the situation on a narrow window
-        ttk.Style(self.root).configure("Pair.TButton", font="TkSmallCaptionFont")  # small: Linux / Russian run wide
-        self.btn_pair = ttk.Button(tb, style="Pair.TButton", width=12, command=self._pair_menu)
-        self.btn_pair.pack(side="left")
-        self.btn_swap = ttk.Button(tb, text="\u21c4", width=2, name="swap_languages", command=self.swap_languages)
-        self.btn_swap.pack(side="left", padx=(2, 0))
+        ttk.Style(self.root).configure("Pair.Toolbutton", font="TkSmallCaptionFont")  # small: Linux / Russian run wide
+        # #2326: one framed control: source name + code | swap | target name + code
+        self.btn_pair = tk.Frame(tb, bd=0, highlightthickness=1, highlightbackground=self.pal["muted"], bg=self.pal["win"])
+        self.btn_src = ttk.Button(self.btn_pair, style="Pair.Toolbutton", command=lambda: self._pair_menu("src"))
+        self.btn_swap = ttk.Button(self.btn_pair, text="\u21c4", width=2, style="Pair.Toolbutton", name="swap_languages",
+                                   command=self.swap_languages)
+        self.btn_tgt = ttk.Button(self.btn_pair, style="Pair.Toolbutton", command=lambda: self._pair_menu("tgt"))
+        for part in (self.btn_src, self.btn_swap, self.btn_tgt):
+            part.pack(side="left", padx=1, pady=1)
         self.btn_swap.accessible_name = "swap languages"
+        self.btn_pair.pack(side="left")
+        self._pair_level = 0
         self.btn_settings = ttk.Button(tb, text="\u2699", width=2, command=self.toggle_adjust)
         self.btn_settings.pack(side="right")
         self.btn_font_up = ttk.Button(tb, text="A+", width=2, style="Toolbutton", command=lambda: self.bump_log_font(2))
@@ -1490,7 +1500,7 @@ class App(GpuOfferMixin, UpdateMixin):
 
     def _slim_toolbar(self, on: bool):
         """#2183: less padding on the four small toolbar buttons, only while one row needs the room."""
-        for btn, base in ((self.btn_swap, "TButton"), (self.btn_settings, "TButton"),
+        for btn, base in ((self.btn_settings, "TButton"),
                           (self.btn_font_down, "Toolbutton"), (self.btn_font_up, "Toolbutton")):
             if on:
                 ttk.Style(self.root).configure("Slim." + base, padding=1)
@@ -1503,7 +1513,7 @@ class App(GpuOfferMixin, UpdateMixin):
 
         wide = width >= FONT_INLINE_PX
         pair, combo = self.btn_pair, self.scene_combo
-        pair.configure(width=0)  # the full names, unless there is no room (below)
+        self._pair_mode(0)  # names and codes, unless there is no room (below)
         name = str(combo.cget("font"))
         font = tkfont.nametofont(name if name in tkfont.names() else "TkTextFont")  # narrow: just wide enough for the longest situation name
         longest = max(font.measure(x) for x in self._scene_labels())
@@ -1513,7 +1523,7 @@ class App(GpuOfferMixin, UpdateMixin):
         self._slim_toolbar(False)
         self.lbl_offline.configure(width=9)
         pair.update_idletasks()
-        group = sum(w.winfo_reqwidth() for w in (pair, self.btn_swap, combo)) + 10
+        group = sum(w.winfo_reqwidth() for w in (pair, combo)) + 10
         right = sum(w.winfo_reqwidth() for w in (self.lbl_offline, self.btn_font_down, self.btn_font_up,
                                                  self.btn_settings)) + 14
         limit = min(width, TOOLBAR_ONE_ROW_MAX)  # narrow: one row never asks for more, even if the window has it
@@ -1524,14 +1534,14 @@ class App(GpuOfferMixin, UpdateMixin):
             right += self.lbl_offline.winfo_reqwidth()
         if not wide and group + right + 24 > limit and width > 1:  # then shorten the language pair
             group -= pair.winfo_reqwidth()
-            pair.configure(width=12)
+            self._pair_mode(1)
             pair.update_idletasks()
             group += pair.winfo_reqwidth()
         if not wide and group + right + 24 > limit and width > 1:  # wide fonts (Linux): slimmer buttons, shorter pair
             self._slim_toolbar(True)
-            pair.configure(width=8)
+            self._pair_mode(2)
             pair.update_idletasks()
-            group = sum(w.winfo_reqwidth() for w in (pair, self.btn_swap, combo)) + 10
+            group = sum(w.winfo_reqwidth() for w in (pair, combo)) + 10
             right = sum(w.winfo_reqwidth() for w in (self.lbl_offline, self.btn_font_down, self.btn_font_up,
                                                      self.btn_settings)) + 14
         below = not wide and width > 1 and group + right + 24 > limit
@@ -1540,26 +1550,47 @@ class App(GpuOfferMixin, UpdateMixin):
             combo.pack(in_=self.scene_line, side="left", padx=0)
             combo.lift()  # the row frame is younger than the dropdown: keep the dropdown on top of it
             combo.configure(width=max(18, fit))
-            pair.configure(width=0)  # the situation left this row: full names again if they fit
+            self._pair_mode(0)  # the situation left this row: full names again if they fit
             pair.update_idletasks()
-            if pair.winfo_reqwidth() + self.btn_swap.winfo_reqwidth() + 2 + right + 24 > width:
-                pair.configure(width=12)
+            if pair.winfo_reqwidth() + right + 24 > width:
+                self._pair_mode(1)
+                pair.update_idletasks()
+                if pair.winfo_reqwidth() + right + 24 > width:
+                    self._pair_mode(2)
         else:
             self.scene_line.pack_forget()
-            combo.pack(in_=self.toolbar, side="left", padx=(8, 0), after=self.btn_swap)
+            combo.pack(in_=self.toolbar, side="left", padx=(8, 0), after=pair)
         pair.pack_configure(padx=(max(0, (width - group) // 2 - 12) if wide else 0, 0))
 
-    def _pair_text(self) -> str:
+    def _pair_sides(self, level: int = 0) -> tuple[str, str]:
+        """#2326: the two sides of the framed control. Level 0: name + code ("Russian RU"; "auto" has no code),
+        1: names only, 2: codes only (the name for "auto")."""
         from .. import langs
 
         ui = core._ui()
-        return f"{langs.plain_label(lang_from_label(self.v_lang.get()), ui)} \u2192 {choice_label('target', self.v_target.get(), ui)}"
+        src, tgt = lang_from_label(self.v_lang.get()), self.v_target.get()
+        sides = []
+        for code, name in ((src, langs.plain_label(src, ui)), (tgt, choice_label("target", tgt, ui))):
+            short = "" if code == "auto" else code.split("-")[0].upper()
+            sides.append(f"{name} {short}".strip() if level == 0 else name if level == 1 else short or name)
+        return sides[0], sides[1]
+
+    def _pair_text(self) -> str:
+        a, b = self._pair_sides(1)
+        return f"{a} \u2192 {b}"
+
+    def _pair_mode(self, level: int):
+        """#2326: how much the framed control shows (0 names + codes, 1 names, 2 codes); the swap stays in the middle."""
+        self._pair_level = level
+        a, b = self._pair_sides(level)
+        self.btn_src.configure(text=a)
+        self.btn_tgt.configure(text=b)
 
     def _toolbar_refresh(self):
         """Pair button text, offline badge text, and the status line (only shown when it says something else)."""
         if getattr(self, "btn_pair", None) is None:
             return
-        self.btn_pair.configure(text=self._pair_text())
+        self._pair_mode(getattr(self, "_pair_level", 0))
         if getattr(self, "log_text", None) is not None and not self.state.history():
             self.root.after_idle(self.render_log)  # #2183: the empty state is there from the start, in today's pair
         text = self.v_status.get()
@@ -1590,18 +1621,18 @@ class App(GpuOfferMixin, UpdateMixin):
         elif lbl.winfo_manager():
             lbl.pack_forget()
 
-    def _pair_menu(self):
-        """The pair button opens the existing choices: the other side's language and my language."""
+    def _pair_menu(self, side: str = "src"):
+        """#2326: a click on a side opens that side's language list (the other side's language, or mine)."""
+        if side == "src":
+            var, vals, conv, btn = self.v_lang, lang_labels(), None, self.btn_src
+        else:
+            var, vals, conv, btn = self.v_target, TARGETS, "target", self.btn_tgt
         m = tk.Menu(self.root, tearoff=0)
-        for title_key, var, vals, conv in (("gui_quick_other", self.v_lang, lang_labels(), None),
-                                           ("gui_quick_target", self.v_target, TARGETS, "target")):
-            sub = tk.Menu(m, tearoff=0)
-            for v in vals:
-                shown = choice_label(conv, v) if conv else v
-                sub.add_radiobutton(label=shown, command=lambda var=var, v=v: var.set(v))
-            m.add_cascade(label=t(title_key), menu=sub)
+        self._style_menu(m)
+        for v in vals:
+            m.add_radiobutton(label=choice_label(conv, v) if conv else v, command=lambda v=v: var.set(v))
         self.pair_menu = m
-        x, y = self.btn_pair.winfo_rootx(), self.btn_pair.winfo_rooty() + self.btn_pair.winfo_height()
+        x, y = btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height()
         try:
             m.tk_popup(x, y)
         finally:
