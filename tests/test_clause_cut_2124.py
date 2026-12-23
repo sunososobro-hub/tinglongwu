@@ -73,3 +73,36 @@ def test_fragment_rate_bench_reports_clause_row(tmp_path):
                        capture_output=True, text=True, check=True)
     row = [x for x in r.stdout.splitlines() if "clause_cut=10" in x]
     assert row and "units=2" in row[0] and "added_latency_p50=-" in row[0]
+
+
+def test_merger_counts_the_cuts_that_fired():
+    """Round 2 of #2124: the A/B reports how often the cut fired, so a 0 s gain from a cut that never ran is visible."""
+    m = SentenceMerger(max_wait=6, min_words=3, clause_cut=10)
+    assert m.clause_cuts == 0
+    m.add(LONG, "ru", 0)
+    assert m.clause_cuts == 1
+    m.add("что делать дальше.", "ru", 2)  # the sentence end releases the rest: not a cut
+    assert m.clause_cuts == 1
+    off = SentenceMerger(max_wait=6, min_words=3)
+    off.add(LONG, "ru", 0)
+    assert off.clause_cuts == 0
+
+
+def test_pipeline_logs_the_cut_count_only_with_clause_cut_on(tmp_path):
+    """The replay's timing log carries `latency: clause cuts N`, which scripts/bench/simul_baseline.py ab reads."""
+    import io
+
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_fixes_device_merge import ScriptASR, Src, _tr
+    from tinglongwu.pipeline import run
+    from tinglongwu.segment import Segmenter
+    from tinglongwu.sink import TextSink
+
+    def logged(merger):
+        lines = []
+        run(Src(2), Segmenter(chunk=1.0, use_vad=False), ScriptASR([LONG, "что делать дальше."]), _tr(tmp_path),
+            TextSink(io.StringIO()), merger=merger, audio_clock=True, log=lines.append)
+        return [x for x in lines if "clause cuts" in x]
+
+    assert logged(SentenceMerger(max_wait=6, min_words=3, clause_cut=10)) == ["latency: clause cuts 1"]
+    assert logged(SentenceMerger(max_wait=6, min_words=3)) == []

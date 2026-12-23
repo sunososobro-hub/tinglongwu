@@ -131,9 +131,9 @@ print("latency: line " + json.dumps(rec), file=sys.stderr, flush=True)
 """
 
 
-def _ab(tmp_path, monkeypatch, runs, rc_of=lambda n: 0):
+def _ab(tmp_path, monkeypatch, runs, rc_of=lambda n: 0, fake=FAKE):
     """`ab --test clause-cut` with tinglongwu replaced by FAKE; -> (exit code, arms in the order they ran)."""
-    (tmp_path / "fake.py").write_text(FAKE, encoding="utf-8")
+    (tmp_path / "fake.py").write_text(fake, encoding="utf-8")
     row = {"id": "a", "lang": "ru", "wav": "a.wav", "ref_text": "один два три четыре", "ref_zh": "一二三四"}
     (tmp_path / "manifest.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
     order = []
@@ -188,3 +188,24 @@ def test_a_hung_replay_is_killed(tmp_path, monkeypatch):
     monkeypatch.setattr(sb, "RUN_LIMIT_S", 0.5)
     rc, _ = sb.run_logged([sys.executable, "-c", "import time; time.sleep(60)"], tmp_path / "x.log", False, {})
     assert rc != 0
+
+
+def test_select_keeps_long_references_of_the_language():
+    """#2124 round 2: build and ab pick the same long-sentence clips."""
+    rows = [{"lang": "ru", "ref_text": "раз два три"}, {"lang": "en", "ref_text": "one two three four five"},
+            {"lang": "ru", "ref_text": "раз два три четыре пять"}, {"lang": "ru", "ref_text": "кто-то раз два три"},
+            {"lang": "ru", "ref_text": "а б в г д е"}]
+    assert sb.select(rows, "ru") == [r for r in rows if r["lang"] == "ru"]
+    assert sb.select(rows, "ru", min_words=5) == [rows[2], rows[4]]  # "кто-то" is one word
+    assert sb.select(rows, "ru", min_words=5, max_clips=1) == [rows[2]]
+
+
+def test_clause_cuts_read_from_the_replay_log():
+    assert sb.clause_cuts([(1.0, "latency: asr 900 ms"), (2.0, "latency: clause cuts 3")]) == 3
+    assert sb.clause_cuts([(1.0, "latency: asr 900 ms")]) is None
+
+
+def test_ab_table_counts_the_cuts_of_the_test_arm(tmp_path, monkeypatch, capsys):
+    rc, _ = _ab(tmp_path, monkeypatch, 2, fake=FAKE + 'if test: print("latency: clause cuts 2", file=sys.stderr)\n')
+    assert rc == 0
+    assert "| early clause cuts per run | 0.00 | 2.00 |  |  |" in capsys.readouterr().out

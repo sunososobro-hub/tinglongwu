@@ -8,11 +8,14 @@ Rules section 20 wants >= 10 runs of the current build before any timing becomes
 4. `ab`     : (#2124 / #2126) replays a baseline and a test arm in turn on this machine (GitHub runners differ by
               more than the effect, so arms are never compared across jobs) and prints one table with the ticket's
               limits: latency, WER / chrF of the shown lines vs. the smoke references, fragment rate. Report only.
+`build` and `ab` take `--min-words N` / `--max-clips K` (#2124 round 2): only clips whose reference has at least N
+words, at most K of them, so the clause cut is tested on long sentences (e.g. the 20 ru clips of eval/matrix_pins.json).
 
   python scripts/bench/simul_baseline.py build --data eval_data/smoke --lang ru --out ru.wav
   python scripts/bench/simul_baseline.py run --audio ru.wav --lang ru --runs 10 --out-dir runs/ru [--stream]
   python scripts/bench/simul_baseline.py summary runs/ru/*.jsonl --label "ru cpu"
   python scripts/bench/simul_baseline.py ab --test clause-cut --data eval_data/smoke --audio ru.wav --lang ru --out-dir ab
+  python scripts/bench/simul_baseline.py build --data eval_data/matrix_pins --lang ru --min-words 13 --max-clips 10 --out l.wav
 """
 from __future__ import annotations
 
@@ -56,9 +59,26 @@ AB_ROWS = {"total_p50": ("speech end -> final line p50, s", False), "total_p95":
            "held_p95": ("segment's ASR text ready -> first shown p95, s", False),
            "wer": ("WER of the shown source lines, %", False), "chrf": ("chrF of the shown translation", True),
            "fragments": ("fragment rate (lines under 3 words), %", False), "lines": ("lines per run", None),
-           "forced": ("final ASR calls with a committed prefix, per run", None)}
+           "forced": ("final ASR calls with a committed prefix, per run", None),
+           "cuts": ("early clause cuts per run", None)}
 MIN_WORDS = 3  # the meeting preset's --min-words = the default of scripts/bench/fragment_rate.py
 RUN_LIMIT_S = 240  # one replay is about 50 s of audio plus model load; a hung run is killed and reported
+_WORDS = re.compile(r"\w+(?:[-\u2010\u2011]\w+)*", re.UNICODE)
+_CUTS = re.compile(r"latency: clause cuts (\d+)")
+
+
+def select(rows: list[dict], lang: str, min_words: int = 0, max_clips: int = 0) -> list[dict]:
+    """The manifest rows of `lang` whose reference has >= min_words words, the first max_clips of them (0 = all).
+
+    `build` and `ab` both pick clips here, so the joined clip and the references always match."""
+    rows = [r for r in rows if r["lang"] == lang and len(_WORDS.findall(r["ref_text"])) >= min_words]
+    return rows[:max_clips] if max_clips > 0 else rows
+
+
+def clause_cuts(log: list[tuple[float, str]]):
+    """#2124: early clause cuts the replay reported (`latency: clause cuts N`); None when it printed none (cut off)."""
+    hits = [int(m.group(1)) for _, line in log for m in [_CUTS.search(line)] if m]
+    return hits[-1] if hits else None
 
 
 def pct(vals: list, q: float) -> float:
@@ -123,14 +143,14 @@ def tlwu_cmd(audio, lang: str, jsonl, to: str = "zh", device: str = "cpu", engin
     return cmd
 
 
-def build(data_dir, lang: str, out) -> Path:
+def build(data_dir, lang: str, out, min_words: int = 0, max_clips: int = 0) -> Path:
     import numpy as np
     import soundfile as sf
 
     sys.path.insert(0, str(ROOT / "eval"))
     from tlwu_eval.runner import load_manifest, read_wav
 
-    clips = [read_wav(r["wav"])[0].astype("float32") for r in load_manifest(data_dir) if r["lang"] == lang]
+    clips = [read_wav(r["wav"])[0].astype("float32") for r in select(load_manifest(data_dir), lang, min_words, max_clips)]
     if not clips:
         raise SystemExit(f"no {lang} clips in the manifest")
     gap = np.zeros(int(GAP_S * SR), dtype="float32")
@@ -138,13 +158,16 @@ def build(data_dir, lang: str, out) -> Path:
     return Path(out)
 
 
-def run_logged(cmd: list[str], log_path: Path, stream: bool, env: dict) -> tuple[int, list[tuple[float, str]]]:
-    """Run one replay -> (exit code, its log as (arrival time, line)); the log is kept in `log_path`."""
+def run_logged(cmd: list[str], log_path: Path, stream: bool, env: dict,
+               extra_s: float = 0.0) -> tuple[int, list[tuple[float, str]]]:
+    """Run one replay -> (exit code, its log as (arrival time, line)); the log is kept in `log_path`.
+
+    It is killed after RUN_LIMIT_S plus `extra_s` (the clip's length beyond the 50 s smoke clip, for longer sets)."""
     # under `script` everything arrives on stdout; otherwise the timing log is stderr and stdout is not needed
     out, err = (subprocess.PIPE, subprocess.STDOUT) if stream else (subprocess.DEVNULL, subprocess.PIPE)
     p = subprocess.Popen(cmd, stdout=out, stderr=err, text=True, encoding="utf-8", errors="replace",
                          env={**os.environ, **env})
-    killer = threading.Timer(RUN_LIMIT_S, p.kill)
+    killer = threading.Timer(RUN_LIMIT_S + extra_s, p.kill)
     killer.start()
     try:
         log = [(time.monotonic(), line.rstrip("\n")) for line in (p.stdout if stream else p.stderr)]
@@ -191,7 +214,7 @@ def pool(runs: list[dict]) -> dict:
     for key in ("total", "held"):
         vals = [v for r in runs for v in r[key]]
         out[f"{key}_p50"], out[f"{key}_p95"] = (pct(vals, .5), pct(vals, .95)) if vals else (None, None)
-    for key in ("wer", "chrf", "fragments", "lines", "forced"):
+    for key in ("wer", "chrf", "fragments", "lines", "forced", "cuts"):
         vals = [r[key] for r in runs if r.get(key) is not None]
         out[key] = sum(vals) / len(vals) if vals else None
     return out
@@ -218,14 +241,25 @@ def ab_markdown(test: str, lang: str, base: list[dict], arm: list[dict], runs: i
     return "\n".join(rows)
 
 
+def audio_seconds(path) -> float:
+    """Length of the replayed clip in seconds; 0 when it cannot be read (the plain RUN_LIMIT_S applies)."""
+    try:
+        import soundfile as sf
+
+        return float(sf.info(str(path)).duration)
+    except Exception:  # noqa: BLE001 - only widens the hang limit
+        return 0.0
+
+
 def run_ab(a) -> int:
     """Replay base and test arm in turn (the order flips every round), print the table, 1 when any run failed."""
     sys.path.insert(0, str(ROOT / "eval"))
     from tlwu_eval.runner import load_manifest
 
     spec, out = TESTS[a.test], Path(a.out_dir).resolve()
-    refs = [r for r in load_manifest(a.data) if r["lang"] == a.lang]
+    refs = select(load_manifest(a.data), a.lang, a.min_words, a.max_clips)
     out.mkdir(parents=True, exist_ok=True)
+    extra = max(0.0, audio_seconds(a.audio) - 50.0)
     stream, done, failed = spec["both"].get("stream", False), {"base": [], "test": []}, 0
     for i in range(1, a.runs + 1):
         got = {}
@@ -235,7 +269,7 @@ def run_ab(a) -> int:
             jsonl, saved = stem.with_suffix(".jsonl"), stem.with_suffix(".lines.jsonl")
             cmd = tlwu_cmd(Path(a.audio).resolve(), a.lang, jsonl, a.to, a.device, a.engine, a.model,
                            Path(a.models_dir).resolve() if a.models_dir else None, save=saved, **spec["both"], **opts)
-            rc, log = run_logged(cmd, stem.with_suffix(".log"), stream, env)
+            rc, log = run_logged(cmd, stem.with_suffix(".log"), stream, env, extra)
             recs = load([jsonl])[0] if jsonl.exists() else []
             print(f"{name} {i}/{a.runs}: rc={rc} lines={len(recs)}", file=sys.stderr, flush=True)
             if rc or not recs:
@@ -245,6 +279,8 @@ def run_ab(a) -> int:
             rows = [r for r in map(json.loads, saved.read_text(encoding="utf-8").splitlines()) if "src" in r]
             got[name] = {"total": [r["total"] for r in recs], "held": [] if stream else held_waits(log),
                          "forced": sum("chars forced" in line for _, line in log) if stream else None,
+                         # the base arm runs without --clause-cut, so it never cuts
+                         "cuts": (clause_cuts(log) if name == "test" else 0) if spec["arm"].get("clause_cut") else None,
                          **score_run(rows, refs, a.lang)}
         if len(got) == 2:  # a round counts only when both arms finished
             for name, r in got.items():
@@ -267,6 +303,9 @@ def main(argv=None) -> int:
     t = sub.add_parser("ab")
     t.add_argument("--test", choices=sorted(TESTS), required=True)
     t.add_argument("--data", required=True, help="smoke set folder (references)")
+    for p in (b, t):
+        p.add_argument("--min-words", type=int, default=0, help="only clips whose reference has >= N words")
+        p.add_argument("--max-clips", type=int, default=0, help="at most K clips (0 = all)")
     for p in (r, t):
         p.add_argument("--audio", required=True)
         p.add_argument("--lang", required=True)
@@ -282,7 +321,7 @@ def main(argv=None) -> int:
     s.add_argument("--label", default="baseline")
     a = ap.parse_args(argv)
     if a.cmd == "build":
-        print(build(a.data, a.lang, a.out))
+        print(build(a.data, a.lang, a.out, a.min_words, a.max_clips))
         return 0
     if a.cmd == "summary":
         print(markdown(summarize(load(a.jsonl)), a.label))
