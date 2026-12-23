@@ -14,9 +14,11 @@ of scope here; they stay on the issue as a one-line owner task.
 Not listed yet because their tests assume Linux (fix the tests first, then add the issue here):
 #67 / #90 (install tests: bash paths, cp1252 subprocess decoding, PATH-only env), #85 (Tk init.tcl
 lookup fails intermittently on windows-latest; settings default target depends on the OS locale).
+Tk checks (#1384) get TCL_LIBRARY / TK_LIBRARY from the Python install first (tk_env), which avoids that lookup.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import time
@@ -42,19 +44,44 @@ CHECKS: dict[int, tuple[str, list[str]]] = {
           ["tests/test_soundcard_reopen_317.py", "tests/test_com_init.py"]),
     318: ("ru credit hallucination filtered, repeats collapsed",
           ["tests/test_hallucination_quiet.py", "tests/test_stream.py"]),
+    1384: ("GUI subtitles follow the newest line, scroll-up pauses",
+           ["tests/test_gui.py::test_log_follows_each_line_of_a_fast_feed_1384",
+            "tests/test_gui.py::test_log_follows_newest_unless_scrolled_up"]),
 }
+# issues whose tests must all run: a skip (e.g. "no display" when Tk cannot start) is a FAIL, not a pass
+NO_SKIP: set[int] = {1384}
+
+
+def tk_env(env: dict[str, str], base_prefix: str = sys.base_prefix, platform: str = sys.platform) -> dict[str, str]:
+    """#1384 / #85: on Windows point Tcl/Tk at the Python install's own tcl/tcl8.* and tcl/tk8.* folders, so Tk does
+    not search for init.tcl (that search fails now and then on windows-latest). Values already set are kept."""
+    env = dict(env)
+    if platform != "win32":
+        return env
+    tcl = Path(base_prefix) / "tcl"
+    for var, pat, marker in (("TCL_LIBRARY", "tcl8.*", "init.tcl"), ("TK_LIBRARY", "tk8.*", "tk.tcl")):
+        if env.get(var):
+            continue
+        hits = sorted(d for d in tcl.glob(pat) if (d / marker).is_file()) if tcl.is_dir() else []
+        if hits:
+            env[var] = str(hits[-1])
+    return env
 
 
 def run(issue: int) -> tuple[bool, float, str]:
     _what, targets = CHECKS[issue]
     t0 = time.monotonic()
-    p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *targets],
-                       cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider", *targets],
+                       cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       env=tk_env(dict(os.environ)))
     lines = [ln for ln in p.stdout.splitlines() if ln.strip()]
     summary = lines[-1] if lines else p.stderr.strip()[-200:]
     if p.returncode != 0:
         print(p.stdout[-4000:], p.stderr[-2000:], sep="\n", file=sys.stderr)
     ok = p.returncode == 0 and " passed" in summary  # all-skipped is not an acceptance
+    if ok and issue in NO_SKIP and " skipped" in summary:
+        ok = False
+        print(p.stdout[-4000:], file=sys.stderr)  # -rs: the skip reasons
     return ok, time.monotonic() - t0, summary
 
 
