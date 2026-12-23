@@ -72,7 +72,7 @@ pm.scope	project scope | scope | scope of work	скоуп | скоупа | ск�
 pm.scope_creep	scope creep	расползание скоупа | раздувание скоупа | разрастание требований | ползучий скоуп	スコープクリープ | 要件の肥大化	범위 확장 | 스코프 크립	範疇蔓延 | 需求膨脹	范围蔓延 | 需求蔓延
 pm.cut_scope	cut scope | descope | reduce scope	урезать скоуп | порезать скоуп | срезать объём | дескоуп	スコープ削減 | スコープを削る	범위 축소 | 스코프 축소	縮減範疇 | 砍需求	缩减范围 | 砍需求
 pm.mvp	MVP | minimum viable product	MVP | МВП | минимально жизнеспособный продукт | эмвипи	MVP | 実用最小限の製品	MVP | 최소 기능 제품	最小可行產品	最小可行产品
-pm.proof_of_concept	proof of concept | PoC	пруф оф концепт | PoC | проверка концепции | пок | демонстрация осуществимости	概念実証 | PoC	개념 증명 | PoC	概念驗證	概念验证
+pm.proof_of_concept	proof of concept | PoC	пруф оф концепт | PoC | проверка концепции | демонстрация осуществимости	概念実証 | PoC	개념 증명 | PoC	概念驗證	概念验证
 pm.prototype	prototype | prototyping	прототип | прототипа | прототипе | прототипирование | прототипы	プロトタイプ | 試作 | 試作品	프로토타입 | 시제품	原型 | 雛型	原型 | 样机
 pm.roadmap	roadmap | product roadmap	роадмап | роудмап | роадмапа | роадмапе | дорожная карта | дорожной карте	ロードマップ | 製品ロードマップ	로드맵 | 제품 로드맵	路線圖 | 產品路線圖	路线图 | 产品路线图
 pm.milestone	milestone | milestones	майлстоун | майлстоуна | майлстоуне | веха | вехи | контрольная точка	マイルストーン | 節目	마일스톤 | 중간 목표	里程碑	里程碑节点 | 里程碑
@@ -297,7 +297,7 @@ pm.working_day	working day | business day | workday	рабочий день | р
 pm.end_of_day	end of day | EOD | COB	к концу дня | до конца дня | EOD | до вечера	本日中 | 終業時までに | EOD	오늘 중 | 퇴근 전까지 | EOD	今天下班前 | 今日內	今天下班前 | 今天之内
 pm.end_of_week	end of week | EOW | by Friday	к концу недели | до конца недели | до пятницы	今週中 | 週末までに	이번 주 내 | 금요일까지	本週內 | 週五前	本周内 | 周五前
 pm.next_sprint	next sprint | following sprint	следующий спринт | в следующем спринте | следующего спринта	次のスプリント | 次スプリント	다음 스프린트	下個衝刺	下个迭代 | 下个冲刺
-pm.carry_over	carry over | carry-over | spillover	перенос в следующий спринт | переехало | переносим задачу | хвосты	持ち越し | キャリーオーバー	이월 | 다음으로 넘김	延到下期 | 遞延	顺延 | 遗留到下期
+pm.carry_over	carry over | carry-over | spillover	перенос в следующий спринт | переехало | переносим задачу	持ち越し | キャリーオーバー	이월 | 다음으로 넘김	延到下期 | 遞延	顺延 | 遗留到下期
 pm.commitment	sprint commitment | commitment	обязательства | коммитмент | коммитмента | взять в спринт	コミットメント | 約束事項	커밋먼트 | 약속 범위	承諾範圍 | 衝刺承諾	承诺范围 | 迭代承诺
 pm.take_task	pick up a task | take ownership	взять задачу | беру задачу | возьму в работу | взять в работу | забрать таску	タスクを引き取る | 引き受ける | 巻き取る	작업을 맡다 | 가져가다	認領任務 | 接手	认领任务 | 接手
 pm.close_ticket	close the ticket | resolve the issue	закрыть тикет | закрыть задачу | закрываем | зарезолвить | резолвнуть	チケットをクローズ | 課題を完了	티켓 종료 | 이슈 해결	結案 | 關閉工單	关单 | 关闭工单
@@ -358,7 +358,7 @@ pm.churn	churn | churn rate	отток | оттока | отток пользо�
 pm.retention	retention | user retention	удержание | ретеншн | ретеншен | удержания	リテンション | 継続率	리텐션 | 유지율	留存率 | 使用者留存	留存率 | 用户留存
 pm.conversion	conversion rate | conversion	конверсия | конверсии | конверсию | конверт	コンバージョン | 転換率 | CVR	전환율 | 컨버전	轉換率	转化率
 pm.dashboard	dashboard | project dashboard	дашборд | дашборда | дашборде | дашборды | панель мониторинга	ダッシュボード	대시보드	儀表板 | 儀表盤	仪表板 | 看板大屏 | 仪表盘
-pm.report	written report | status report	отчёт | отчёта | отчёту | репорт | статус-репорт	レポート | 報告書	보고서 | 리포트	報告 | 狀態報告	报告 | 状态报告
+pm.report	written report | status report	репорт | статус-репорт	レポート | 報告書	보고서 | 리포트	報告 | 狀態報告	报告 | 状态报告
 pm.slide_review	read-out | readout	ридаут | итоговый доклад | подведение итогов	報告会 | 成果報告	결과 보고 | 리드아웃	成果報告會 | 結果簡報	成果汇报 | 结果汇报
 pm.exec_summary	executive summary | TL;DR | tldr	краткое резюме | выжимка | тлдр | коротко о главном	エグゼクティブサマリー | 要約 | 要点	핵심 요약 | 요약본	執行摘要 | 重點摘要	执行摘要 | 要点摘要
 pm.leadership	leadership | management | upper management	руководство | менеджмент | высшее руководство | топ-менеджмент	経営陣 | 上層部 | マネジメント層	경영진 | 윗선 | 관리자층	管理層 | 高層	管理层 | 高层

@@ -79,6 +79,8 @@ def _ru_noun_ok(word: str, src_word: str, stem: str) -> bool:
     src = _norm(src_word)
     if word == src:
         return True
+    if src_word.isupper() and len(src_word) <= SHORT_LATIN:
+        return False  # #1799: an acronym (ПР, ОС) matches only itself: "ПР" + case ending -и is "при"
     if src.endswith(("ить", "ать")) and len(src) >= 6:
         base = src[:-3]
         for w in (word, word[:-2] if word.endswith(("ся", "сь")) else None):  # #1439: reflexive (задеплоился, откатилось)
