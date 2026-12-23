@@ -9,7 +9,7 @@
 {"acronym": "IOMMU", "set": "core", "en": "Turn on the IOMMU and run the test again."}
 {"acronym": "OOM", "set": "core", "en": "The process was killed by the OOM handler."}
 {"acronym": "RCU", "set": "core", "en": "The list is protected by RCU on the read side."}
-{"acronym": "NAPI", "set": "core", "en": "The network driver uses NAPI to receive packets."}
+{"acronym": "NAPI", "set": "core", "en": "The network driver uses NAPI to receive packets.", "accept": ["nappy"]}
 {"acronym": "SKB", "set": "core", "en": "We free the SKB after the packet is sent."}
 {"acronym": "WMM", "set": "core", "en": "Voice traffic gets priority from WMM on this router."}
 {"acronym": "EHT", "set": "core", "en": "The new access point supports EHT rates."}

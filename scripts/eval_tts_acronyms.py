@@ -39,11 +39,12 @@ def load_cases(path: Path = CASES) -> list[dict]:
     return [json.loads(x) for x in Path(path).read_text("utf-8").splitlines() if x.strip()]
 
 
-def judge(acronym: str, heard: str) -> str:
-    """'exact' | 'spelled' | 'miss' (see the module docstring)."""
+def judge(acronym: str, heard: str, accept=()) -> str:
+    """'exact' | 'spelled' | 'miss' (see the module docstring). `accept`: other spellings of the way engineers say the
+    acronym that count as exact (a case's "accept" list, e.g. NAPI said as "nappy")."""
     key = "".join(wer.tokenize(acronym, "en"))
     toks = wer.tokenize(heard, "en")
-    if key in toks:
+    if key in toks or any("".join(wer.tokenize(a, "en")) in toks for a in accept):
         return "exact"
     for i in range(len(toks)):
         joined = ""
@@ -78,11 +79,11 @@ def run(cases: list[dict], speak, hear, recheck=None) -> list[dict]:
             for c in cases:
                 audio = speak(c["en"], speaker)
                 heard = hear(*audio)
-                out.append({**c, "voice": name, "heard": heard, "result": judge(c["acronym"], heard),
+                out.append({**c, "voice": name, "heard": heard, "result": judge(c["acronym"], heard, c.get("accept", ())),
                             "wer": wer.score(c["en"], heard, "en")["rate"]})
                 if recheck and out[-1]["result"] != "exact":
                     again = recheck(*audio)
-                    out[-1]["recheck"] = {"heard": again, "result": judge(c["acronym"], again)}
+                    out[-1]["recheck"] = {"heard": again, "result": judge(c["acronym"], again, c.get("accept", ()))}
                 print(f"{name}: {c['acronym']}: {out[-1]['result']}: {heard}", file=sys.stderr, flush=True)
     return out
 
