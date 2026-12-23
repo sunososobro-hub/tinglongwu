@@ -1573,7 +1573,8 @@ class App(GpuOfferMixin, UpdateMixin):
         else:
             self.scene_line.pack_forget()
             combo.pack(in_=self.toolbar, side="left", padx=(8, 0), after=pair)
-        pair.pack_configure(padx=(max(0, (width - group) // 2 - 12) if wide else 0, 0))
+        # #2327: centred, but never so far right that the badge / A- A+ / settings on the right are squeezed
+        pair.pack_configure(padx=(max(0, min((width - group) // 2 - 12, width - group - right - 12)) if wide else 0, 0))
 
     def _badge_words(self, on: bool):
         """#2327: the badge shows its words, or (narrow window) only its dot."""
