@@ -206,6 +206,16 @@ Measured here (no MT model in the cloud run, so this is the **source-side** coun
 
 All 24 polysemy hits are the intended technical sense (ветка -> 分支, прод -> 正式環境, сборка -> 建置, ...). Of the 8 idiom-line hits, 2 are false hits on everyday sentences: `поллитры` (matches `поллить`, `software-dev` / `hardware-embedded` polling entries) and `пошло коту под хвост` (matches `хвосты`, `meeting-pm` `pm.carry_over`). That is within the issue's "not more than 2 everyday lines" bar, but only if MT output confirms it: re-run `eval-fragments` with and without `--term-scenario none` before treating #1799 as closed.
 
+MT-level result before the fix below ([run 48099066011](https://github.com/sunososobro-hub/tinglongwu/actions/runs/48099066011), Hy-MT2 CPU, greedy), tables off -> on for ru source:
+
+| set | off | on |
+|---|---|---|
+| polysemy wrong senses (of 23) | 5 | 3 |
+| polysemy chrF | 19.5 | 26.0 |
+| everyday ru lines scored worse (of 36) | - | 4 |
+
+The 4 worse lines plus the uncounted idiom-ru-07 traced to these prompt hits, now removed (#1799 follow-up): `поллить` (polling) on поллитры; the acronym `ПР` (merge request) on при (`ПР` + case ending -и): Cyrillic acronyms of up to 4 letters now match only themselves; the everyday `отчёт` (pm.report) on complete-ru-02; `хвосты` (pm.carry_over) on хвост; `пок` (PoC) on пока. After the fix, complete-ru-02 and idiom-ru-07/08 build the same prompt as tables-off; fragment-ru-12 keeps only `потеря пакетов` from its context line; idiom-ru-13 (`шлюз` -> 閘道, gateway instead of valve) is the intended sense. The `eval-fragments` run on this change gives the new off -> on count; > 2 worse everyday lines -> `tech` becomes opt-in for ru.
+
 ## Japanese eval set (ja -> zh-TW, #346)
 
 50-60 FLEURS ja_jp test utterances (the builder keeps up to `--n 60` and fails below `--min 50`) (read FLORES sentences) with the human FLORES-200 zho_Hant translation of the same sentence as the zh-TW reference. Licences: FLEURS CC-BY 4.0 (audio, ja transcript), FLORES-200 CC-BY-SA 4.0 (reference); the built folder carries a `LICENSE.txt`. The data is downloaded once and never committed.
