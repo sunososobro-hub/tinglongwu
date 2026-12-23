@@ -1,21 +1,23 @@
 # English TTS pronunciation map (#2073): ACRONYM<TAB>respelling the voice reads the way engineers say it.
 # Applied before synthesis, whole word, case-sensitive, English only. Add a line to add a term. Lines starting with # are ignored.
-KASAN	kay-sun
+# A term mapped to itself is checked and left alone: the voice already reads it right, and spaced letters ending in a
+# lone A were read as the article ("D M A" -> "DM or", run 51334781068). Spell such letters by name (ay, eff, ...).
+KASAN	kay-ay-san
 KCSAN	kay-see-san
 UBSAN	you-bee-san
 DFS	D F S
-UAF	U A F
+UAF	UAF
 MLO	M L O
-WFDMA	W F D M A
-DMA	D M A
+WFDMA	WFDMA
+DMA	DMA
 IOMMU	eye-oh-em-em-you
 OOM	O O M
 RCU	R C U
-NAPI	nappy
+NAPI	en-ay-pee-eye
 SKB	S K B
 WMM	W M M
 EHT	E H T
-OFDMA	O F D M A
+OFDMA	oh-eff-dee-em-ay
 MU-MIMO	M U M I M O
 SSID	S S I D
 BSSID	B S S I D

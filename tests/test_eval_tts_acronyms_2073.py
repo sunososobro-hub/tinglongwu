@@ -45,8 +45,34 @@ def test_main_counts_core_only_and_turns_the_map_off_for_the_control(tmp_path, m
     assert ev.main(["--out", str(out)], (speak, hear, lambda: closed.append(1))) == 0
     md = out.read_text("utf-8")
     assert closed == [1] and len(sent) == 60
-    assert "kay-sun" in sent[0][1] and "KASAN" in sent[40][1]
+    assert "kay-ay-san" in sent[0][1] and "KASAN" in sent[40][1]
     assert "- try_text voice 4 (bm_george): core exact 15/15 (needs 14: met), 0 more spelled apart; extra exact 5/5" in md
     assert "- app default voice 0 (am_michael): core exact 13/15 (needs 14: not met)" in md
     assert "| KASAN | core | exact | miss: `a / 'b' @c` | exact |" in md
     assert tts_client.respell is tts_acronyms.respell  # restored
+
+
+def test_recheck_re_hears_only_non_exact_clips_and_never_changes_the_counts(tmp_path, monkeypatch):
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    again = []
+
+    def speak(text, speaker):
+        return text, speaker
+
+    def hear(text, speaker):
+        return "add Casin" if speaker == 0 and "KASAN" in text else text
+
+    def recheck(text, speaker):
+        again.append((text, speaker))
+        return "Please add KASAN to the debug build."
+
+    out = tmp_path / "t.md"
+    assert ev.main(["--out", str(out), "--recheck", "medium"], (speak, hear, lambda: None, recheck)) == 0
+    md = out.read_text("utf-8")
+    assert len(again) == 1 and again[0][1] == 0  # the one miss, same audio
+    assert "- app default voice 0 (am_michael): core exact 14/15 (needs 14: met)" in md
+    assert "Non-exact clips re-heard with whisper-medium (not counted): 1/1 exact" in md
+    assert "- KASAN, app default voice 0 (am_michael): exact" in md
+    out2 = tmp_path / "u.md"
+    assert ev.main(["--out", str(out2)], (speak, hear, lambda: None, recheck)) == 0  # no --recheck: off
+    assert len(again) == 1 and "re-heard" not in out2.read_text("utf-8")

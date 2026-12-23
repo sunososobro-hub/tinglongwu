@@ -6,12 +6,12 @@ from tinglongwu.reverse.tts_client import TTSClient
 def test_shipped_map_has_at_least_15_terms_and_is_parsed_from_the_data_file():
     m = ta.load_map()
     assert len(m) >= 15
-    assert m["KASAN"] == "kay-sun" and m["DFS"] == "D F S"
+    assert m["KASAN"] == "kay-ay-san" and m["DFS"] == "D F S"
 
 
 def test_respell_replaces_whole_words_only():
-    assert ta.respell("add KASAN and check DFS") == "add kay-sun and check D F S"
-    assert ta.respell("KASAN's report, UAF.") == "kay-sun's report, U A F."
+    assert ta.respell("add KASAN and check DFS") == "add kay-ay-san and check D F S"
+    assert ta.respell("KASAN's report, UAF.") == "kay-ay-san's report, UAF."
     assert ta.respell("DFSX and xDFS and kasan") == "DFSX and xDFS and kasan"
 
 
@@ -54,4 +54,4 @@ def test_client_speak_sends_respelled_text():
     c = TTSClient.__new__(TTSClient)
     c.engine, c.speaker, c.lang, c.proc, c._n = "kokoro", 4, "en", _P(), 0
     list(c.speak("add KASAN", "en"))
-    assert b"add kay-sun" in sent[0]
+    assert b"add kay-ay-san" in sent[0]
