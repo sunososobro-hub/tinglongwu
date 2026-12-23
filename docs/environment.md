@@ -37,7 +37,7 @@ Every `TLWU_*` variable the code under `src/` reads. Set one in the shell before
 | `TLWU_END_SILENCE` | Seconds of silence that end a segment (same as `--end-silence`). Lower = text appears sooner. | 0.6 on CUDA, 0.5 on CPU | `TLWU_END_SILENCE=0.4` |
 | `TLWU_PAUSE_SEND` | Pause (seconds) after which a partial sentence is sent on (same as `--pause-send`). | 0.8 (ja 0.5) | `TLWU_PAUSE_SEND=0.6` |
 | `TLWU_SEAM_CUT` | `0` / `1` forces the seam cut on or off. | `1` for file input, `0` for live input | `TLWU_SEAM_CUT=0` |
-| `TLWU_SPEC_ASR` | `1` starts recognizing during a pause, before the cut (#2319 spike; the segmenter hook only, the pipeline does not use it yet). | off | `TLWU_SPEC_ASR=1` |
+| `TLWU_SPEC_ASR` | `1` starts recognizing during a pause, before the cut (#2319 spike): the result is used when the speaker really stopped, otherwise discarded; `--debug-latency` logs `spec-asr started N used M`. Not with `--stream`. | off | `TLWU_SPEC_ASR=1` |
 | `TLWU_DEFAULT_HOTWORDS` | `1`: use the built-in hotword list for every language that has one; `0`: off. | per language | `TLWU_DEFAULT_HOTWORDS=1` |
 | `TLWU_HYMT_TEMP` | Sampling temperature of the HY-MT translator; `0` gives repeatable terminology. | the model's sampling default | `TLWU_HYMT_TEMP=0` |
 
