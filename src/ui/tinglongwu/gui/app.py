@@ -1541,17 +1541,17 @@ class App(GpuOfferMixin, UpdateMixin):
         group = sum(w.winfo_reqwidth() for w in (pair, combo)) + 10
         right = sum(w.winfo_reqwidth() for w in (self.badge, self.font_frame, self.btn_settings)) + 14
         limit = min(width, TOOLBAR_ONE_ROW_MAX)  # narrow: one row never asks for more, even if the window has it
-        if group + right + 24 > (width if wide else limit) and width > 1:  # #2327: a wide window can be too narrow for CI fonts too  # first give up the badge's words: its dot stays
+        if group + right + (40 if wide else 24) > (width if wide else limit) and width > 1:  # #2327: a wide window can be too narrow for CI fonts too  # first give up the badge's words: its dot stays
             right -= self.badge.winfo_reqwidth()
             self._badge_words(False)
             self.badge.update_idletasks()
             right += self.badge.winfo_reqwidth()
-        if group + right + 24 > (width if wide else limit) and width > 1:  # #2327: a wide window can be too narrow for CI fonts too  # then shorten the language pair
+        if group + right + (40 if wide else 24) > (width if wide else limit) and width > 1:  # #2327: a wide window can be too narrow for CI fonts too  # then shorten the language pair
             group -= pair.winfo_reqwidth()
             self._pair_mode(1)
             pair.update_idletasks()
             group += pair.winfo_reqwidth()
-        if group + right + 24 > (width if wide else limit) and width > 1:  # #2327: a wide window can be too narrow for CI fonts too  # wide fonts (Linux): slimmer buttons, shorter pair
+        if group + right + (40 if wide else 24) > (width if wide else limit) and width > 1:  # #2327: a wide window can be too narrow for CI fonts too  # wide fonts (Linux): slimmer buttons, shorter pair
             self._slim_toolbar(True)
             self._pair_mode(2)
             pair.update_idletasks()
@@ -1574,7 +1574,7 @@ class App(GpuOfferMixin, UpdateMixin):
             self.scene_line.pack_forget()
             combo.pack(in_=self.toolbar, side="left", padx=(8, 0), after=pair)
         # #2327: centred, but never so far right that the badge / A- A+ / settings on the right are squeezed
-        pair.pack_configure(padx=(max(0, min((width - group) // 2 - 12, width - group - right - 12)) if wide else 0, 0))
+        pair.pack_configure(padx=(max(0, min((width - group) // 2 - 12, width - group - right - 40)) if wide else 0, 0))
 
     def _badge_words(self, on: bool):
         """#2327: the badge shows its words, or (narrow window) only its dot."""
