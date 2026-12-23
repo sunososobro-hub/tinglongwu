@@ -65,8 +65,13 @@ jobs:
       - name: Whisper + pinned public clips (FLEURS ru, MS-SNSD noise, librosa example music)
         run: |
           tlwu-setup --whisper "$WHISPER" --models-dir "$TLWU_MODELS"
-          [ -f "$DATA/manifest.jsonl" ] || python scripts/bench/make_ci_smoke.py --pins eval/matrix_pins.json --out "$DATA"
-          python scripts/bench/fetch_nonspeech.py --out "$DATA"
+          # run 51333678094 failed on one HTTP 504 from huggingface.co: retry (a sha256 mismatch fails every try)
+          for i in 1 2 3 4; do
+            { [ -f "$DATA/manifest.jsonl" ] || python scripts/bench/make_ci_smoke.py --pins eval/matrix_pins.json --out "$DATA"; } \
+              && python scripts/bench/fetch_nonspeech.py --out "$DATA" && exit 0
+            sleep $((i * 20))
+          done
+          exit 1
       - name: A/B (CPU)
         run: |
           python scripts/bench/silence_floor_ab.py --data "$DATA" --model "$WHISPER" --device cpu --out "table-$WHISPER.md"
