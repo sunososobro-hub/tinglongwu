@@ -7,15 +7,17 @@ falls back to the CPU engine with exactly one stderr line, never a crash.
 from __future__ import annotations
 
 import ctypes
+import math
 import os
 import sys
 import threading
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 
 from . import mt_backend
-from .asr import SAMPLE_RATE, WARMUP_S, FasterWhisperRecognizer, Recognizer, Transcript
+from .asr import SAMPLE_RATE, WARMUP_S, FasterWhisperRecognizer, Recognizer, Transcript, token_cap
 from .langfollow import SPEAK_LANGS, clear_lang, script_lang, write_lang
 from .repeat import filter_hallucination
 from .vulkan_hint import fallback_line
@@ -26,6 +28,30 @@ WHISPER_LIB = "tlwu-whisper.dll" if sys.platform == "win32" else "libtlwu-whispe
 WHISPER_ABI = 1  # = TLWU_WHISPER_ABI in scripts/whisper_vulkan/tlwu_whisper.cpp
 MODEL_DIR = "whisper-cpp"  # models/whisper-cpp/ggml-<size>.bin (whisper.cpp needs its own ggml model files)
 _TEXT_MAX = 8192
+
+# #2312 TLWU_ASR_FIT=1: encode a window just longer than the segment instead of Whisper's fixed 30 s.
+FIT_MARGIN_S = 2.0                  # silence kept after the segment
+FIT_MIN_S, FIT_MAX_S = 5.0, 30.0    # window limits; 30 s = the full window
+AUDIO_CTX_PER_S = 50                # Whisper encoder positions per second (1500 = 30 s)
+DEFAULT_TEMP_INC = -1.0             # "whisper.cpp's own temperature_inc" in tlwu_whisper_transcribe2
+
+
+class DecodeLimits(NamedTuple):
+    """Per-call settings of tlwu_whisper_transcribe2 (#2312)."""
+    audio_ctx: int = 0                          # encoder positions, 0 = full window
+    max_tokens: int = 0                         # 0 = no cap
+    temperature_inc: float = DEFAULT_TEMP_INC   # 0 = one decode pass
+
+
+def fit_enabled() -> bool:
+    return os.environ.get("TLWU_ASR_FIT", "").strip() == "1"
+
+
+def fit_limits(seconds: float, live: bool) -> DecodeLimits:
+    """The limits for one segment: a window fitted to its length; live adds one pass and the CPU engine's token cap."""
+    window = min(FIT_MAX_S, max(FIT_MIN_S, seconds + FIT_MARGIN_S))
+    ctx = math.ceil(window * AUDIO_CTX_PER_S)
+    return DecodeLimits(ctx, token_cap(seconds), 0.0) if live else DecodeLimits(ctx)
 
 
 class WhisperCppBackend:
@@ -57,8 +83,30 @@ class WhisperCppBackend:
         if not self._ctx:
             raise RuntimeError(f"whisper.cpp could not load {Path(model_path).name}")
 
-    def transcribe(self, audio: np.ndarray, language: str | None):
-        """(text, lang, no_speech_prob, avg_logprob), or None when whisper.cpp found no text."""
+    def _transcribe2(self):
+        """#2312: the C function that takes DecodeLimits, or None when the pack's library predates it."""
+        fn = getattr(self, "_fn2", None)
+        if fn is None:
+            try:
+                fn = self._lib.tlwu_whisper_transcribe2
+            except AttributeError:
+                fn = False
+            else:
+                f = ctypes.POINTER(ctypes.c_float)
+                fn.restype = ctypes.c_int
+                fn.argtypes = [ctypes.c_void_p, f, ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                               ctypes.c_int, ctypes.c_int, ctypes.c_float,
+                               ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int, f, f]
+            self._fn2 = fn
+        return fn or None
+
+    def can_fit(self) -> bool:
+        """#2312: the installed library honours DecodeLimits (TLWU_ASR_FIT=1 has an effect)."""
+        return self._transcribe2() is not None
+
+    def transcribe(self, audio: np.ndarray, language: str | None, limits: DecodeLimits | None = None):
+        """(text, lang, no_speech_prob, avg_logprob), or None when whisper.cpp found no text. limits (#2312): None =
+        the C side's fixed settings; a library without tlwu_whisper_transcribe2 ignores them, with one note."""
         pcm = np.ascontiguousarray(audio, dtype=np.float32)
         text = ctypes.create_string_buffer(_TEXT_MAX)
         lang = ctypes.create_string_buffer(16)
@@ -66,10 +114,18 @@ class WhisperCppBackend:
         with self._lock:
             if not self._ctx:
                 raise RuntimeError("whisper.cpp context is closed")
-            rc = self._lib.tlwu_whisper_transcribe(
-                self._ctx, pcm.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), int(pcm.size),
-                (language or "auto").encode("ascii"), self._threads, text, _TEXT_MAX, lang, 16,
-                ctypes.byref(no_speech), ctypes.byref(logprob))
+            fn, extra = self._lib.tlwu_whisper_transcribe, ()
+            if limits is not None:
+                fn2 = self._transcribe2()
+                if fn2 is not None:
+                    fn, extra = fn2, tuple(limits)
+                elif not getattr(self, "_fit_noted", False):
+                    self._fit_noted = True
+                    print("tlwu: TLWU_ASR_FIT=1 has no effect: the installed Vulkan pack is too old for it",
+                          file=sys.stderr, flush=True)
+            rc = fn(self._ctx, pcm.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), int(pcm.size),
+                    (language or "auto").encode("ascii"), self._threads, *extra, text, _TEXT_MAX, lang, 16,
+                    ctypes.byref(no_speech), ctypes.byref(logprob))
         if rc != 0:
             raise RuntimeError(f"whisper.cpp transcribe failed (rc={rc})")
         out = text.value.decode("utf-8", "replace").strip()
@@ -131,7 +187,8 @@ class WhisperCppVulkanRecognizer(Recognizer):
 
     #1759: the live session's recognizer attributes, so cli._run_session can use it in place of faster-whisper:
     - device: "vulkan" (the session keeps its own "cpu" device for MT and CPU-mode settings).
-    - live: accepted, no-op (the C side has its own fixed decode settings, no per-sentence time budget).
+    - live: only with TLWU_ASR_FIT=1 (#2312): one decode pass and a token cap per segment. Without the flag a no-op
+      (the C side's fixed settings). Never a per-sentence time budget.
     - warm_up(): one throw-away decode, so Vulkan shader setup is paid before "ready".
     - glossary: number normalization applied to the text; hotwords are a no-op (the C API has no prompt).
     - candidates: whisper.cpp auto-detects; a language outside the set is decoded again with the current /
@@ -175,6 +232,10 @@ class WhisperCppVulkanRecognizer(Recognizer):
         fn = getattr(self._load(), "detect_language", None)
         return fn(audio) if fn is not None else None
 
+    def _fit_kw(self, audio: np.ndarray) -> dict:
+        """#2312: {} (today's call) unless TLWU_ASR_FIT=1."""
+        return {"limits": fit_limits(len(audio) / SAMPLE_RATE, self.live)} if fit_enabled() else {}
+
     def _post(self, text: str) -> str:
         text = filter_hallucination(str(text).strip())
         return self.glossary.normalize_numbers(text) if self.glossary else text
@@ -183,7 +244,7 @@ class WhisperCppVulkanRecognizer(Recognizer):
         """Streaming draft: decodes in the locked / current language and never commits language state (no lock,
         no _cur, no lang_file), like faster-whisper's partial()."""
         lang = self.lang or (self._cur if self.candidates else None)
-        r = self._load().transcribe(audio, lang, **self._draft_kw)
+        r = self._load().transcribe(audio, lang, **self._draft_kw, **self._fit_kw(audio))
         if not r or not str(r[0]).strip():
             return None
         text = self._post(r[0])
@@ -191,7 +252,7 @@ class WhisperCppVulkanRecognizer(Recognizer):
                           avg_logprob=r[3]) if text else None
 
     def transcribe(self, audio: np.ndarray) -> Transcript | None:
-        r = self._load().transcribe(audio, self.lang)
+        r = self._load().transcribe(audio, self.lang, **self._fit_kw(audio))
         if not r or not str(r[0]).strip():
             return None
         text, lang, no_speech, logprob = r
@@ -199,7 +260,7 @@ class WhisperCppVulkanRecognizer(Recognizer):
             lang = script_lang(str(text), lang or "")
             if lang not in self.candidates:  # whisper.cpp has no candidate set: decode again in a candidate language
                 lang = self._cur if self._cur in self.candidates else self.candidates[0]
-                r = self._load().transcribe(audio, lang)
+                r = self._load().transcribe(audio, lang, **self._fit_kw(audio))
                 if not r or not str(r[0]).strip():
                     return None
                 text, _l, no_speech, logprob = r
