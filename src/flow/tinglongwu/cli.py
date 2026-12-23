@@ -436,6 +436,23 @@ def asr_shared_recognizer(a, mdir, kw, *, say, load=None):
                                       glossary=kw["glossary"], candidates=kw["candidates"], lang_file=kw["lang_file"])
 
 
+def _cpu_fallback_model(model: str, mdir, was_vulkan: bool, say) -> str:
+    """#2317: Vulkan failed at start and only the whisper.cpp file of `model` exists: run the best installed CPU model
+    with one plain line instead of stopping with "model not found". Unchanged when the CPU model is there."""
+    if not was_vulkan:
+        return model
+    from .models import pick_whisper, whisper_installed
+
+    have = whisper_installed(mdir)
+    if model in have or not have:
+        return model
+    alt = pick_whisper(model, mdir, None)
+    if alt in have and alt != model:
+        say(f"tlwu: {model} is not installed for the CPU, so this session uses {alt} on the CPU instead")
+        return alt
+    return model
+
+
 def live_recognizer(a, mdir, dev: str, glossary=None, cands=None, *, select=None, ready=None, vulkan=None,
                     env=None, say=None, allowed=None, shared_load=None):
     """#1759: the live session's speech engine. CUDA (dev "cuda") -> faster-whisper on the GPU, unchanged. No CUDA:
@@ -471,7 +488,7 @@ def live_recognizer(a, mdir, dev: str, glossary=None, cands=None, *, select=None
                 mt_backend.vulkan_pack_dir(warn=lambda m: None), env=env) or "no_loader", use="ASR"))
     rec, backend = (select or asr_vulkan.select_recognizer)(
         mdir, a.model, a.lang, cuda=dev == "cuda", vulkan=use_vk, env=env, warn=say,
-        cpu_factory=lambda device: FasterWhisperRecognizer(mdir, a.model, a.lang, device, **kw),
+        cpu_factory=lambda device: FasterWhisperRecognizer(mdir, _cpu_fallback_model(a.model, mdir, use_vk, say), a.lang, device, **kw),
         vulkan_factory=lambda: asr_vulkan.WhisperCppVulkanRecognizer(mdir, a.model, a.lang, **kw))
     where = ("vulkan (whisper.cpp)" if backend == "vulkan" else
              "GPU" if getattr(rec, "device", backend) == "cuda" else "CPU")  # a CUDA load may have fallen back
