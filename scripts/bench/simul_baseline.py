@@ -52,6 +52,9 @@ TESTS = {
                    "limits": {"total_p95": 1.0, "fragments": -1.0, "chrf": -1.0}},
     "la-commit": {"issue": 2126, "name": "TLWU_LA_COMMIT=1", "both": {"stream": True}, "arm": {},
                   "env": {"TLWU_LA_COMMIT": "1"}, "limits": {"total_p50": 0.5, "wer": -1.0}},
+    # #2319: recognize during the pause; the table counts tentative decodes started / used so "never fired" shows
+    "spec-asr": {"issue": 2319, "name": "TLWU_SPEC_ASR=1", "both": {}, "arm": {}, "env": {"TLWU_SPEC_ASR": "1"},
+                 "limits": {"total_p50": 0.4, "wer": -1.0}},
 }
 # metric -> (table row, True when higher is better or None for information only)
 AB_ROWS = {"total_p50": ("speech end -> final line p50, s", False), "total_p95": ("speech end -> final line p95, s", False),
@@ -66,12 +69,15 @@ AB_ROWS = {"total_p50": ("speech end -> final line p50, s", False), "total_p95":
            "none_carry": ("  no prefix: budget-cut tail, per run", None),
            "none_other": ("  no prefix: model / language, per run", None),
            "partials": ("partials per segment at its final ASR call", None),
-           "cuts": ("early clause cuts per run", None)}
+           "cuts": ("early clause cuts per run", None),
+           "spec_started": ("tentative decodes started per run", None),
+           "spec_used": ("tentative decodes used per run", None)}
 LA_NONE_RE = re.compile(r"la-commit none: (\S+) \((\d+) partials\)")
 MIN_WORDS = 3  # the meeting preset's --min-words = the default of scripts/bench/fragment_rate.py
 RUN_LIMIT_S = 240  # one replay is about 50 s of audio plus model load; a hung run is killed and reported
 _WORDS = re.compile(r"\w+(?:[-\u2010\u2011]\w+)*", re.UNICODE)
 _CUTS = re.compile(r"latency: clause cuts (\d+)")
+_SPEC = re.compile(r"latency: spec-asr started (\d+) used (\d+)")
 
 
 def select(rows: list[dict], lang: str, min_words: int = 0, max_clips: int = 0) -> list[dict]:
@@ -86,6 +92,14 @@ def clause_cuts(log: list[tuple[float, str]]):
     """#2124: early clause cuts the replay reported (`latency: clause cuts N`); None when it printed none (cut off)."""
     hits = [int(m.group(1)) for _, line in log for m in [_CUTS.search(line)] if m]
     return hits[-1] if hits else None
+
+
+def spec_counts(log: list[tuple[float, str]]) -> dict:
+    """#2319: tentative decodes the replay started / used (`latency: spec-asr started N used M`); None when it printed
+    none (cut off, or the flag did not take)."""
+    hits = [m for _, line in log for m in [_SPEC.search(line)] if m]
+    m = hits[-1] if hits else None
+    return {"spec_started": int(m.group(1)) if m else None, "spec_used": int(m.group(2)) if m else None}
 
 
 def la_commit_counts(lines) -> dict:
@@ -240,7 +254,7 @@ def pool(runs: list[dict]) -> dict:
         vals = [v for r in runs for v in r[key]]
         out[f"{key}_p50"], out[f"{key}_p95"] = (pct(vals, .5), pct(vals, .95)) if vals else (None, None)
     for key in ("wer", "chrf", "fragments", "lines", *(k for k in AB_ROWS if k == "forced" or k.startswith("none_")),
-                "partials", "cuts"):
+                "partials", "cuts", "spec_started", "spec_used"):
         vals = [r[key] for r in runs if r.get(key) is not None]
         out[key] = sum(vals) / len(vals) if vals else None
     return out
@@ -311,6 +325,9 @@ def run_ab(a) -> int:
                          **(la_commit_counts(line for _, line in log) if stream else {}),
                          # the base arm runs without --clause-cut, so it never cuts
                          "cuts": (clause_cuts(log) if name == "test" else 0) if spec["arm"].get("clause_cut") else None,
+                         # the base arm runs without TLWU_SPEC_ASR, so it never decodes during a pause
+                         **((spec_counts(log) if name == "test" else {"spec_started": 0, "spec_used": 0})
+                            if spec["env"].get("TLWU_SPEC_ASR") else {}),
                          **score_run(rows, refs, a.lang)}
         if len(got) == 2:  # a round counts only when both arms finished
             for name, r in got.items():

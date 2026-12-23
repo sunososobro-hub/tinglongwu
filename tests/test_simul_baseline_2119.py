@@ -209,3 +209,37 @@ def test_ab_table_counts_the_cuts_of_the_test_arm(tmp_path, monkeypatch, capsys)
     rc, _ = _ab(tmp_path, monkeypatch, 2, fake=FAKE + 'if test: print("latency: clause cuts 2", file=sys.stderr)\n')
     assert rc == 0
     assert "| early clause cuts per run | 0.00 | 2.00 |  |  |" in capsys.readouterr().out
+
+
+def test_spec_counts_read_from_the_replay_log():
+    assert sb.spec_counts([(1.0, "latency: asr 900 ms"), (2.0, "latency: spec-asr started 5 used 3")]) == \
+        {"spec_started": 5, "spec_used": 3}
+    assert sb.spec_counts([(1.0, "latency: asr 900 ms")]) == {"spec_started": None, "spec_used": None}
+
+
+def test_spec_asr_ab_sets_the_flag_only_in_the_test_arm_and_counts_tentative_decodes(tmp_path, monkeypatch, capsys):
+    """#2319: the arms differ only by TLWU_SPEC_ASR=1, and the table shows how often a tentative decode ran / was used."""
+    fake = FAKE.replace('test, rc = sys.argv[1], sys.argv[2], sys.argv[3] == "1"',
+                        'test, rc = sys.argv[1], sys.argv[2], __import__("os").environ.get("TLWU_SPEC_ASR") == "1"')
+    fake += 'if test: print("latency: spec-asr started 4 used 3", file=sys.stderr)\n'
+    (tmp_path / "fake.py").write_text(fake, encoding="utf-8")
+    row = {"id": "a", "lang": "ru", "wav": "a.wav", "ref_text": "один два три четыре", "ref_zh": "一二三四"}
+    (tmp_path / "manifest.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    monkeypatch.delenv("TLWU_SPEC_ASR", raising=False)
+    seen = []
+
+    def fake_cmd(audio, lang, jsonl, *a, save=None, **kw):
+        seen.append(kw)
+        return [sys.executable, str(tmp_path / "fake.py"), str(jsonl), str(save), "0", "0"]
+
+    monkeypatch.setattr(sb, "tlwu_cmd", fake_cmd)
+    rc = sb.main(["ab", "--test", "spec-asr", "--data", str(tmp_path), "--audio", "a.wav", "--lang", "ru",
+                  "--runs", "2", "--out-dir", str(tmp_path / "out")])
+    md = capsys.readouterr().out
+    assert rc == 0 and all(kw == {} for kw in seen)  # same CLI options in both arms
+    assert "base vs. `TLWU_SPEC_ASR=1`" in md and "#2319 limit" in md
+    assert "| speech end -> final line p50, s | 4.00 | 2.00 | +2.00 | >= +0.4: met |" in md
+    assert "| WER of the shown source lines, % | 0.00 | 25.00 | -25.00 | >= -1.0: NOT met |" in md
+    assert "| tentative decodes started per run | 0.00 | 4.00 |  |  |" in md
+    assert "| tentative decodes used per run | 0.00 | 3.00 |  |  |" in md
+    assert "early clause cuts" not in md
