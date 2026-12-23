@@ -489,7 +489,7 @@ def vulkan_ladder(a, mdir, glossary, cands, backend: str) -> dict:
 
     def make_asr(size):
         return asr_vulkan.WhisperCppVulkanRecognizer(mdir, size, a.lang, glossary=glossary, candidates=cands,
-                                                     lang_file=getattr(a, "lang_file", None))
+                                                     lang_file=getattr(a, "lang_file", None), live=True)
     return {"make_asr": make_asr, "installed": asr_vulkan.installed_sizes(mdir)}
 
 

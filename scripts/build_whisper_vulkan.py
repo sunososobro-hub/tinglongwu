@@ -68,6 +68,9 @@ def smoke(lib_dir: Path, model: Path, out=print) -> int:
     try:
         backend = asr_vulkan.WhisperCppBackend(Path(lib_dir) / asr_vulkan.WHISPER_LIB, Path(model), use_gpu=True)
         r = backend.transcribe(np.zeros(16000, dtype=np.float32), "en")
+        if not backend.can_fit():  # #2312: this source builds tlwu_whisper_transcribe2, so the library must have it
+            raise ImportError("tlwu_whisper_transcribe2 missing")
+        backend.transcribe(np.zeros(16000, dtype=np.float32), None, asr_vulkan.fit_limits(1.0, live=True))
     except Exception as e:  # noqa: BLE001 - report any load / ABI failure as one line
         out(f"whisper smoke: FAIL {type(e).__name__}: {e}")
         return 1

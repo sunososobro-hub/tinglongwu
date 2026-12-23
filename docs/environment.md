@@ -87,6 +87,7 @@ Not meant for normal use; behaviour can change without notice.
 | `TLWU_ASR_FIT_MARGIN` | Seconds of silence kept after the speech in that window. | 2.0 |
 | `TLWU_ASR_TEMP_PASSES` | Live temperature passes per decode (1..3). | 1 |
 | `TLWU_ASR_TOKENS_PER_S` | `max_new_tokens` per second of audio in live mode. | 12 |
+| `TLWU_ASR_FIT` | `1`: Vulkan speech recognition encodes only the segment plus 2 s (5 to 30 s) instead of a fixed 30 s window; live use also decodes each segment once, with a token cap. Accuracy not measured yet (#2314). | off |
 | `TLWU_ASR_SPLIT` | Label shown in the latency summary for A/B runs. | `-` |
 | `TLWU_BOTH` | `1` while listen+speak runs, so the CPU thread budget is split. Set by the app. | unset |
 | `TLWU_BUNDLED` | `1` in the packaged app (set by the launcher). | unset |

@@ -37,7 +37,7 @@ def speak_recognizer(a, mdir, dev: str, live: bool, *, env=None, cuda=None, vulk
         from .. import asr_shared
 
         return asr_shared.side_recognizer("speak", mdir, a.whisper, a.src, cpu_factory=cpu_factory, say=say,
-                                          load=shared_load)
+                                          load=shared_load, live=live)
     from .. import asr_vulkan, mt_backend, vulkan_probe
 
     if cuda is None:
@@ -63,7 +63,7 @@ def speak_recognizer(a, mdir, dev: str, live: bool, *, env=None, cuda=None, vulk
         use_vk = vk and bool(ready(mdir, a.whisper)) and bool(allowed())
     if vulkan_factory is None:
         def vulkan_factory():
-            return asr_vulkan.WhisperCppVulkanRecognizer(mdir, a.whisper, a.src)
+            return asr_vulkan.WhisperCppVulkanRecognizer(mdir, a.whisper, a.src, live=live)
     rec, backend = (select or asr_vulkan.select_recognizer)(
         mdir, a.whisper, a.src, cuda=has_cuda, vulkan=use_vk, env=env, warn=say,
         cpu_factory=cpu_factory, vulkan_factory=vulkan_factory)

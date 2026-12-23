@@ -27,11 +27,12 @@ SHARED_LINE = "tlwu: ASR shared on vulkan (one model, both sides)"
 
 
 class _Req:
-    __slots__ = ("side", "audio", "language", "final", "seq", "done", "result", "error", "op")
+    __slots__ = ("side", "audio", "language", "final", "seq", "done", "result", "error", "op", "limits")
 
-    def __init__(self, side, audio, language, final, seq, op="transcribe"):
+    def __init__(self, side, audio, language, final, seq, op="transcribe", limits=None):
         self.side, self.audio, self.language, self.final, self.seq = side, audio, language, bool(final), seq
         self.op = op  # "transcribe" | "detect" (#2118: the speak side's language check, queued like a final)
+        self.limits = limits  # asr_vulkan.DecodeLimits (#2312) or None = the backend's fixed settings
         self.done = threading.Event()
         self.result = None
         self.error: BaseException | None = None
@@ -53,19 +54,19 @@ class SharedASR:
             self._thread = threading.Thread(target=self._loop, name="tlwu-asr-shared", daemon=True)
             self._thread.start()
 
-    def enqueue(self, side: str, audio, language, final: bool = True, op: str = "transcribe") -> _Req:
+    def enqueue(self, side: str, audio, language, final: bool = True, op: str = "transcribe", limits=None) -> _Req:
         with self._cv:
             if self._closed:
                 raise RuntimeError("shared ASR is closed")
-            r = _Req(side, audio, language, final, next(self._seq), op)
+            r = _Req(side, audio, language, final, next(self._seq), op, limits)
             self._q.setdefault(side, deque()).append(r)
             self._waited.setdefault(side, 0)
             self._cv.notify()
             return r
 
-    def submit(self, side: str, audio, language, final: bool = True, op: str = "transcribe"):
+    def submit(self, side: str, audio, language, final: bool = True, op: str = "transcribe", limits=None):
         """Queue one decode and block until the worker ran it; returns the backend's result (or raises its error)."""
-        r = self.enqueue(side, audio, language, final, op)
+        r = self.enqueue(side, audio, language, final, op, limits)
         if self._thread is None:  # no worker (tests): run the queue in this thread
             while not r.done.is_set():
                 self.step()
@@ -94,7 +95,8 @@ class SharedASR:
                 fn = getattr(self.backend, "detect_language", None)
                 r.result = fn(r.audio) if fn is not None else None
             else:
-                r.result = self.backend.transcribe(r.audio, r.language)
+                kw = {} if r.limits is None else {"limits": r.limits}
+                r.result = self.backend.transcribe(r.audio, r.language, **kw)
         except BaseException as e:  # noqa: BLE001 - handed to the waiting side, the worker keeps running
             r.error = e
         finally:
@@ -140,8 +142,8 @@ class SideBackend:
     def __init__(self, shared: SharedASR, side: str):
         self.shared, self.side = shared, side
 
-    def transcribe(self, audio, language, final: bool = True):
-        return self.shared.submit(self.side, audio, language, final)
+    def transcribe(self, audio, language, final: bool = True, limits=None):
+        return self.shared.submit(self.side, audio, language, final, limits=limits)
 
     def detect_language(self, audio):
         return self.shared.submit(self.side, audio, None, True, op="detect")
