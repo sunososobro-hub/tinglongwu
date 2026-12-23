@@ -56,9 +56,34 @@ AB_ROWS = {"total_p50": ("speech end -> final line p50, s", False), "total_p95":
            "held_p95": ("segment's ASR text ready -> first shown p95, s", False),
            "wer": ("WER of the shown source lines, %", False), "chrf": ("chrF of the shown translation", True),
            "fragments": ("fragment rate (lines under 3 words), %", False), "lines": ("lines per run", None),
-           "forced": ("final ASR calls with a committed prefix, per run", None)}
+           "forced": ("final ASR calls with a committed prefix, per run", None),
+           # #2126 diagnosis (TLWU_LA_COMMIT=1 arm only): why the other final ASR calls had no prefix
+           "none_no-agree": ("  no prefix: no two partials agreed, per run", None),
+           "none_catch-up": ("  no prefix: catch-up join, per run", None),
+           "none_carry": ("  no prefix: budget-cut tail, per run", None),
+           "none_other": ("  no prefix: model / language, per run", None),
+           "partials": ("partials per segment at its final ASR call", None)}
+LA_NONE_RE = re.compile(r"la-commit none: (\S+) \((\d+) partials\)")
 MIN_WORDS = 3  # the meeting preset's --min-words = the default of scripts/bench/fragment_rate.py
 RUN_LIMIT_S = 240  # one replay is about 50 s of audio plus model load; a hung run is killed and reported
+
+
+def la_commit_counts(lines) -> dict:
+    """#2126: per run, final ASR calls with a forced prefix and the reasons of those without one (from the
+    --debug-latency log lines), plus the mean partial count per segment; {} when the run logged no la-commit line."""
+    out = {k: 0 for k in AB_ROWS if k == "forced" or k.startswith("none_")}
+    parts = []
+    for line in lines:
+        if "chars forced" in line:
+            out["forced"] += 1
+        elif m := LA_NONE_RE.search(line):
+            key = f"none_{m.group(1)}"
+            out[key if key in out else "none_other"] += 1
+            parts.append(int(m.group(2)))
+    if not parts and not out["forced"]:
+        return {}
+    out["partials"] = sum(parts) / len(parts) if parts else None
+    return out
 
 
 def pct(vals: list, q: float) -> float:
@@ -191,7 +216,8 @@ def pool(runs: list[dict]) -> dict:
     for key in ("total", "held"):
         vals = [v for r in runs for v in r[key]]
         out[f"{key}_p50"], out[f"{key}_p95"] = (pct(vals, .5), pct(vals, .95)) if vals else (None, None)
-    for key in ("wer", "chrf", "fragments", "lines", "forced"):
+    for key in ("wer", "chrf", "fragments", "lines", *(k for k in AB_ROWS if k == "forced" or k.startswith("none_")),
+                "partials"):
         vals = [r[key] for r in runs if r.get(key) is not None]
         out[key] = sum(vals) / len(vals) if vals else None
     return out
@@ -203,7 +229,11 @@ def ab_markdown(test: str, lang: str, base: list[dict], arm: list[dict], runs: i
     rows = [f"**{lang}: base vs. `{spec['name']}`**, {len(base)} / {len(arm)} of {runs} runs completed, arms alternated on "
             "one runner", "", f"| metric | base | test | gain (+ = better) | #{spec['issue']} limit |", "|---|---|---|---|---|"]
     for key, (name, higher) in AB_ROWS.items():
-        if b[key] is None or a[key] is None:
+        if b[key] is None and a[key] is None or higher is not None and (b[key] is None or a[key] is None):
+            continue
+        if b[key] is None or a[key] is None:  # information only, measured in one arm (#2126 la-commit lines)
+            rows.append(f"| {name} | {'' if b[key] is None else f'{b[key]:.2f}'} | "
+                        f"{'' if a[key] is None else f'{a[key]:.2f}'} |  |  |")
             continue
         gain = None if higher is None else round((a[key] - b[key]) * (1 if higher else -1), 2) + 0.0  # no "-0.00"
         limit = spec["limits"].get(key)
@@ -244,7 +274,7 @@ def run_ab(a) -> int:
                 continue
             rows = [r for r in map(json.loads, saved.read_text(encoding="utf-8").splitlines()) if "src" in r]
             got[name] = {"total": [r["total"] for r in recs], "held": [] if stream else held_waits(log),
-                         "forced": sum("chars forced" in line for _, line in log) if stream else None,
+                         **(la_commit_counts(line for _, line in log) if stream else {}),
                          **score_run(rows, refs, a.lang)}
         if len(got) == 2:  # a round counts only when both arms finished
             for name, r in got.items():
