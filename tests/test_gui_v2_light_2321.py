@@ -1,7 +1,7 @@
 """#2321: the v2 palette exists in both themes; pills, key hints and history cards follow the resolved theme."""
 import pytest
 
-from tinglongwu.gui import history_page, pills, theme
+from tinglongwu.gui import pills, theme
 
 
 def _lum(h):
