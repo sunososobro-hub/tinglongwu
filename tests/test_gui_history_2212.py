@@ -64,9 +64,9 @@ def test_selected_card_is_highlighted():
     from tinglongwu.gui import history_page, theme
 
     sel = history_page.card_colors(True, False)
-    assert sel == (theme.V2["card_hi"], theme.V2["accent"])
-    assert history_page.card_colors(False, False) == (theme.V2["card"], theme.V2["border"])
-    assert history_page.card_colors(False, True)[0] == theme.V2["card_hi"]
+    assert sel == (theme.v2_palette()["card_hi"], theme.v2_palette()["accent"])
+    assert history_page.card_colors(False, False) == (theme.v2_palette()["card"], theme.v2_palette()["border"])
+    assert history_page.card_colors(False, True)[0] == theme.v2_palette()["card_hi"]
 
 
 def test_highlights_filter_needs_non_empty_topic_notes(tmp_path):
