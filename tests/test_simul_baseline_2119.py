@@ -113,3 +113,78 @@ def test_run_cli_forwards_ab_flags(tmp_path, monkeypatch):
     assert rc == 0 and len(seen) == 2
     for cmd in seen:
         assert cmd[cmd.index("--clause-cut") + 1] == "12" and cmd[cmd.index("--max-wait") + 1] == "3.5"
+
+
+FAKE = """import json, sys, time
+jsonl, saved, test, rc = sys.argv[1], sys.argv[2], sys.argv[3] == "1", int(sys.argv[4])
+if rc:
+    print("tlwu: boom", file=sys.stderr); sys.exit(rc)
+rec = {"vad": 0.8, "asr": 1.0, "merge": 0.0, "mt": 0.0, "total": 2.0 if test else 4.0, "text": "x"}
+open(jsonl, "w").write(json.dumps(rec) + "\\n")
+src = ["один два,", "три четыре пять."] if test else ["один два три четыре."]
+with open(saved, "w", encoding="utf-8") as f:
+    for s in src:
+        f.write(json.dumps({"src": s, "dst": "一二三四"}) + "\\n")
+    f.write(json.dumps({"done": True}) + "\\n")
+print("latency: asr 900 ms for 8.0 s of audio (0 line(s) waiting for MT)", file=sys.stderr, flush=True)
+print("latency: line " + json.dumps(rec), file=sys.stderr, flush=True)
+"""
+
+
+def _ab(tmp_path, monkeypatch, runs, rc_of=lambda n: 0):
+    """`ab --test clause-cut` with tinglongwu replaced by FAKE; -> (exit code, arms in the order they ran)."""
+    (tmp_path / "fake.py").write_text(FAKE, encoding="utf-8")
+    row = {"id": "a", "lang": "ru", "wav": "a.wav", "ref_text": "один два три четыре", "ref_zh": "一二三四"}
+    (tmp_path / "manifest.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    order = []
+
+    def fake_cmd(audio, lang, jsonl, *a, save=None, clause_cut=None, **kw):
+        order.append("test" if clause_cut == 12 else "base")
+        return [sys.executable, str(tmp_path / "fake.py"), str(jsonl), str(save), str(int(clause_cut == 12)),
+                str(rc_of(len(order)))]
+
+    monkeypatch.setattr(sb, "tlwu_cmd", fake_cmd)
+    rc = sb.main(["ab", "--test", "clause-cut", "--data", str(tmp_path), "--audio", "a.wav", "--lang", "ru",
+                  "--runs", str(runs), "--out-dir", str(tmp_path / "out")])
+    return rc, order
+
+
+def test_ab_alternates_the_arms_and_checks_the_ticket_limits(tmp_path, monkeypatch, capsys):
+    rc, order = _ab(tmp_path, monkeypatch, 2)
+    assert rc == 0 and order == ["base", "test", "test", "base"]
+    md = capsys.readouterr().out
+    assert "2 / 2 of 2 runs completed" in md
+    assert "| speech end -> final line p95, s | 4.00 | 2.00 | +2.00 | >= +1.0: met |" in md
+    assert "| WER of the shown source lines, % | 0.00 | 25.00 | -25.00 |  |" in md  # one inserted word of four
+    assert "| fragment rate (lines under 3 words), % | 0.00 | 50.00 | -50.00 | >= -1.0: NOT met |" in md
+    assert "reaches 1.0 s in 2 of 2 pairs" in md
+    assert "committed prefix" not in md  # only measured with --stream
+
+
+def test_ab_drops_the_pair_of_a_failed_run_and_exits_1(tmp_path, monkeypatch, capsys):
+    rc, _ = _ab(tmp_path, monkeypatch, 2, rc_of=lambda n: 3 if n == 1 else 0)
+    cap = capsys.readouterr()
+    assert rc == 1 and "1 / 1 of 2 runs completed" in cap.out and "tlwu: boom" in cap.err
+
+
+def test_held_wait_counts_a_segment_until_its_text_is_first_shown():
+    """A segment held for the next one waits longer than the line's own `merge`, which is 0 in the record."""
+    asr, rec = "latency: asr 900 ms for 8.0 s of audio", 'latency: line {"mt": 1.0, "merge": 0.0, "total": 3.0}'
+    held = [(10.0, asr), (13.0, asr), (14.0, rec)]
+    cut = [(10.0, asr), (11.0, rec), (13.0, asr), (14.0, rec)]
+    assert sb.held_waits(held) == [4.0, 1.0]
+    assert sb.held_waits(cut) == [1.0, 1.0]
+    assert sb.held_waits([(10.0, asr), (10.8, asr), (11.0, rec), (11.8, rec)]) == [1.0, 1.0]  # 2nd ASR during 1st MT
+
+
+def test_la_commit_arm_differs_only_by_the_environment():
+    t = sb.TESTS["la-commit"]
+    assert (t["both"], t["arm"], t["env"]) == ({"stream": True}, {}, {"TLWU_LA_COMMIT": "1"})
+    inner = shlex.split(sb.tlwu_cmd("a.wav", "ru", "r.jsonl", save="s.jsonl", stream=True)[2])
+    assert inner[inner.index("--save") + 1] == "s.jsonl" and "--debug-latency" in inner
+
+
+def test_a_hung_replay_is_killed(tmp_path, monkeypatch):
+    monkeypatch.setattr(sb, "RUN_LIMIT_S", 0.5)
+    rc, _ = sb.run_logged([sys.executable, "-c", "import time; time.sleep(60)"], tmp_path / "x.log", False, {})
+    assert rc != 0

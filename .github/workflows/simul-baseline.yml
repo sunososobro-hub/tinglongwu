@@ -1,7 +1,9 @@
 name: simul-baseline
 # #2119: listen-side baseline for docs/simultaneous.md - 10 paced replays (rules section 20) of the pinned FLEURS
 # ru and en smoke clips on CPU (4-thread budget, Whisper small + Hy-MT2 1.8B Q4, --preset meeting), p50 / p95 per
-# stage. ru also runs with --stream for speech start -> first draft. Report only: it never gates a PR.
+# stage. ru also runs with --stream for speech start -> first draft. The other jobs are the A/B runs of #2124
+# (--clause-cut 12) and #2126 (TLWU_LA_COMMIT=1): both arms in one job, in turn, because two runners differ by more
+# than the effect; each posts its table on its own ticket. Report only: it never gates a PR.
 on:
   workflow_dispatch:
     inputs:
@@ -9,13 +11,14 @@ on:
         description: "paced replays per variant (>= 10 for rules section 20)"
         default: "10"
   pull_request:
+    branches: [dev]  # not again on every release PR
     paths:
       - scripts/bench/simul_baseline.py
       - .github/workflows/simul-baseline.yml
 
 permissions:
   contents: read
-  issues: write  # the table is also posted on #2119 so agents without artifact access can read it
+  issues: write  # each table is also posted on its ticket so agents without artifact access can read it
 
 concurrency:
   group: simul-baseline-${{ github.ref }}
@@ -23,8 +26,17 @@ concurrency:
 
 jobs:
   baseline:
+    name: ${{ matrix.id }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: baseline, issue: 2119 }
+          - { id: clause-cut-ru, issue: 2124, test: clause-cut, lang: ru }
+          - { id: clause-cut-en, issue: 2124, test: clause-cut, lang: en }
+          - { id: la-commit-ru, issue: 2126, test: la-commit, lang: ru }
     env:
       WHISPER: small
       TLWU_CPU_THREADS: "4"
@@ -64,6 +76,7 @@ jobs:
         run: |
           if [ -f eval_data/smoke/manifest.jsonl ]; then echo "cached"; else python scripts/bench/make_ci_smoke.py --out eval_data/smoke; fi
       - name: Paced replays
+        if: ${{ !matrix.test }}
         run: |
           set +e
           B=scripts/bench/simul_baseline.py
@@ -77,18 +90,36 @@ jobs:
             for V in ru-final ru-stream en-final; do echo; python $B summary simul/$V/*.jsonl --label "$V"; done
           } > simul/summary.md
           cat simul/summary.md | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Post the table on #2119
+      - name: A/B replays
+        if: ${{ matrix.test }}
+        env:
+          TEST: ${{ matrix.test }}
+          L: ${{ matrix.lang }}
+        run: |
+          set +e
+          B=scripts/bench/simul_baseline.py
+          mkdir -p simul
+          python $B build --data eval_data/smoke --lang "$L" --out "$L.wav"
+          python $B ab --test "$TEST" --data eval_data/smoke --audio "$L.wav" --lang "$L" --out-dir "simul/$TEST-$L" \
+            --runs "$RUNS" --engine hymt --model "$WHISPER" --models-dir "$TLWU_MODELS" > table.md
+          rc=$?
+          if [ -s table.md ]; then
+            { echo "## simul-baseline A/B (#${{ matrix.issue }}) $(git rev-parse --short HEAD), CPU ${TLWU_CPU_THREADS} threads, $(nproc) cores"; echo; cat table.md; } > simul/summary.md
+            cat simul/summary.md | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $rc
+      - name: Post the table on the ticket
         if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           test -s simul/summary.md || exit 0
           { cat simul/summary.md; echo; echo "run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"; } > body.md
-          gh api -X POST "repos/${{ github.repository }}/issues/2119/comments" -F body=@body.md > /dev/null
+          gh api -X POST "repos/${{ github.repository }}/issues/${{ matrix.issue }}/comments" -F body=@body.md > /dev/null
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: simul-baseline
+          name: simul-${{ matrix.id }}
           path: |
             simul/
           if-no-files-found: ignore

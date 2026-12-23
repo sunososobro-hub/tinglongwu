@@ -4,21 +4,29 @@ Rules section 20 wants >= 10 runs of the current build before any timing becomes
 1. `build`  : joins the pinned FLEURS smoke clips of one language (eval/ci_smoke.json) into one paced clip;
 2. `run`    : replays it N times with `tlwu --file --paced --preset meeting --latency-jsonl` (one JSONL per run);
               `--stream` runs under `script` so stdout is a terminal and drafts are on (make_draft needs a TTY);
-3. `summary`: pools every run's records and prints p50 / p95 per stage as a markdown table.
+3. `summary`: pools every run's records and prints p50 / p95 per stage as a markdown table;
+4. `ab`     : (#2124 / #2126) replays a baseline and a test arm in turn on this machine (GitHub runners differ by
+              more than the effect, so arms are never compared across jobs) and prints one table with the ticket's
+              limits: latency, WER / chrF of the shown lines vs. the smoke references, fragment rate. Report only.
 
   python scripts/bench/simul_baseline.py build --data eval_data/smoke --lang ru --out ru.wav
   python scripts/bench/simul_baseline.py run --audio ru.wav --lang ru --runs 10 --out-dir runs/ru [--stream]
   python scripts/bench/simul_baseline.py summary runs/ru/*.jsonl --label "ru cpu"
+  python scripts/bench/simul_baseline.py ab --test clause-cut --data eval_data/smoke --audio ru.wav --lang ru --out-dir ab
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import os
+import re
 import shlex
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +41,24 @@ STAGES = (("total", "speech end -> final line"), ("vad", "  vad (end of speech -
           # itself) and the seconds a draft MT ran during that call (CPU contention); n = 0 without --stream
           ("asr_lock_wait", "  final asr: wait on draft asr lock"), ("asr_call", "  final asr: call"),
           ("asr_draft_mt", "  final asr: draft mt running meanwhile"))
+
+# A/B tests: tlwu_cmd options and extra environment of the test arm (the base arm runs without `arm` / `env`), and the
+# acceptance limits (metric -> least allowed gain, + = better) copied from the ticket.
+TESTS = {
+    "clause-cut": {"issue": 2124, "name": "--clause-cut 12", "both": {}, "arm": {"clause_cut": 12}, "env": {},
+                   "limits": {"total_p95": 1.0, "fragments": -1.0, "chrf": -1.0}},
+    "la-commit": {"issue": 2126, "name": "TLWU_LA_COMMIT=1", "both": {"stream": True}, "arm": {},
+                  "env": {"TLWU_LA_COMMIT": "1"}, "limits": {"total_p50": 0.5, "wer": -1.0}},
+}
+# metric -> (table row, True when higher is better or None for information only)
+AB_ROWS = {"total_p50": ("speech end -> final line p50, s", False), "total_p95": ("speech end -> final line p95, s", False),
+           "held_p50": ("segment's ASR text ready -> first shown p50, s", False),
+           "held_p95": ("segment's ASR text ready -> first shown p95, s", False),
+           "wer": ("WER of the shown source lines, %", False), "chrf": ("chrF of the shown translation", True),
+           "fragments": ("fragment rate (lines under 3 words), %", False), "lines": ("lines per run", None),
+           "forced": ("final ASR calls with a committed prefix, per run", None)}
+MIN_WORDS = 3  # the meeting preset's --min-words = the default of scripts/bench/fragment_rate.py
+RUN_LIMIT_S = 240  # one replay is about 50 s of audio plus model load; a hung run is killed and reported
 
 
 def pct(vals: list, q: float) -> float:
@@ -76,10 +102,11 @@ def markdown(s: dict, label: str) -> str:
 
 
 def tlwu_cmd(audio, lang: str, jsonl, to: str = "zh", device: str = "cpu", engine=None, model=None,
-             models_dir=None, stream: bool = False, clause_cut=None, max_wait=None) -> list[str]:
+             models_dir=None, stream: bool = False, clause_cut=None, max_wait=None, save=None) -> list[str]:
     """The paced replay command; with `stream` it is wrapped in `script` (util-linux) to get a pseudo terminal.
 
-    `clause_cut` / `max_wait` pass through to the CLI for the #2124 A/B (unset = the meeting preset as is)."""
+    `clause_cut` / `max_wait` pass through to the CLI for the #2124 A/B (unset = the meeting preset as is).
+    `save` also keeps the shown lines (--save) and turns the timing log on, for `ab`."""
     cmd = [sys.executable, "-m", "tinglongwu", "--file", str(audio), "--lang", lang, "--to", to,
            "--device", device, "--preset", "meeting", "--paced", "--latency-jsonl", str(jsonl)]
     for flag, val in (("--engine", engine), ("--model", model), ("--models-dir", models_dir)):
@@ -88,6 +115,8 @@ def tlwu_cmd(audio, lang: str, jsonl, to: str = "zh", device: str = "cpu", engin
     for flag, val in (("--clause-cut", clause_cut), ("--max-wait", max_wait)):
         if val is not None:
             cmd += [flag, f"{val:g}"]
+    if save:
+        cmd += ["--save", str(save), "--debug-latency"]
     if stream:
         cmd.append("--stream")
         return ["script", "-qefc", shlex.join(cmd), "/dev/null"]
@@ -109,6 +138,121 @@ def build(data_dir, lang: str, out) -> Path:
     return Path(out)
 
 
+def run_logged(cmd: list[str], log_path: Path, stream: bool, env: dict) -> tuple[int, list[tuple[float, str]]]:
+    """Run one replay -> (exit code, its log as (arrival time, line)); the log is kept in `log_path`."""
+    # under `script` everything arrives on stdout; otherwise the timing log is stderr and stdout is not needed
+    out, err = (subprocess.PIPE, subprocess.STDOUT) if stream else (subprocess.DEVNULL, subprocess.PIPE)
+    p = subprocess.Popen(cmd, stdout=out, stderr=err, text=True, encoding="utf-8", errors="replace",
+                         env={**os.environ, **env})
+    killer = threading.Timer(RUN_LIMIT_S, p.kill)
+    killer.start()
+    try:
+        log = [(time.monotonic(), line.rstrip("\n")) for line in (p.stdout if stream else p.stderr)]
+        rc = p.wait()
+    finally:
+        killer.cancel()
+    log_path.write_text("".join(f"{t:.3f} {line}\n" for t, line in log), encoding="utf-8")
+    return rc, log
+
+
+def held_waits(log: list[tuple[float, str]]) -> list[float]:
+    """Seconds from each segment's ASR result to the first line that shows text of it.
+
+    `total` starts at the end of a line's NEWEST segment, so the time an older, unfinished segment waited in the merger
+    (what --clause-cut shortens) is not in it; this is taken from the arrival times of the timing log instead."""
+    ready, waits = [], []
+    for t, line in log:
+        if re.search(r"latency: asr \d+ ms for", line):
+            ready.append(t)
+        elif "latency: line {" in line:
+            r = json.loads(line[line.index("{"):])
+            asr_done = t - r["mt"] - r["merge"] + 0.25  # 0.25 s: log delivery; two ASR results are never that close
+            waits += [t - s for s in ready if s <= asr_done]
+            ready = [s for s in ready if s > asr_done]
+    return waits
+
+
+def score_run(rows: list[dict], refs: list[dict], lang: str) -> dict:
+    """WER, chrF and fragment rate of one replay's saved lines against the smoke references of the joined clips."""
+    sys.path.insert(0, str(ROOT / "eval"))
+    from tinglongwu.merge import SentenceMerger
+    from tlwu_eval.scoring import chrf, error_rate
+
+    src = [r["src"] for r in rows]
+    frag = SentenceMerger(min_words=MIN_WORDS)._is_fragment
+    return {"wer": 100 * error_rate([(" ".join(r["ref_text"] for r in refs), " ".join(src))], lang),
+            "chrf": chrf([("".join(r["ref_zh"] for r in refs), "".join(r["dst"] for r in rows))]),
+            "fragments": 100 * sum(map(frag, src)) / max(1, len(src)), "lines": len(src)}
+
+
+def pool(runs: list[dict]) -> dict:
+    """AB_ROWS metric -> value of one arm: latencies pooled over its runs, scores averaged; None = not measured."""
+    out = {}
+    for key in ("total", "held"):
+        vals = [v for r in runs for v in r[key]]
+        out[f"{key}_p50"], out[f"{key}_p95"] = (pct(vals, .5), pct(vals, .95)) if vals else (None, None)
+    for key in ("wer", "chrf", "fragments", "lines", "forced"):
+        vals = [r[key] for r in runs if r.get(key) is not None]
+        out[key] = sum(vals) / len(vals) if vals else None
+    return out
+
+
+def ab_markdown(test: str, lang: str, base: list[dict], arm: list[dict], runs: int) -> str:
+    """Base vs. test arm as one table; `gain` is positive when the test arm is better."""
+    spec, b, a = TESTS[test], pool(base), pool(arm)
+    rows = [f"**{lang}: base vs. `{spec['name']}`**, {len(base)} / {len(arm)} of {runs} runs completed, arms alternated on "
+            "one runner", "", f"| metric | base | test | gain (+ = better) | #{spec['issue']} limit |", "|---|---|---|---|---|"]
+    for key, (name, higher) in AB_ROWS.items():
+        if b[key] is None or a[key] is None:
+            continue
+        gain = None if higher is None else round((a[key] - b[key]) * (1 if higher else -1), 2) + 0.0  # no "-0.00"
+        limit = spec["limits"].get(key)
+        verdict = "" if limit is None else f">= {limit:+.1f}: {'met' if gain >= limit else 'NOT met'}"
+        rows.append(f"| {name} | {b[key]:.2f} | {a[key]:.2f} | {'' if gain is None else f'{gain:+.2f}'} | {verdict} |")
+    key = next(k for k in spec["limits"] if k.startswith("total"))
+    gains = [pool([x])[key] - pool([y])[key] for x, y in zip(base, arm)]
+    if gains:
+        need = spec["limits"][key]
+        rows += ["", f"Run by run, the {key[-3:]} gain is {min(gains):+.2f} to {max(gains):+.2f} s and reaches {need} s in "
+                     f"{sum(g >= need for g in gains)} of {len(gains)} pairs."]
+    return "\n".join(rows)
+
+
+def run_ab(a) -> int:
+    """Replay base and test arm in turn (the order flips every round), print the table, 1 when any run failed."""
+    sys.path.insert(0, str(ROOT / "eval"))
+    from tlwu_eval.runner import load_manifest
+
+    spec, out = TESTS[a.test], Path(a.out_dir).resolve()
+    refs = [r for r in load_manifest(a.data) if r["lang"] == a.lang]
+    out.mkdir(parents=True, exist_ok=True)
+    stream, done, failed = spec["both"].get("stream", False), {"base": [], "test": []}, 0
+    for i in range(1, a.runs + 1):
+        got = {}
+        for name in ("base", "test") if i % 2 else ("test", "base"):
+            stem = out / f"{name}{i:02d}"
+            opts, env = (spec["arm"], spec["env"]) if name == "test" else ({}, {})
+            jsonl, saved = stem.with_suffix(".jsonl"), stem.with_suffix(".lines.jsonl")
+            cmd = tlwu_cmd(Path(a.audio).resolve(), a.lang, jsonl, a.to, a.device, a.engine, a.model,
+                           Path(a.models_dir).resolve() if a.models_dir else None, save=saved, **spec["both"], **opts)
+            rc, log = run_logged(cmd, stem.with_suffix(".log"), stream, env)
+            recs = load([jsonl])[0] if jsonl.exists() else []
+            print(f"{name} {i}/{a.runs}: rc={rc} lines={len(recs)}", file=sys.stderr, flush=True)
+            if rc or not recs:
+                failed += 1
+                print("\n".join(line for _, line in log[-20:]), file=sys.stderr, flush=True)
+                continue
+            rows = [r for r in map(json.loads, saved.read_text(encoding="utf-8").splitlines()) if "src" in r]
+            got[name] = {"total": [r["total"] for r in recs], "held": [] if stream else held_waits(log),
+                         "forced": sum("chars forced" in line for _, line in log) if stream else None,
+                         **score_run(rows, refs, a.lang)}
+        if len(got) == 2:  # a round counts only when both arms finished
+            for name, r in got.items():
+                done[name].append(r)
+    print(ab_markdown(a.test, a.lang, done["base"], done["test"], a.runs))
+    return 1 if failed else 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -117,18 +261,22 @@ def main(argv=None) -> int:
     b.add_argument("--lang", required=True)
     b.add_argument("--out", required=True)
     r = sub.add_parser("run")
-    r.add_argument("--audio", required=True)
-    r.add_argument("--lang", required=True)
-    r.add_argument("--runs", type=int, default=10)
-    r.add_argument("--out-dir", required=True)
-    r.add_argument("--to", default="zh")
-    r.add_argument("--device", default="cpu")
-    r.add_argument("--engine")
-    r.add_argument("--model")
-    r.add_argument("--models-dir")
     r.add_argument("--stream", action="store_true")
     r.add_argument("--clause-cut", type=int, help="pass --clause-cut N to tinglongwu (A/B arm of #2124)")
     r.add_argument("--max-wait", type=float, help="pass --max-wait S to tinglongwu (overrides the meeting preset)")
+    t = sub.add_parser("ab")
+    t.add_argument("--test", choices=sorted(TESTS), required=True)
+    t.add_argument("--data", required=True, help="smoke set folder (references)")
+    for p in (r, t):
+        p.add_argument("--audio", required=True)
+        p.add_argument("--lang", required=True)
+        p.add_argument("--runs", type=int, default=10)
+        p.add_argument("--out-dir", required=True)
+        p.add_argument("--to", default="zh")
+        p.add_argument("--device", default="cpu")
+        p.add_argument("--engine")
+        p.add_argument("--model")
+        p.add_argument("--models-dir")
     s = sub.add_parser("summary")
     s.add_argument("jsonl", nargs="+")
     s.add_argument("--label", default="baseline")
@@ -139,8 +287,10 @@ def main(argv=None) -> int:
     if a.cmd == "summary":
         print(markdown(summarize(load(a.jsonl)), a.label))
         return 0
-    if a.stream and not shutil.which("script"):
+    if (a.stream if a.cmd == "run" else TESTS[a.test]["both"].get("stream")) and not shutil.which("script"):
         raise SystemExit("--stream needs `script` (util-linux) for a pseudo terminal")
+    if a.cmd == "ab":
+        return run_ab(a)
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     failed = 0
