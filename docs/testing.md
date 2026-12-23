@@ -86,6 +86,9 @@ median (min..max) table, which the workflow also posts on #2065.
 Data credits: FLEURS (Conneau et al. 2022, google/fleurs, CC-BY 4.0) audio and transcripts, FLORES-200 (NLLB team,
 Meta, CC-BY-SA 4.0) sentences. Both are downloaded at run time and never committed.
 
+### Acronyms (#2073)
+`scripts/eval_tts_acronyms.py` speaks one fixed sentence per acronym of the pronunciation map (`eval/tts_acronym_cases.jsonl`) with the Kokoro English voice and lists what Whisper small heard, with and without the map. `.github/workflows/eval-tts-acronyms.yml` runs it when the map or the script changes and posts the table on #2073. Report-only.
+
 ## Try a typed sentence (#2066)
 `scripts/try_text.py` runs the shipped MT (and optionally the voice) on typed text, offline, no audio file needed. Each sentence prints as one block: source, translation, engine.
 
