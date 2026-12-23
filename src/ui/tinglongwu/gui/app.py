@@ -758,6 +758,10 @@ class App(GpuOfferMixin, UpdateMixin):
                 pass
         try:
             self.btn_pair.configure(bg=pal["win"], highlightbackground=pal["muted"])  # #2326
+            for fr in (self.font_frame, self.badge):  # #2327
+                fr.configure(bg=pal["win"], highlightbackground=pal["muted"])
+            for lb in (self.badge_dot, self.lbl_offline):
+                lb.configure(bg=pal["win"])
         except (tk.TclError, AttributeError):
             pass
         try:
@@ -1486,13 +1490,24 @@ class App(GpuOfferMixin, UpdateMixin):
         self._pair_level = 0
         self.btn_settings = ttk.Button(tb, text="\u2699", width=2, command=self.toggle_adjust)
         self.btn_settings.pack(side="right")
-        self.btn_font_up = ttk.Button(tb, text="A+", width=2, style="Toolbutton", command=lambda: self.bump_log_font(2))
-        self.btn_font_up.pack(side="right", padx=(0, 4))
-        self.btn_font_down = ttk.Button(tb, text="A-", width=2, style="Toolbutton", command=lambda: self.bump_log_font(-2))
-        self.btn_font_down.pack(side="right", padx=(0, 2))
-        self.lbl_offline = ttk.Label(tb, text="", font="TkSmallCaptionFont", width=9, anchor="w")
-        self.lbl_offline.pack(side="right", padx=(0, 8))
+        # #2327: A- and A+ share one frame; the offline status is a framed badge (dot + words)
+        self.font_frame = tk.Frame(tb, bd=0, highlightthickness=1, highlightbackground=self.pal["muted"], bg=self.pal["win"])
+        self.btn_font_down = ttk.Button(self.font_frame, text="A-", width=2, style="Toolbutton",
+                                        command=lambda: self.bump_log_font(-2))
+        self.btn_font_up = ttk.Button(self.font_frame, text="A+", width=2, style="Toolbutton",
+                                      command=lambda: self.bump_log_font(2))
+        for part in (self.btn_font_down, self.btn_font_up):
+            part.pack(side="left", padx=1, pady=1)
+        self.font_frame.pack(side="right", padx=(0, 4))
+        self.badge = tk.Frame(tb, bd=0, highlightthickness=1, highlightbackground=self.pal["muted"], bg=self.pal["win"])
+        self.badge_dot = tk.Label(self.badge, text="\u25cf", font="TkSmallCaptionFont", bd=0, bg=self.pal["win"])
+        self.lbl_offline = tk.Label(self.badge, text="", font="TkSmallCaptionFont", width=9, anchor="w", bd=0,
+                                    bg=self.pal["win"])
+        self.badge_dot.pack(side="left", padx=(6, 2), pady=1)
+        self.lbl_offline.pack(side="left", padx=(0, 6), pady=1)
+        self.badge.pack(side="right", padx=(0, 8))
         self._tok(self.lbl_offline, "muted")
+        self._tok(self.badge_dot, "muted")
         for v in (self.v_lang, self.v_target):
             v.trace_add("write", lambda *_: self._toolbar_refresh())
         self._toolbar_refresh()
@@ -1521,17 +1536,16 @@ class App(GpuOfferMixin, UpdateMixin):
         combo.configure(width=max(18, fit) if wide else fit)
         pair.pack_configure(padx=0)
         self._slim_toolbar(False)
-        self.lbl_offline.configure(width=9)
+        self._badge_words(True)
         pair.update_idletasks()
         group = sum(w.winfo_reqwidth() for w in (pair, combo)) + 10
-        right = sum(w.winfo_reqwidth() for w in (self.lbl_offline, self.btn_font_down, self.btn_font_up,
-                                                 self.btn_settings)) + 14
+        right = sum(w.winfo_reqwidth() for w in (self.badge, self.font_frame, self.btn_settings)) + 14
         limit = min(width, TOOLBAR_ONE_ROW_MAX)  # narrow: one row never asks for more, even if the window has it
         if not wide and group + right + 24 > limit and width > 1:  # first give up the badge's words: its dot stays
-            right -= self.lbl_offline.winfo_reqwidth()
-            self.lbl_offline.configure(width=2)
-            self.lbl_offline.update_idletasks()
-            right += self.lbl_offline.winfo_reqwidth()
+            right -= self.badge.winfo_reqwidth()
+            self._badge_words(False)
+            self.badge.update_idletasks()
+            right += self.badge.winfo_reqwidth()
         if not wide and group + right + 24 > limit and width > 1:  # then shorten the language pair
             group -= pair.winfo_reqwidth()
             self._pair_mode(1)
@@ -1542,8 +1556,7 @@ class App(GpuOfferMixin, UpdateMixin):
             self._pair_mode(2)
             pair.update_idletasks()
             group = sum(w.winfo_reqwidth() for w in (pair, combo)) + 10
-            right = sum(w.winfo_reqwidth() for w in (self.lbl_offline, self.btn_font_down, self.btn_font_up,
-                                                     self.btn_settings)) + 14
+            right = sum(w.winfo_reqwidth() for w in (self.badge, self.font_frame, self.btn_settings)) + 14
         below = not wide and width > 1 and group + right + 24 > limit
         if below:
             self.scene_line.pack(side="bottom", fill="x", pady=(4, 0), before=pair)
@@ -1561,6 +1574,16 @@ class App(GpuOfferMixin, UpdateMixin):
             self.scene_line.pack_forget()
             combo.pack(in_=self.toolbar, side="left", padx=(8, 0), after=pair)
         pair.pack_configure(padx=(max(0, (width - group) // 2 - 12) if wide else 0, 0))
+
+    def _badge_words(self, on: bool):
+        """#2327: the badge shows its words, or (narrow window) only its dot."""
+        if on:
+            if not self.lbl_offline.winfo_manager():
+                self.lbl_offline.pack(side="left", padx=(0, 6), pady=1)
+            self.lbl_offline.configure(width=9)
+        elif self.lbl_offline.winfo_manager():
+            self.lbl_offline.pack_forget()
+        self.badge_dot.pack_configure(padx=(6, 2) if on else 6)
 
     def _pair_sides(self, level: int = 0) -> tuple[str, str]:
         """#2326: the two sides of the framed control. Level 0: name + code ("Russian RU"; "auto" has no code),
@@ -1600,7 +1623,8 @@ class App(GpuOfferMixin, UpdateMixin):
             badge = t("gui_offline_badge")
         else:
             badge = first if len(first) <= self.BADGE_MAX else first[: self.BADGE_MAX - 1] + "\u2026"
-        self.lbl_offline.configure(text="\u25cf " + badge)
+        self.lbl_offline.configure(text=badge)
+        self._badge_tint(ready)
         lbl = getattr(self, "lbl_status", None)
         if lbl is not None:
             if ready and lbl.winfo_manager():
@@ -1609,6 +1633,13 @@ class App(GpuOfferMixin, UpdateMixin):
                 lbl.pack(anchor="w", fill="x")
         if hasattr(self, "scene_combo") and self.toolbar.winfo_width() > 1:  # new names, same width: lay out again
             self._center_pair(self.toolbar.winfo_width())
+
+    def _badge_tint(self, ready: bool):
+        """#2327: the dot is `success` when the app is ready (offline), `text_muted` for any other status."""
+        self._badge_ready = ready
+        k = "ok" if ready else "muted"
+        self._tok_widgets = [(w, t_) for w, t_ in getattr(self, "_tok_widgets", []) if w is not self.badge_dot]
+        self._tok(self.badge_dot, k)
 
     def _notice_refresh(self):
         """#1662: the notice line takes a row only while it has text (an empty label kept a dark ~20 px band)."""
@@ -2004,7 +2035,9 @@ class App(GpuOfferMixin, UpdateMixin):
         for w in row.winfo_children():
             w.destroy()
         if win is self.root:  # #2183: the name leads the top band (the version stays in the Help menu, #687)
-            ttk.Label(row, text="tinglongwu", font=tfont("body", True)).pack(side="left", padx=(6, 10))
+            ttk.Label(row, text="tinglongwu", font=tfont("body", True)).pack(side="left", padx=(6, 4))
+            # #2327: the real version, small and muted, right after the name
+            self._tok(ttk.Label(row, text=f"v{__version__}", font=tfont("caption")), "muted").pack(side="left", padx=(0, 10))
         for i in range(mb.index("end") + 1):  # plain text, no box, no arrow; a soft fill only under the pointer
             # #2214: no `menu=`: Tk needs that menu to be a child of the menubutton, and on Windows a cascade of `mb`
             # silently never posts. The button posts its menu itself (click, Enter, Space) on every platform.
