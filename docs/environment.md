@@ -83,6 +83,8 @@ Not meant for normal use; behaviour can change without notice.
 | `TLWU_ARGS` | Only the placeholder name in `--listen TLWU_ARGS` help text; not read. | n/a |
 | `TLWU_ASR_BUDGET_FACTOR` | Per-sentence ASR time budget = factor x audio length. | 3.0 |
 | `TLWU_ASR_BUDGET_MIN` | Lower bound of that budget, seconds. | 4.0 |
+| `TLWU_ASR_FIT` | `1`: on CPU, the faster-whisper engine encodes a window just longer than the segment instead of a full 30 s. Accuracy effect not measured yet. | off |
+| `TLWU_ASR_FIT_MARGIN` | Seconds of silence kept after the speech in that window. | 2.0 |
 | `TLWU_ASR_TEMP_PASSES` | Live temperature passes per decode (1..3). | 1 |
 | `TLWU_ASR_TOKENS_PER_S` | `max_new_tokens` per second of audio in live mode. | 12 |
 | `TLWU_ASR_SPLIT` | Label shown in the latency summary for A/B runs. | `-` |

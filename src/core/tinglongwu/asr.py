@@ -5,6 +5,7 @@ import math
 import os
 import sys
 import time
+import weakref
 import zlib
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -89,6 +90,38 @@ def time_budget(seconds: float) -> float:
     return max(_env("TLWU_ASR_BUDGET_MIN", BUDGET_MIN_S), _env("TLWU_ASR_BUDGET_FACTOR", BUDGET_FACTOR) * seconds)
 
 
+# #2310 TLWU_ASR_FIT=1 (CPU only, default off): faster-whisper pads every segment to 30 s before the encoder, so a 3 s line
+# costs as much as a 30 s one. The window below is just longer than the speech instead.
+FRAMES_PER_S = 100                  # Whisper mel frames per second (hop 160 at 16 kHz)
+FIT_MIN_S = 5.0                     # never encode a shorter window than this
+FIT_MAX_S = 30.0                    # Whisper's own window
+FIT_MARGIN_S = 2.0                  # TLWU_ASR_FIT_MARGIN: silence kept after the speech
+
+
+def fit_frames(seconds: float) -> int:
+    """Encoder window for a segment, in mel frames: clamp(seconds + margin, FIT_MIN_S, FIT_MAX_S), rounded up to an
+    even count (the encoder's second convolution has stride 2)."""
+    window = min(FIT_MAX_S, max(FIT_MIN_S, seconds + _env("TLWU_ASR_FIT_MARGIN", FIT_MARGIN_S)))
+    return 2 * math.ceil(round(window * FRAMES_PER_S / 2, 6))  # round(): 11.1 * 100 is 1110.0000000000002
+
+
+def _fit_features(features: np.ndarray) -> np.ndarray:
+    """Drop the part of the padded tail that fit_frames() does not need. faster-whisper pads with exact zeros, so the
+    speech ends at the last column that is not all zero. The margin is > 0, so speech is never cut."""
+    used = np.flatnonzero(features.reshape(-1, features.shape[-1]).any(axis=0))
+    content = int(used[-1]) if used.size else 0  # not +1: the mel extractor appends one frame of its own padding
+    return features[..., :fit_frames(content / FRAMES_PER_S)]
+
+
+def fit_encoder(model):
+    """#2310: with TLWU_ASR_FIT=1, make this CPU WhisperModel encode the fitted window (transcribe, partial and language
+    detection all go through `encode`). Otherwise the model is returned untouched."""
+    if (os.environ.get("TLWU_ASR_FIT") or "").strip() == "1":
+        encode, ref = type(model).encode, weakref.ref(model)  # weak: no cycle, a dropped model frees its RAM at once
+        model.encode = lambda features: encode(ref(), _fit_features(features))
+    return model
+
+
 TAIL_MIN_S = 0.5  # #1252: a cut tail shorter than this is not re-decoded (Whisper returns nothing for < 0.5 s)
 
 
@@ -143,7 +176,7 @@ class Recognizer(ABC):
             kw = {"cpu_threads": thread_budget.current()["asr"]}
         else:
             kw = {"cpu_threads": threads_cpu} if threads_cpu else {}
-        self.model = WhisperModel(str(self._path), device="cpu", compute_type="int8", **kw)
+        self.model = fit_encoder(WhisperModel(str(self._path), device="cpu", compute_type="int8", **kw))
         self.device = "cpu"
         self.fast, self.beam = False, beam_cpu
 
@@ -211,6 +244,8 @@ class FasterWhisperRecognizer(Recognizer):
         try:
             self.model = WhisperModel(str(path), device=self.device,
                                       compute_type=asr_compute_type(self.device), **threads)
+            if self.device == "cpu":
+                fit_encoder(self.model)
         except (RuntimeError, ValueError) as e:  # CUDA OOM / driver problem; ValueError = unsupported compute type (#2039)
             if self.device != "cuda":
                 raise
@@ -221,7 +256,7 @@ class FasterWhisperRecognizer(Recognizer):
                 kw = {"cpu_threads": thread_budget.current()["asr"]}
             else:
                 kw = {"cpu_threads": threads_cpu} if threads_cpu else {}
-            self.model = WhisperModel(str(path), device="cpu", compute_type="int8", **kw)
+            self.model = fit_encoder(WhisperModel(str(path), device="cpu", compute_type="int8", **kw))
             self.fast, self.beam = False, beam_cpu
         self.lang = None if lang == "auto" else lang  # auto: lock after first speech
         self.auto = lang == "auto"
