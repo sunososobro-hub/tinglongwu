@@ -36,7 +36,7 @@ gantt
 
 ## Baseline (rules section 20)
 
-`scripts/bench/simul_baseline.py` replays the pinned FLEURS ru and en smoke clips (`eval/ci_smoke.json`, CC-BY-4.0, no owner recordings) with `tlwu --file --paced --preset meeting --latency-jsonl`, 10 runs per variant, and pools p50 / p95 per stage. The `simul-baseline` workflow runs it on a GitHub CPU runner (4-thread budget, Whisper small + Hy-MT2 Q4) and posts the table on #2119; artifacts hold every run's JSONL.
+`scripts/bench/simul_baseline.py` replays the pinned FLEURS ru and en smoke clips (`eval/ci_smoke.json`, CC-BY-4.0, no owner recordings) with `tlwu --file --paced --preset meeting --latency-jsonl`, 10 runs per variant, and pools p50 / p95 per stage. The `simul-baseline` workflow runs it on a GitHub CPU runner (4-thread budget, Whisper small + Hy-MT2 Q4) and posts the table on #2119; artifacts hold every run's JSONL. The same workflow runs the A/B replays of #2124 (`--clause-cut 12`) and #2126 (`TLWU_LA_COMMIT=1`) with `simul_baseline.py ab` and posts each table on its ticket; both arms alternate on one runner, because ru p50 differed by 2.7 s between runners.
 
 | variant | speech end -> final p50 / p95 | vad | asr | merge | mt | speech start -> first draft p50 / p95 |
 |---|---|---|---|---|---|---|
