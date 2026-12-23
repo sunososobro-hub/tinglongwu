@@ -1541,17 +1541,17 @@ class App(GpuOfferMixin, UpdateMixin):
         group = sum(w.winfo_reqwidth() for w in (pair, combo)) + 10
         right = sum(w.winfo_reqwidth() for w in (self.badge, self.font_frame, self.btn_settings)) + 14
         limit = min(width, TOOLBAR_ONE_ROW_MAX)  # narrow: one row never asks for more, even if the window has it
-        if not wide and group + right + 24 > limit and width > 1:  # first give up the badge's words: its dot stays
+        if group + right + 24 > (width if wide else limit) and width > 1:  # #2327: a wide window can be too narrow for CI fonts too  # first give up the badge's words: its dot stays
             right -= self.badge.winfo_reqwidth()
             self._badge_words(False)
             self.badge.update_idletasks()
             right += self.badge.winfo_reqwidth()
-        if not wide and group + right + 24 > limit and width > 1:  # then shorten the language pair
+        if group + right + 24 > (width if wide else limit) and width > 1:  # #2327: a wide window can be too narrow for CI fonts too  # then shorten the language pair
             group -= pair.winfo_reqwidth()
             self._pair_mode(1)
             pair.update_idletasks()
             group += pair.winfo_reqwidth()
-        if not wide and group + right + 24 > limit and width > 1:  # wide fonts (Linux): slimmer buttons, shorter pair
+        if group + right + 24 > (width if wide else limit) and width > 1:  # #2327: a wide window can be too narrow for CI fonts too  # wide fonts (Linux): slimmer buttons, shorter pair
             self._slim_toolbar(True)
             self._pair_mode(2)
             pair.update_idletasks()
