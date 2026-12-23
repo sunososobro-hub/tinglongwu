@@ -114,16 +114,22 @@ def newer_run_active(others: list[dict], run_id: str | int) -> bool:
 SWEEP_N = 5   # #2249 r2: older red runs of the workflow on the branch checked per trigger (dev runs: a few per hour)
 
 
-def older_rerun(run_id: str | int, others: list[dict], jobs_of, max_check: int = SWEEP_N) -> tuple[dict | None, str]:
+def older_rerun(run_id: str | int, others: list[dict], jobs_of, max_check: int = SWEEP_N,
+                repo: str | None = None) -> tuple[dict | None, str]:
     """#2249 r2: (older run to re-run or None, reason). A run left red because a newer run was still active when it
     completed is never looked at again by its own trigger, so every later completion of the workflow on the branch
     re-checks the older runs: when no run is active, the newest older run whose only failure is a never-acquired macOS
     job is re-run, one per trigger (two re-runs would cancel each other in the concurrency group); its completion
-    triggers the next check. `jobs_of(run)` returns the jobs of that run's newest attempt."""
-    if any(r.get("status") != "completed" for r in others if int(r.get("id", 0)) != int(run_id)):
+    triggers the next check. `jobs_of(run)` returns the jobs of that run's newest attempt.
+    #2249 r3: the triggering run counts as active too (a new attempt of it may have started before this handler ran,
+    and a re-run of an older run would cancel it in the concurrency group); with `repo` set, only runs whose head
+    repository is `repo` are re-run (a fork run that shares the branch name is never touched)."""
+    if any(r.get("status") != "completed" for r in others):
         return None, "a run of this workflow is still active: older runs are checked when it completes"
     older = sorted((r for r in others if int(r.get("id", 0)) < int(run_id) and r.get("status") == "completed"
-                    and r.get("conclusion") == "failure"), key=lambda r: -int(r["id"]))[:max_check]
+                    and r.get("conclusion") == "failure"
+                    and (repo is None or ((r.get("head_repository") or {}).get("full_name") == repo))),
+                   key=lambda r: -int(r["id"]))[:max_check]
     for r in older:
         go, reason = rerun_decision(r, jobs_of(r), newer_run=False)
         if go:
@@ -154,7 +160,7 @@ def live_rerun(run_id: str) -> tuple[int, list[str]]:
         url = f"repos/{repo}/actions/runs/{r['id']}/attempts/{r.get('run_attempt') or 1}/jobs?per_page=100"
         return json.loads(_gh(url)).get("jobs", [])
 
-    old, why = older_rerun(run_id, others, jobs_of)
+    old, why = older_rerun(run_id, others, jobs_of, repo=repo)
     lines.append(f"{run.get('name')}: {why}")
     if old is not None:
         _gh("-X", "POST", f"repos/{repo}/actions/runs/{old['id']}/rerun-failed-jobs")
