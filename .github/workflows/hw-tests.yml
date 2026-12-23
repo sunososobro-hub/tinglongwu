@@ -267,6 +267,29 @@ jobs:
           { echo '### fresh setup (#966 #967)'; echo '```'; cat "$D/check.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
 
+      # #1736 #1525: the latest release's tlwu.exe unpacked into RUNNER_TEMP with no gpu-pack runs the app's own
+      # `--gpu-pack` worker (gpu_offer.gpu_pack_cmd), translates the zh clip on the CPU meanwhile, then `--selftest`
+      # must say `mt: cuda`. About 1.5 GB, so dev dispatches only; the pack lands in the temp app folder, nothing else.
+      - name: "#1736 #1525 release app without gpu-pack: download while the CPU translates, then selftest mt: cuda"
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}
+        continue-on-error: true  # #1157: until green on a dev run
+        timeout-minutes: 60
+        run: |
+          D="$RUNNER_TEMP/gpu-pack-1736"
+          rm -rf "$D"; mkdir -p "$D"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/latest/download"
+          curl -fsSL --retry 3 -o "$D/tinglongwu-win64.zip" "$base/tinglongwu-win64.zip"
+          curl -fsSL --retry 3 -o "$D/SHA256SUMS.txt" "$base/SHA256SUMS.txt"
+          (cd "$D" && grep ' tinglongwu-win64.zip$' SHA256SUMS.txt | sha256sum -c -)
+          python scripts/upgrade_check.py unzip --zip "$D/tinglongwu-win64.zip" --dir "$D/app"
+          rc=0
+          python scripts/hw_gpu_pack_check.py --app "$D/app/tlwu" --clip "$RUNNER_TEMP/zh.wav" --to en \
+            --models-dir "$TLWU_MODELS" --log "$D/worker.log" > "$D/check.txt" || rc=$?
+          tail -n 20 "$D/worker.log" || true
+          cat "$D/check.txt"
+          { echo '### GPU pack auto download (#1736 #1525)'; echo '```'; cat "$D/check.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+
       - name: "#279 Hy-MT2 7B on the GPU (manual dispatch with hymt7b=true only)"
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.hymt7b }}
         run: |
