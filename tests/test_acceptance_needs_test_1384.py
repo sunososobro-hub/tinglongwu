@@ -1,5 +1,6 @@
 """#1384: acceptance-windows runs the two GUI follow tests, a skip there is a FAIL, and Tk gets its library paths."""
 import importlib.util
+import os
 import subprocess
 import sys
 import types
@@ -25,7 +26,8 @@ def fake_pytest(monkeypatch, last_line, rc=0):
 def test_1384_targets_collect_exactly_the_two_follow_tests():
     targets = acc.CHECKS[1384][1]
     p = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *targets],
-                       cwd=ROOT, capture_output=True, text=True)
+                       cwd=ROOT, capture_output=True, text=True,
+                       env={k: v for k, v in os.environ.items() if k != "TLWU_SHARD"})
     ids = [ln for ln in p.stdout.splitlines() if "::" in ln]
     assert p.returncode == 0, p.stdout + p.stderr
     assert sorted(ids) == sorted(targets)
