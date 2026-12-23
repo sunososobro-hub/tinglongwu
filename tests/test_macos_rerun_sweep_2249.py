@@ -18,7 +18,8 @@ CUR = 51338200393
 
 
 def _old(i, conclusion="failure", status="completed", attempt=1):
-    return {"id": i, "name": "install-test", "status": status, "conclusion": conclusion, "run_attempt": attempt}
+    return {"id": i, "name": "install-test", "status": status, "conclusion": conclusion, "run_attempt": attempt,
+            "head_repository": {"full_name": "o/r"}}
 
 
 def test_sweep_reruns_the_newest_older_run_red_only_for_no_runner():
@@ -41,6 +42,21 @@ def test_sweep_waits_while_any_run_is_active():
         others = [{"id": CUR, "status": "completed"}, active, _old(1)]
         got, why = mv.older_rerun(CUR, others, lambda r: REAL_SHAPE)
         assert got is None and "still active" in why
+
+
+def test_sweep_waits_while_a_new_attempt_of_the_triggering_run_is_active():
+    # r3: a re-run attempt of the triggering run itself is in progress -> an older re-run would cancel it
+    others = [_old(CUR, None, "in_progress"), _old(51335818070)]
+    got, why = mv.older_rerun(CUR, others, lambda r: REAL_SHAPE)
+    assert got is None and "still active" in why
+
+
+def test_sweep_never_reruns_a_run_from_another_head_repository():
+    fork = dict(_old(51335818070), head_repository={"full_name": "someone/fork"})
+    others = [_old(CUR, "success"), fork, _old(48570528340)]
+    got, _ = mv.older_rerun(CUR, others, lambda r: REAL_SHAPE, repo="o/r")
+    assert got["id"] == 48570528340  # the fork run is skipped, the same-repo one below it is re-run
+    assert mv.older_rerun(CUR, [_old(CUR, "success"), fork], lambda r: REAL_SHAPE, repo="o/r")[0] is None
 
 
 def test_sweep_checks_at_most_sweep_n_older_runs():
