@@ -48,7 +48,7 @@ def send_mode_notice_key(mode: str) -> str | None:
     return "gui_send_mode_notice" if mode in ("countdown", "auto") else None
 # #983: settings the running pipeline reads only when it starts; changing one during a run needs a restart
 START_TIME_SETTINGS = ("lang", "target", "engine", "quality", "model", "preset", "glossary", "source", "voice",
-                       "voice_device", "send_mode", "listen_device", "mic_device", "gpu_use")
+                       "voice_device", "send_mode", "listen_device", "mic_device", "gpu_use", "ru_asr")
 
 
 def restart_needed(at_start: dict, now: dict) -> list[str]:
@@ -434,6 +434,11 @@ LABELS = {
         "ru": {"plain": 'Обычная скорость', "tech": 'Режим CPU'},
         "zh-TW": {"plain": '一般速度', "tech": 'CPU 模式'},
         "ja": {"plain": '通常の速さ', "tech": 'CPU モード'}},
+    "ui.gui_ru_asr": {
+        "en": {"plain": 'Better Russian: fewer misheard words', "tech": 'Russian speech model: GigaAM v3 (CPU)'},
+        "ru": {"plain": 'Точнее русский: меньше ошибок в словах', "tech": 'Модель русской речи: GigaAM v3 (CPU)'},
+        "zh-TW": {"plain": '俄語加強：聽錯的字更少', "tech": '俄語辨識模型：GigaAM v3（CPU）'},
+        "ja": {"plain": 'ロシア語を強化：聞き間違いが減ります', "tech": 'ロシア語認識モデル: GigaAM v3（CPU）'}},
     "ui.gui_cpu_mode": {
         "en": {"plain": 'Normal speed: set up to keep up with the talk', "tech": 'CPU mode (no NVIDIA GPU): settings chosen for speed'},
         "ru": {"plain": 'Обычная скорость: настроено так, чтобы успевать за речью', "tech": 'Режим CPU (нет NVIDIA GPU): настройки для скорости'},
@@ -1281,6 +1286,9 @@ def settings_to_argv(s: dict, outputs: list[str] | None = None, notice=None) -> 
         argv += ["--engine", engine, "--model", usable_model(s.get("model"))]
     else:  # the CLI picks engine + speech model from the hardware probe
         argv += ["--quality", quality]
+    from . import ru_asr
+
+    argv += ru_asr.argv(s)  # #2363: opt-in, Russian source only
     if s.get("gpu_use") == "off":  # #1531: the manual switch, only under Advanced; auto = the CLI falls back to CPU itself
         argv += ["--device", "cpu"]
     argv += ["--mt-pending"]  # #1375: Hy-MT2 still downloading -> source-text subtitles, translation switches on later
