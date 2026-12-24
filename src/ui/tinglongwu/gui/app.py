@@ -2322,7 +2322,7 @@ class App(GpuOfferMixin, UpdateMixin):
             inline = width >= FONT_INLINE_PX
             need = sum(w.winfo_reqwidth() + 6 for w in bar.winfo_children() if w is not cpu) + fb.winfo_reqwidth() + 24
             import tkinter.font as tkfont
-            full = core.ui_text("gui_mode_gpu") + "  " + t("gui_cpu", p=100) + "  GPU 100%"  # widest meter text
+            full = t("gui_cpu", p=100) + "  GPU 100%"  # widest meter text (the mode is its own tag, #2328)
             meter = tkfont.nametofont("TkSmallCaptionFont").measure(full) + 12
             same = not inline and need <= width
             state = (inline, same, not same or need + meter <= width)
