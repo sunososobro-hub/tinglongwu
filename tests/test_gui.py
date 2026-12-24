@@ -2,6 +2,7 @@
 import json
 import queue
 import threading
+import time
 import warnings
 
 import pytest
@@ -131,13 +132,22 @@ def test_soundcard_filter_survives_late_always_filter():
     assert [str(x.message) for x in w] == ["something else"]
 
 
+def _tk_probe(tk, wait=0.5):
+    """#2357: start and close one Tk root; retry once after `wait` s (the Windows runner sometimes fails the first start).
+    Skips with the TclError text when both starts fail."""
+    for attempt in (1, 2):
+        try:
+            tk.Tk().destroy()
+            return
+        except tk.TclError as e:
+            if attempt == 2:
+                pytest.skip(f"no display: {e}")
+            time.sleep(wait)
+
+
 def test_overlay_constructs_headless_or_skips():
     tk = pytest.importorskip("tkinter")
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display")
-    root.destroy()
+    _tk_probe(tk)
     from tinglongwu.gui import app
 
     a = app.App()
@@ -289,10 +299,7 @@ def _no_speak_dialogs(monkeypatch):
 def gui_app(tmp_path, monkeypatch):
     """A real App on a real (virtual) display with a worker that just waits for Stop; settings in tmp_path."""
     tk = pytest.importorskip("tkinter")
-    try:
-        tk.Tk().destroy()
-    except tk.TclError:
-        pytest.skip("no display")
+    _tk_probe(tk)
     from tinglongwu import i18n
     from tinglongwu.gui import app
 
@@ -860,3 +867,39 @@ def test_shortcut_hover_tips_show_the_key_hint_on_start_copy_and_topics(gui_app)
         w.event_generate("<Leave>")
         a.root.update()
         assert t(key) not in tip_texts(w), key
+
+
+class _FakeTk:
+    """Stand-in for the tkinter module: Tk() raises TclError the first `fails` times (#2357)."""
+
+    class TclError(Exception):
+        pass
+
+    def __init__(self, fails):
+        self.fails = fails
+        self.calls = 0
+
+    def Tk(self):
+        self.calls += 1
+        if self.calls <= self.fails:
+            raise self.TclError("couldn't connect to display")
+
+        class _Root:
+            def destroy(self):
+                pass
+
+        return _Root()
+
+
+def test_tk_probe_retries_once_and_does_not_skip():
+    fake = _FakeTk(fails=1)
+    _tk_probe(fake, wait=0)
+    assert fake.calls == 2
+
+
+def test_tk_probe_skip_reason_carries_the_tclerror_text():
+    fake = _FakeTk(fails=2)
+    with pytest.raises(pytest.skip.Exception) as ei:
+        _tk_probe(fake, wait=0)
+    assert fake.calls == 2
+    assert "no display: couldn't connect to display" in str(ei.value)
