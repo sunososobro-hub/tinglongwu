@@ -146,6 +146,18 @@ def _tk_probe(tk, wait=0.5):
             time.sleep(wait)
 
 
+def _start_app(app_cls, tk, wait=0.5):
+    """#2377: build the App; retry once after `wait` s on a TclError (init.tcl read failing on the Windows runner).
+    Skips with `no display: <message>` when both starts fail."""
+    for attempt in (1, 2):
+        try:
+            return app_cls()
+        except tk.TclError as e:
+            if attempt == 2:
+                pytest.skip(f"no display: {e}")
+            time.sleep(wait)
+
+
 def test_overlay_constructs_headless_or_skips():
     tk = pytest.importorskip("tkinter")
     _tk_probe(tk)
@@ -318,7 +330,7 @@ def gui_app(tmp_path, monkeypatch):
     # #314 first-launch overlay already closed: these tests check the plain session flow (overlay: test_gui_tour_314)
     (tmp_path / "tinglongwu").mkdir()
     (tmp_path / "tinglongwu" / "gui.json").write_text('{"tour_seen": true}', "utf-8")
-    a = app.App()
+    a = _start_app(app.App, tk)
     a.root.update()
     yield a
     a.stop_ev.set()
@@ -905,3 +917,33 @@ def test_tk_probe_skip_reason_carries_the_tclerror_text():
         _tk_probe(fake, wait=0)
     assert fake.calls == 2
     assert "no display: couldn't connect to display" in str(ei.value)
+
+
+class _FakeApp:
+    """Stands in for app.App: fails `fails` times with a TclError, then builds."""
+    fails = 0
+    calls = 0
+
+    def __new__(cls):
+        cls.calls += 1
+        if cls.calls <= cls.fails:
+            raise _FakeTk.TclError('couldn\'t read file "init.tcl": No error')
+        return object.__new__(cls)
+
+
+def _fake_app(fails):
+    return type("FakeApp", (_FakeApp,), {"fails": fails, "calls": 0})
+
+
+def test_gui_app_retry_once_then_yields_an_app():
+    cls = _fake_app(1)
+    a = _start_app(cls, _FakeTk, wait=0)
+    assert isinstance(a, cls) and cls.calls == 2
+
+
+def test_gui_app_retry_twice_skips_with_the_message():
+    cls = _fake_app(2)
+    with pytest.raises(pytest.skip.Exception) as ei:
+        _start_app(cls, _FakeTk, wait=0)
+    assert cls.calls == 2
+    assert "no display: couldn't read file" in str(ei.value) and "init.tcl" in str(ei.value)
