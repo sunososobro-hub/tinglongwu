@@ -75,7 +75,7 @@ def _make(sherpa_onnx, paths: dict[str, str], threads: int, decoding_method="gre
         model_type="nemo_transducer", provider="cpu", **extra)
 
 
-def _load(paths: dict[str, str], threads: int, hotwords=HOTWORDS):
+def _load(paths: dict[str, str], threads: int, hotwords=HOTWORDS, beam_paths=BEAM_PATHS):
     """Beam search with the acronym hotwords (#2384); greedy as before when `hotwords` is None, or when this sherpa-onnx
     or the model refuses them (the user sees no error, only the old accuracy)."""
     import sherpa_onnx
@@ -90,7 +90,7 @@ def _load(paths: dict[str, str], threads: int, hotwords=HOTWORDS):
         if not lines:
             raise ValueError("no hotword can be spelled with this model")
         # cjkchar: every space-separated piece is looked up in tokens.txt as it is; a piece it lacks drops only its line
-        return _make(sherpa_onnx, paths, threads, decoding_method="modified_beam_search", max_active_paths=BEAM_PATHS,
+        return _make(sherpa_onnx, paths, threads, decoding_method="modified_beam_search", max_active_paths=beam_paths,
                        hotwords_file=name, hotwords_score=HOTWORDS_SCORE, modeling_unit="cjkchar")
     except Exception:  # noqa: BLE001 - an older sherpa-onnx or an odd model: greedy, as before #2384
         return _make(sherpa_onnx, paths, threads)
@@ -117,7 +117,7 @@ class GigaAMRecognizer(Recognizer):
     auto = False
 
     def __init__(self, models_dir, threads: int | None = None, glossary=None, loader=None,
-                 model_dir: str = MODEL_DIR, hotwords=HOTWORDS):
+                 model_dir: str = MODEL_DIR, hotwords=HOTWORDS, beam_paths=BEAM_PATHS):
         d = Path(models_dir) / model_dir
         if any(not (d / n).is_file() or not (d / n).stat().st_size for n in FILES):
             raise Unavailable(f"the GigaAM model is not installed (run: {SETUP})")
@@ -126,7 +126,8 @@ class GigaAMRecognizer(Recognizer):
 
             activate(models_dir)  # packaged build: models/speaker/pylib on sys.path (no-op when absent)
         try:
-            load = loader or (_load if hotwords == HOTWORDS else partial(_load, hotwords=hotwords))
+            shipped = hotwords == HOTWORDS and beam_paths == BEAM_PATHS
+            load = loader or (_load if shipped else partial(_load, hotwords=hotwords, beam_paths=beam_paths))
             self._rec = load({n: str(d / n) for n in FILES}, _threads(threads))
         except ImportError as e:
             raise Unavailable(f"sherpa-onnx, which GigaAM needs, is not installed (run: {SETUP})") from e

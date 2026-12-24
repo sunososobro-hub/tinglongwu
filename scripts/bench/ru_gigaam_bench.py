@@ -30,8 +30,10 @@ import acronym_eval as acr  # noqa: E402
 import ru_meeting_ab as mab  # noqa: E402
 
 LIVE_RTF = 0.7  # as #2261 (ru_meeting_pool.LIVE_RTF): headroom a live session needs
-# gigaam = as shipped; raw = without the term fixes (#2381); greedy = as shipped before the acronym hotwords (#2384)
-ENGINES = ("small", "large-v3-turbo", "gigaam", "gigaam-raw", "gigaam-greedy")
+# gigaam = as shipped; raw = without the term fixes (#2381); greedy = as shipped before the acronym hotwords (#2384);
+# p8 = as shipped with 8 beam paths instead of sherpa-onnx's 4 (#2384: does a wider beam stop dropping words?)
+ENGINES = ("small", "large-v3-turbo", "gigaam", "gigaam-raw", "gigaam-greedy", "gigaam-p8")
+WIDE_BEAM = 8
 
 # (written reference, what Piper says, {Latin term: Cyrillic stem that also counts as heard}). Written for tinglongwu.
 MIXED = [
@@ -100,6 +102,28 @@ def worse_lines(run: dict, base: dict) -> list[int]:
     return sorted(out, reverse=True)
 
 
+def worse_detail(run: dict, base: dict, limit: int = 6) -> list[str]:
+    """Markdown rows for the meeting lines where `run` has more than one word edit more than `base` (greedy), worst
+    first: the reference and both texts, so a dropped or changed word can be read off the table (#2384)."""
+    base_rows = {(r["take"], r["id"]): r for r in split_sets(base["rows"])[0]}
+
+    def edits(r):
+        return mab.edit_distance(mab.words(r["ref_text"]), mab.words(r.get("asr", "")))
+
+    found = []
+    for r in split_sets(run["rows"])[0]:
+        b = base_rows.get((r["take"], r["id"]))
+        if b is not None and edits(r) - edits(b) > 1:
+            found.append((edits(r) - edits(b), r, b))
+    found.sort(key=lambda x: (-x[0], x[1]["take"], x[1]["id"]))
+
+    def cell(t):
+        return (t or "").replace("|", "/").replace("\n", " ")[:120]
+
+    return [f"| {run['engine']} | {r['take']} | {r['id']} | +{d} | {cell(r['ref_text'])} | {cell(b.get('asr'))} | "
+            f"{cell(r.get('asr'))} |" for d, r, b in found[:limit]]
+
+
 def summary(run: dict) -> dict:
     meeting, mixed = split_sets(run["rows"])
     plain = [r for r in meeting if not NUMBER.search(r["ref_text"])]
@@ -146,6 +170,12 @@ def tables(runs: list[dict]) -> str:
         vs = f"{sum(w > 1 for w in worse)} of {len(worse)} | {worse[0]}" if worse else "n/a | n/a"
         out.append(f"| {s['engine']} | {s['acr_hits']} of {s['acr_said']} | {s['acr_false']} of {s['acr_quiet']} | "
                    f"{s['acr_false_meeting']} | {vs} |")
+    detail = [row for r in runs if greedy is not None and r is not greedy and r["engine"].startswith("gigaam")
+              for row in worse_detail(r, greedy)]
+    if detail:
+        out += ["", "Meeting lines worse than greedy by more than one word (take, line, extra edits):", "",
+                "| recognizer | take | line | edits | reference | greedy | this recognizer |",
+                "|---|---|---|---|---|---|---|", *detail]
     return "\n".join(out)
 
 
@@ -245,7 +275,9 @@ def cmd_run(a) -> int:
 
         def make_asr():
             hw = None if a.engine == "gigaam-greedy" else asr_gigaam.HOTWORDS
-            asr = GigaAMRecognizer(a.gigaam_dir, threads=cpu["threads"], glossary=g, model_dir="", hotwords=hw)
+            paths = WIDE_BEAM if a.engine == "gigaam-p8" else asr_gigaam.BEAM_PATHS
+            asr = GigaAMRecognizer(a.gigaam_dir, threads=cpu["threads"], glossary=g, model_dir="", hotwords=hw,
+                                   beam_paths=paths)
             if a.engine == "gigaam-raw":
                 asr.fix_terms = str
             return asr

@@ -60,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [gigaam, gigaam-raw, gigaam-greedy, small]  # gigaam-greedy: before the #2384 hotwords; large-v3-turbo: 100 minutes, offline only on a CPU (run 51505963169)
+        engine: [gigaam, gigaam-raw, gigaam-greedy, gigaam-p8, small]  # gigaam-greedy: before the #2384 hotwords; gigaam-p8: 8 beam paths; large-v3-turbo: 100 minutes, offline only on a CPU (run 51505963169)
     env:
       E: ${{ matrix.engine }}
     steps:
@@ -132,14 +132,14 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          F=""; for E in small gigaam-greedy gigaam-raw gigaam; do [ -s "out/$E.json" ] && F="$F out/$E.json"; done
+          F=""; for E in small gigaam-greedy gigaam-raw gigaam gigaam-p8; do [ -s "out/$E.json" ] && F="$F out/$E.json"; done
           test -n "$F"
           {
             echo "## GigaAM v3 vs shipped Whisper, public ru meeting set, 4-core GitHub CPU (#2362, #2381)"
             echo
             python scripts/bench/ru_gigaam_bench.py table $F
             echo
-            echo "Synthetic Piper speech (voices dmitri and denis, 2 takes each), live CPU settings; not a field result. gigaam = as shipped, gigaam-raw = without the term fixes. RTF = decode time / audio time. Commit $SHA, run: $RUN_URL"
+            echo "Synthetic Piper speech (voices dmitri and denis, 2 takes each), live CPU settings; not a field result. gigaam = as shipped, gigaam-raw = without the term fixes, gigaam-p8 = as shipped with 8 beam paths. RTF = decode time / audio time. Commit $SHA, run: $RUN_URL"
           } > table.md
           cat table.md | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
