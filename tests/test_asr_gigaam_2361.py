@@ -100,7 +100,8 @@ def test_the_latency_controller_never_swaps_it_for_whisper(mdir, monkeypatch):
 
 def test_loops_silence_and_numbers(mdir):
     rec = StubRec()
-    asr = g.GigaAMRecognizer(mdir, loader=lambda p, t: rec, glossary=SimpleNamespace(normalize_numbers=lambda s: s + "!"))
+    asr = g.GigaAMRecognizer(mdir, loader=lambda p, t: rec, glossary=SimpleNamespace(normalize_numbers=lambda s: s + "!",
+                                                                                     relevant=lambda *t: []))
     assert asr.transcribe(AUDIO).text == "привет!"
     rec.text = "да да да " * 30
     t = asr.transcribe(AUDIO)

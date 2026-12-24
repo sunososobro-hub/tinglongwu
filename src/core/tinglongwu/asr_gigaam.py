@@ -12,6 +12,7 @@ import numpy as np
 from . import threads as thread_budget
 from .asr import SAMPLE_RATE, WARMUP_S, Recognizer, Transcript
 from .repeat import filter_hallucination
+from .ru_terms import TermFixer
 
 LANG = "ru"
 MODEL_DIR = "gigaam-v3-ru"  # keep in sync with tinglongwu_setup.gigaam.DIR
@@ -41,14 +42,16 @@ def _threads(asked: int | None) -> int:
 
 class GigaAMRecognizer(Recognizer):
     """The live session's recognizer. It has no prompt, hotwords, language detection or time budget: `glossary` only
-    normalizes numbers, and `live` is accepted and ignored. A decode never changes any state."""
+    normalizes numbers and decides how a term is written, and `live` is accepted and ignored. English tech terms are
+    put right in the text (#2381, ru_terms.py). A decode never changes any state."""
 
     device = "cpu"
     lang = LANG
     auto = False
 
-    def __init__(self, models_dir, threads: int | None = None, glossary=None, loader=None):
-        d = Path(models_dir) / MODEL_DIR
+    def __init__(self, models_dir, threads: int | None = None, glossary=None, loader=None,
+                 model_dir: str = MODEL_DIR):
+        d = Path(models_dir) / model_dir
         if any(not (d / n).is_file() or not (d / n).stat().st_size for n in FILES):
             raise Unavailable(f"the GigaAM model is not installed (run: {SETUP})")
         if loader is None:
@@ -62,6 +65,7 @@ class GigaAMRecognizer(Recognizer):
         except Exception as e:  # noqa: BLE001 - any load problem means Whisper, never a dead session
             raise Unavailable(f"GigaAM could not start ({(str(e).splitlines() or [type(e).__name__])[0][:160]})") from e
         self.glossary = glossary
+        self.fix_terms = TermFixer(glossary=glossary)
         self.live = False
 
     def _text(self, audio: np.ndarray) -> str:
@@ -78,6 +82,7 @@ class GigaAMRecognizer(Recognizer):
         if audio is None or not len(audio):
             return None
         text = filter_hallucination(self._text(audio))
+        text = self.fix_terms(text) if text else text
         if text and self.glossary is not None:
             text = self.glossary.normalize_numbers(text)
         return Transcript(text, LANG) if text else None

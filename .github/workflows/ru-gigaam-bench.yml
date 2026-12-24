@@ -1,5 +1,5 @@
 name: ru-gigaam-bench
-# #2362: GigaAM v3 vs the shipped Whisper small and large-v3-turbo on the same spoken takes of the public ru meeting set,
+# #2362: GigaAM v3 as shipped, GigaAM without the term fixes (#2381) and the shipped Whisper small on the same spoken takes of the public ru meeting set,
 # plus lines with Latin-script terms (scripts/bench/ru_gigaam_bench.py). 4-core GitHub CPU. Report only: it gates
 # nothing and changes no default. The table goes to the parent ticket #2359, because agents cannot download artifacts.
 on:
@@ -59,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [gigaam, small, large-v3-turbo]
+        engine: [gigaam, gigaam-raw, small]  # large-v3-turbo: 100 minutes, offline only on a CPU (run 51505963169)
     env:
       E: ${{ matrix.engine }}
     steps:
@@ -86,9 +86,9 @@ jobs:
       - name: Models (Hy-MT2 1.8B, plus Whisper when it is measured)
         run: |
           tlwu-setup --hymt --models-dir "$HOME/tlwu-models"
-          if [ "$E" != gigaam ]; then tlwu-setup --whisper "$E" --models-dir "$HOME/tlwu-models"; fi
+          if [ "$E" = small ]; then tlwu-setup --whisper "$E" --models-dir "$HOME/tlwu-models"; fi
       - name: GigaAM v3 (archive checked by sha256)
-        if: matrix.engine == 'gigaam'
+        if: startsWith(matrix.engine, 'gigaam')
         run: |
           read -r URL SHA NAME < <(PYTHONPATH=eval python -c "from tlwu_eval import gigaam as g; print(g.ARCHIVE_URL, g.ARCHIVE_SHA256, g.ARCHIVE_NAME)")
           curl -fsSL --retry 3 -o giga.tar.bz2 "$URL"
@@ -131,14 +131,14 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          F=""; for E in small large-v3-turbo gigaam; do [ -s "out/$E.json" ] && F="$F out/$E.json"; done
+          F=""; for E in small gigaam-raw gigaam; do [ -s "out/$E.json" ] && F="$F out/$E.json"; done
           test -n "$F"
           {
-            echo "## GigaAM v3 vs shipped Whisper, public ru meeting set, 4-core GitHub CPU (#2362)"
+            echo "## GigaAM v3 vs shipped Whisper, public ru meeting set, 4-core GitHub CPU (#2362, #2381)"
             echo
             python scripts/bench/ru_gigaam_bench.py table $F
             echo
-            echo "Synthetic Piper speech (voices dmitri and denis, 2 takes each), live CPU settings; not a field result. RTF = decode time / audio time. Commit $SHA, run: $RUN_URL"
+            echo "Synthetic Piper speech (voices dmitri and denis, 2 takes each), live CPU settings; not a field result. gigaam = as shipped, gigaam-raw = without the term fixes. RTF = decode time / audio time. Commit $SHA, run: $RUN_URL"
           } > table.md
           cat table.md | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -1,0 +1,39 @@
+# English tech terms in Russian speech for GigaAM (#2381, ru_terms.py):
+#   what is written = how it is usually written in Cyrillic ; limit ; limit for words in Latin letters
+# A limit is how far (0-0.2) a word may sound from the term and still be read as it. It stays below the nearest other
+# Russian / English word or built-in term; scripts/bench/ru_term_limits.py computes both. 0 = the listed spellings only.
+# Generic software terms and open, widely used tools. Spelled acronyms are not here: they are too short to tell apart.
+merge request = мерж реквест | мердж реквест | мёрдж реквест ; 0.18 ; 0.2
+pull request = пул реквест | пулл реквест ; 0.18 ; 0.18
+code review = код ревью ; 0.1 ; 0.14
+memory leak = мемори лик ; 0.19 ; 0.13
+kernel panic = кернел паник ; 0.2 ; 0.2
+firmware = фирмвер | фёрмвер | фирмварь | фирмвара ; 0.14 ; 0.16
+bootloader = бутлоадер ; 0.2 ; 0.1
+JavaScript = джаваскрипт ; 0.2 ; 0.2
+TypeScript = тайпскрипт ; 0.2 ; 0.11
+frontend = фронтенд ; 0.18 ; 0.08
+backend = бэкенд | бекенд ; 0.15 ; 0.05
+framework = фреймворк ; 0.2 ; 0.13
+firewall = файрвол | файрволл | файервол ; 0.17 ; 0.19
+Jenkins = дженкинс ; 0.2 ; 0
+Docker = докер ; 0.07 ; 0.07
+Kubernetes = кубернетис | кубернетес ; 0.12 ; 0.07
+Python = пайтон ; 0.1 ; 0.1
+Linux = линукс ; 0.11 ; 0.05
+Windows = виндоус | виндовс ; 0.14 ; 0.07
+Android = андроид ; 0.14 ; 0.14
+Bluetooth = блютус | блютуз ; 0.05 ; 0.05
+GitHub = гитхаб ; 0.2 ; 0.2
+GitLab = гитлаб ; 0.11 ; 0.11
+Jira = джира ; 0 ; 0.07
+Ethernet = эзернет | изернет ; 0 ; 0.2
+Zigbee = зигби ; 0.19 ; 0.2
+Grafana = графана ; 0 ; 0.15
+Postgres = постгрес ; 0.18 ; 0.13
+Ansible = ансибл ; 0.19 ; 0.19
+Terraform = терраформ ; 0.16 ; 0.08
+Nginx = энджинкс ; 0.2 ; 0.1
+Ubuntu = убунту ; 0.1 ; 0.17
+Debian = дебиан ; 0.17 ; 0.1
+VLAN = вилан ; 0 ; 0
