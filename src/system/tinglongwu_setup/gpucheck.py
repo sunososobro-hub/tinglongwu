@@ -64,13 +64,18 @@ def pack_info(pack: Path, app_version: str | None, platform: str, abi: str = ABI
         return {"state": "none", "version": None, "whisper_lib": False}
     try:
         have = (pack / VERSION_FILE).read_text(encoding="utf-8").strip() or None
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         have = None
+    abi_bad = False
     try:
         have_abi = (pack / ABI_FILE).read_text(encoding="utf-8").strip()
+    except UnicodeDecodeError:
+        have_abi, abi_bad = "", True
     except OSError:
         have_abi = ""
-    if have_abi:
+    if abi_bad:
+        ok = False
+    elif have_abi:
         ok = have_abi == abi
     else:
         mm = _major_minor(app_version)
