@@ -1273,6 +1273,13 @@ class App(GpuOfferMixin, UpdateMixin):
         self.v_spk = tk.BooleanVar(value=speaker_pack.toggle_shown(self.settings, models_dir()))
         self._tx(ttk.Checkbutton(row1, variable=self.v_spk, command=self._spk_toggled), "gui_spk_s").pack(
             side="left", padx=(5, 0))
+        # #2363: its own row under the others, on screen only while the source language is Russian
+        from . import ru_asr
+
+        self.v_ru_asr = tk.BooleanVar(value=self.settings.get(ru_asr.SETTING) is True and ru_asr.model_installed(models_dir()))
+        self.chk_ru_asr = self._tx(ttk.Checkbutton(b, variable=self.v_ru_asr, command=self._ru_asr_toggled), "gui_ru_asr")
+        self.v_lang.trace_add("write", lambda *_: self._ru_asr_sync())
+        self._ru_asr_sync()
         # #1020: "Freeze subtitles" only freezes this list and the floating bar (translation keeps running)
         self.action_row = row2 = ttk.Frame(b)
         self.bar_wide = None
@@ -1365,6 +1372,60 @@ class App(GpuOfferMixin, UpdateMixin):
         self.settings["scene"] = SCENES[idx]
         save_settings(self.settings)
         self._source_sync()
+
+    def _ru_asr_sync(self):
+        from . import ru_asr
+
+        if ru_asr.shown(lang_from_label(self.v_lang.get())):
+            self.chk_ru_asr.grid(row=4, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        else:
+            self.chk_ru_asr.grid_remove()
+
+    def _ru_asr_set(self, on: bool):
+        self.v_ru_asr.set(on)
+        self.settings["ru_asr"] = on
+        save_settings(self.settings)
+
+    def _ru_asr_toggled(self):
+        """#2363: on + add-on missing -> ask, then download in a worker thread; used from the next Start."""
+        from ..models import models_dir
+        from . import ru_asr
+
+        def start():
+            self.downloading = ru_asr.PACK
+            self.start_dl = StartDownload(ru_asr.PACK)
+            self.v_dl_pct.set(0)
+            self.dl_bar.pack(anchor="w", pady=(4, 0))
+            self._status_text(t("gui_dl_running", model=t("gui_ru_asr")))
+            threading.Thread(target=ru_asr.run_download, args=(self.q.put, models_dir()), daemon=True).start()
+
+        want = self.v_ru_asr.get()
+        if want and self.downloading:  # another download is running: not now
+            self.v_ru_asr.set(False)
+            return
+        try:
+            res = ru_asr.on_toggle(want, models_dir(), lambda txt: messagebox.askyesno(
+                core.ui_text("gui_ru_asr"), txt, parent=self.root), start)
+        except Exception:  # noqa: BLE001
+            _diag.swallowed(__name__)
+            res = "off"
+        if res != "downloading":  # else saved when the download succeeded (_ru_asr_done)
+            self._ru_asr_set(res == "on")
+
+    def _ru_asr_done(self, rc: int):
+        from ..models import models_dir
+        from . import ru_asr
+
+        self.start_dl = None
+        self.dl_bar.pack_forget()
+        self.downloading = None
+        self._sync_quick()
+        ok = rc == 0 and ru_asr.model_installed(models_dir()) and not ru_asr.runtime_missing(models_dir())
+        wanted = bool(self.v_ru_asr.get())  # it may have been switched off during the download
+        self._ru_asr_set(ok and wanted)
+        self._status_text(t("gui_ru_asr_ok") if ok and wanted else "")
+        if wanted and not ok:
+            messagebox.showwarning(core.ui_text("gui_ru_asr"), t("gui_ru_asr_fail"), parent=self.root)
 
     def _spk_toggled(self):
         """0.3.8: 標示說話者. On + pack missing -> ask, download in a worker thread (Tk never blocks); the labels start
@@ -2881,6 +2942,9 @@ class App(GpuOfferMixin, UpdateMixin):
     def _pack_done(self, pack: str, rc: int):
         if pack == "topics":  # #1379
             return self._topics_done(rc)
+        if pack == "gigaam":  # #2363
+            self._dl_event(("pack_done", pack, rc))
+            return self._ru_asr_done(rc)
         if pack == "speaker":
             self._dl_event(("pack_done", pack, rc))
             return self._spk_done(rc)
