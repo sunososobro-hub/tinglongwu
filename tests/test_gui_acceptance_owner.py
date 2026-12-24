@@ -2,6 +2,7 @@
 
 Set TLWU_GUI_SHOTS=<dir> to save one PNG per item (needs PIL + a display); without it no image is written.
 #1002 (wizard language page) lives in tests/test_installer_language_1002.py (Inno Pascal cannot run on Linux)."""
+from tinglongwu.gui.pills import plain_label
 import os
 import urllib.parse
 
@@ -79,7 +80,7 @@ def test_982_every_mode_has_two_language_rows_and_no_advanced_ones(make_app, sce
 def test_1001_single_start_control_no_mode_choice(make_app):
     a = make_app()
     assert a.btn is a.both_btn and a.btn.winfo_ismapped()
-    assert a.btn.cget("text") == "Start"
+    assert plain_label(a.btn.cget("text")) == "Start"
     assert not hasattr(a, "listen_btn") and not hasattr(a, "speak_btn")
     _shot(a, "1001_start")
 

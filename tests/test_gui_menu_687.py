@@ -1,6 +1,8 @@
 """#738 (#687 part 2): File / Settings / Help menu bar holds the rarely used actions, in en / ru / zh-TW."""
 from __future__ import annotations
 
+from tinglongwu.gui.pills import plain_label
+
 import pytest
 
 from tests.test_gui import _bound_vars, _wizard_install, gui_app  # noqa: F401 - fixtures
@@ -133,7 +135,7 @@ def test_menu_commands_work_with_fakes(_wizard_install, gui_app, monkeypatch):  
     assert a.settings["font_size"] == 40
     menu, i = _find(a, m["settings"], t("gui_ui_lang"), "Русский")
     menu.invoke(i)
-    assert a.btn.cget("text") == t("gui_start") and t("gui_menu_file") == "Файл"
+    assert plain_label(a.btn.cget("text")) == t("gui_start") and t("gui_menu_file") == "Файл"
     assert _entries(a.menubar)[0][0] == "Файл"  # the menu bar follows the language switch
 
 

@@ -26,6 +26,7 @@ from .core import (SpeakerColors, reading_column, SPK_AVATAR_FG, speaker_initial
                    combo_width, doctor_lang, is_downloaded, label_for_model, model_download_note, model_from_label, keepup_wanted, run_keepup, model_labels, rows_after_drag, run_download, run_setup_check, missing_start_model, StartDownload, quality_hint, quality_speech_model,
                    save_settings, settings_to_argv, topics_on, topics_model_path, voice_outputs, listen_outputs, mic_inputs, clamp_alpha, run_pack_download, gui_error_text, load_status_text)
 from . import autoupdate, pack_on_demand
+from .pills import icon_label
 from .topics_panel import notes_float_on
 from .. import __version__, userdirs
 
@@ -874,8 +875,8 @@ class App(GpuOfferMixin, UpdateMixin):
         if self.load_t0 is not None:
             self.btn.configure(text=t("gui_loading", s=self.load_shown))
         else:
-            self.btn.configure(text=t("gui_stop" if self.worker is not None and self.worker.is_alive() else "gui_start"))
-        self.btn_pause.configure(text=t("gui_resume_s" if self.state.paused else "gui_pause_s"))
+            self._start_label(self.worker is not None and self.worker.is_alive())
+        self._pause_label(self.state.paused)
         self._mic_label()
         self._live_tag_sync()  # #2328: the "Live" tag text follows the language
         self._adv_toggled()
@@ -1291,9 +1292,9 @@ class App(GpuOfferMixin, UpdateMixin):
         self.dot.pack(side="left", padx=4)
         self.set_dot("idle")
         self._dot_tip(self.dot)
-        self.btn_pause = ttk.Button(row2, text=t("gui_pause_s"), command=self.toggle_pause, style="Toolbutton")
+        self.btn_pause = ttk.Button(row2, text=icon_label("freeze", t("gui_pause_s")), command=self.toggle_pause, style="Toolbutton")
         self.btn_pause.pack(side="left")
-        self.btn = self.both_btn = ttk.Button(row2, text=t("gui_start"), command=lambda: self.toggle(None),
+        self.btn = self.both_btn = ttk.Button(row2, text=icon_label("start", t("gui_start")), command=lambda: self.toggle(None),
                                               style="Start.Accent.TButton", width=8)
         self.btn.pack(side="right")
         from .keytip import attach_tip
@@ -2275,7 +2276,7 @@ class App(GpuOfferMixin, UpdateMixin):
         enabled = enabled and not (self.same_lang and self._quick_phase() == "idle")  # #982
         if key == "gui_quick_both":
             key = "gui_start"  # #1028: the big Start says just "Start"; it still runs both legs
-        self.both_btn.configure(text=t(key, s=self.load_shown), state="normal" if enabled else "disabled")
+        self.both_btn.configure(text=self._start_text(key), state="normal" if enabled else "disabled")
         if hasattr(self, "btn"):
             self.btn.configure(state="normal" if enabled or self._quick_phase() == "running" else "disabled")
 
@@ -2361,9 +2362,9 @@ class App(GpuOfferMixin, UpdateMixin):
         from .pills import make_pill  # #2212: rounded pills sized from their label, never clipped
         make_pill(bar2, t("gui_save"), variable=self.v_save).pack(side="left")
         from .keytip import attach_tip  # #2292: key hints as hover text, so the 560 px bar does not grow
-        self.pill_copy = make_pill(bar2, t("gui_copy_all"), command=lambda: self._log_copy(True))
+        self.pill_copy = make_pill(bar2, t("gui_copy_all"), command=lambda: self._log_copy(True), icon="copy")
         self.pill_copy.pack(side="left", padx=(6, 0))
-        self.pill_topics = make_pill(bar2, t("gui_topics_menu"), command=self._topics_toggle)
+        self.pill_topics = make_pill(bar2, t("gui_topics_menu"), command=self._topics_toggle, icon="topics")
         self.pill_topics.pack(side="left", padx=(6, 0))
         attach_tip(self.pill_copy, lambda: t("gui_key_copy"))
         attach_tip(self.pill_topics, lambda: t("gui_key_topics"))
@@ -3537,7 +3538,7 @@ class App(GpuOfferMixin, UpdateMixin):
                     if ev[1].startswith(READY_STATUS) and self.load_t0 is not None:
                         self.load_t0 = None
                         self._slow_clear()  # ready: the slow-load line is gone for good
-                        self.btn.configure(text=t("gui_stop"), state="normal")
+                        self._start_label(True, state="normal")
                         self.set_dot("on")
                         ready = "gui_ready_speak" if self.run_source == "mic" else "gui_ready_listen"
                         if self.speak_hint == SPEAK_HINT_CABLE:  # #710: voice goes into CABLE Input
@@ -3640,7 +3641,7 @@ class App(GpuOfferMixin, UpdateMixin):
                     self.load_t0 = None
                     self._slow_clear()
                     self._close_labeler()  # Stop / #983 restart: the worker thread exits, the model is released
-                    self.btn.configure(text=t("gui_start"), state="normal")
+                    self._start_label(False, state="normal")
                     if not self.errored:
                         self.set_status("gui_stopped")
                         self.set_dot("idle")
@@ -3675,6 +3676,18 @@ class App(GpuOfferMixin, UpdateMixin):
             self.render_log()
         self.root.after(POLL_MS, self.poll)
 
+    def _start_text(self, key):
+        """#2329: the Start / Stop label with its icon (Start shows a play triangle, Stop a square); other keys stay text."""
+        icon = {"gui_start": "start", "gui_stop": "stop"}.get(key)
+        txt = t(key, s=self.load_shown)
+        return icon_label(icon, txt) if icon else txt
+
+    def _start_label(self, running, **kw):
+        self.btn.configure(text=self._start_text("gui_stop" if running else "gui_start"), **kw)
+
+    def _pause_label(self, paused):
+        self.btn_pause.configure(text=icon_label("resume" if paused else "freeze", t("gui_resume_s" if paused else "gui_pause_s")))
+
     def toggle_pause(self):
         self.set_paused(not self.state.paused)
 
@@ -3682,7 +3695,7 @@ class App(GpuOfferMixin, UpdateMixin):
         """Freeze/unfreeze the subtitle display (translation keeps running; resume shows the latest lines)."""
         self.state.paused = paused
         self.overlay.var_pause.set(paused)
-        self.btn_pause.configure(text=t("gui_resume_s" if paused else "gui_pause_s"))
+        self._pause_label(paused)
         if not paused and self.overlay.visible:
             self.overlay.render(self.state)
         if not paused:
