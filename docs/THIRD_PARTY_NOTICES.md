@@ -16,6 +16,7 @@ speaker-diarization components are in [THIRD_PARTY.md](THIRD_PARTY.md).
 | Piper German voice `de_DE-thorsten-medium`: `rhasspy/piper-voices` | https://huggingface.co/rhasspy/piper-voices | Thorsten-Voice dataset (CC0); Piper code MIT | see the voice's MODEL_CARD |
 | Kokoro v1.0: `kokoro-v1.0.int8.onnx` and `voices-v1.0.bin` (English/Japanese voice) | https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0 | Apache-2.0 (as stated by kokoro-onnx) | Kokoro-82M authors (hexgrad) |
 | 3D-Speaker CAM++ `3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx` (opt-in `--speaker-model`) | https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models | Apache-2.0 (3D-Speaker project) | Alibaba |
+| GigaAM v3 Russian speech recognition, int8 ONNX export (opt-in `tlwu-setup --gigaam-ru`) | https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models | MIT ([salute-developers/GigaAM](https://github.com/salute-developers/GigaAM)) | Salute Developers (Sber) |
 | Vosk-TTS Russian voice `vosk-model-tts-ru-0.7-multi` (opt-in only: `tlwu-setup --vosk-tts-ru`; never downloaded by default) | https://alphacephei.com/vosk/models | **unknown** (upstream states no model license) | unknown |
 
 ## Apache-2.0 license text
