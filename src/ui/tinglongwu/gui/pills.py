@@ -3,12 +3,54 @@ The width always comes from the measured label, so a pill is never clipped (the 
 from . import theme
 
 PAD_X, PAD_Y = 8, 4  # px around the label
+ICON_PAD_X = 6  # px at each end of a pill that carries an icon (the icon takes the room, #2329)
 
 
-def pill_size(text_w: int, text_h: int, pad_x: int = PAD_X, pad_y: int = PAD_Y, check: bool = False):
-    """(width, height) of a pill for a label of text_w x text_h px; a check pill adds room for the tick."""
+ICON_GAP = 2  # px between a pill's icon and its label
+ICON_NAMES = ("copy", "topics")
+# #2329: characters for the ttk buttons (Freeze / Start / Stop); every system font has them, no image file
+ICON_CHARS = {"start": "\u25b6", "stop": "\u25a0", "freeze": "\u2016", "resume": "\u25b6"}
+
+
+def icon_label(icon: str, text: str) -> str:
+    """Button label with its icon character in front; the text stays the translated label (#2329)."""
+    return ICON_CHARS[icon] + " " + text
+
+
+def plain_label(text: str) -> str:
+    """Inverse of `icon_label`: the label without a leading icon character (for tests and accessible names)."""
+    first = text[:1]
+    return text[2:] if first in ICON_CHARS.values() and text[1:2] == " " else text
+
+
+def icon_px(text_h: int) -> int:
+    """Side of the square a pill icon is drawn in: the label's line height."""
+    return max(8, text_h - 6)
+
+
+def pill_size(text_w: int, text_h: int, pad_x: int = PAD_X, pad_y: int = PAD_Y, check: bool = False, icon: bool = False):
+    """(width, height) of a pill for a label of text_w x text_h px; a check pill adds room for the tick,
+    an icon pill for the icon and its gap."""
     tick = text_h if check else 0
-    return text_w + 2 * pad_x + tick, text_h + 2 * pad_y
+    ico = icon_px(text_h) + ICON_GAP if icon else 0
+    if icon:
+        pad_x = min(pad_x, ICON_PAD_X)
+    return text_w + 2 * pad_x + tick + ico, text_h + 2 * pad_y
+
+
+def draw_icon(cv, name: str, x: int, y: int, size: int, color: str, tag: str = "icon"):
+    """Draw icon `name` in the square (x, y, x + size, y + size) on Canvas `cv` with lines / rectangles in `color`."""
+    if name == "copy":  # two overlapping sheets
+        s = max(4, size * 2 // 3)
+        cv.create_rectangle(x + size - s, y, x + size - 1, y + s - 1, outline=color, tags=tag)
+        cv.create_rectangle(x, y + size - s, x + s - 1, y + size - 1, outline=color, fill=cv.cget("bg"), tags=tag)
+    elif name == "topics":  # a bulleted list: three dots with three lines
+        for i in range(3):
+            cy = y + (2 * i + 1) * size // 6
+            cv.create_rectangle(x, cy - 1, x + 1, cy, outline=color, fill=color, tags=tag)
+            cv.create_line(x + 4, cy, x + size - 1, cy, fill=color, tags=tag)
+    else:
+        raise ValueError(f"unknown pill icon: {name}")
 
 
 def pill_colors(active: bool, hover: bool, name=None):
@@ -40,8 +82,9 @@ def parent_bg(parent):
         return theme.v2_palette()["bg"]
 
 
-def make_pill(parent, text, command=None, variable=None, bg=None):
+def make_pill(parent, text, command=None, variable=None, bg=None, icon=None):
     """A Canvas pill; with a BooleanVar it toggles and shows the tick, otherwise it is a plain button.
+    `icon` ("copy" / "topics", #2329) draws a small line icon in front of the label, in the label's colour.
     It redraws itself when the app switches theme (#2321)."""
     import tkinter as tk
     import tkinter.font as tkfont
@@ -54,12 +97,19 @@ def make_pill(parent, text, command=None, variable=None, bg=None):
     def draw(*_):
         on = bool(variable.get()) if check else False
         shown = label_text(text, on, check)
-        w, h = pill_size(max(fnt.measure(shown), fnt.measure("✓ " + text) if check else 0), fnt.metrics("linespace"))
+        lh = fnt.metrics("linespace")
+        w, h = pill_size(max(fnt.measure(shown), fnt.measure("✓ " + text) if check else 0), lh, icon=bool(icon))
         fill, fg, line = pill_colors(on, state["hover"])
         cv.delete("all")
         cv.configure(width=w, height=h, bg=bg or parent_bg(parent))
         cv.create_polygon(theme.round_rect_points(1, 1, w - 1, h - 1, h // 2), smooth=True, fill=fill, outline=line)
-        cv.create_text(w // 2, h // 2, text=shown, fill=fg, font=fnt)
+        if icon:
+            ip = icon_px(lh)
+            x0 = ICON_PAD_X
+            draw_icon(cv, icon, x0, (h - ip) // 2, ip, fg)
+            cv.create_text(x0 + ip + ICON_GAP + (w - 2 * x0 - ip - ICON_GAP) // 2, h // 2, text=shown, fill=fg, font=fnt)
+        else:
+            cv.create_text(w // 2, h // 2, text=shown, fill=fg, font=fnt)
 
     def click(_e=None):
         if check:

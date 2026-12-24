@@ -1,6 +1,8 @@
 """#1605: one bottom row, an idle hint naming the language pair, and speaker / source / translation order in a line."""
 import pytest
 
+from tinglongwu.gui.pills import plain_label
+
 
 @pytest.fixture
 def app_1605(tmp_path, monkeypatch):
@@ -64,10 +66,10 @@ def test_subtitle_layout_bottom_controls_share_one_row(app_1605):
         assert a.bar.winfo_reqwidth() <= 560, (ui, a.bar.winfo_reqwidth())
     a.v_ui_lang.set("English")
     a.switch_lang()
-    assert a.btn.cget("text") == i18n.t("gui_start")
+    assert plain_label(a.btn.cget("text")) == i18n.t("gui_start")
     from tinglongwu.gui.core import BOTH_MODE
 
     a.listening, a.quick_mode = True, BOTH_MODE  # while running the same button says Stop
     a._sync_quick()
-    assert a.btn.cget("text") == i18n.t("gui_stop")
+    assert plain_label(a.btn.cget("text")) == i18n.t("gui_stop")
     a.listening = False
