@@ -138,12 +138,13 @@ def preview_notes(preview: str | None, device: str | None) -> list[str]:
             "app another speaker device"]
 
 
-def _record_line(lat, on_record, mt_start, shown, first_audio, lang, text) -> None:
-    """#434: hand one speak_record to on_record (--latency-jsonl) when the utterance came with capture marks."""
+def _record_line(lat, on_record, mt_start, shown, first_audio, lang, text, **extra) -> None:
+    """#434: hand one speak_record to on_record (--latency-jsonl) when the utterance came with capture marks.
+    extra (#2083 live check): more fields for the record, e.g. the source text and the first audio's clock time."""
     from .logic import speak_record
 
     if on_record is not None and {"eos", "cut", "asr_done"} <= set(lat.marks):
-        on_record(speak_record(lat.marks, mt_start, shown, first_audio, lang=lang, text=text))
+        on_record(speak_record(lat.marks, mt_start, shown, first_audio, lang=lang, text=text, **extra))
 
 
 def _run_auto_live(items, mt, tts, player, res, lang="ru", lat=None, show_lat=False, src="zh", bar=None,
@@ -191,7 +192,9 @@ def _run_auto_live(items, mt, tts, player, res, lang="ru", lat=None, show_lat=Fa
             print(lat_line(t), file=sys.stderr, flush=True)
         res["items"].append({"file": label, src: zh, lg: ru, "decision": "sent" if sent else "no_audio", "lat": t, **f,
                              "pieces": sent, "gap_max": gaps.max})
-        _record_line(lat, on_record, mt_start, shown, first_audio, lg, ru)
+        # #2083: source text + first audio clock time (perf_counter), so a live check can tell which sentence
+        # went out whole and when its audio started
+        _record_line(lat, on_record, mt_start, shown, first_audio, lg, ru, source=zh, first_audio_at=first_audio)
 
 
 def make_segmenter(max_seg: float, dev: str = "cpu", pause=None, vad_fn=None, env=None):

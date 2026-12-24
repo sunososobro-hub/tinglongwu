@@ -69,6 +69,9 @@ Experimental. Paste the table into the PR that moves the languages.
 
 `--smoke` also feeds four no-speech categories (silence, aircon, keyboard, distant babble; synthetic, seeded) to the ASR and prints the count and rate (x100, 2 decimals) per category with any text that would still be shown. Any count > 0 is red and fails the smoke. Put real recordings in `<dir>/{silence,aircon,keyboard,distant}/*.wav` (`--noise-dir` or `$TLWU_EVAL_NOISE_DIR`, outside the repo) to add them. `--no-noise` skips it.
 
+## Silence floor A/B (#1608)
+`.github/workflows/eval-silence-floor.yml` runs `scripts/bench/silence_floor_ab.py` with Whisper small and large-v3-turbo on pinned public clips (FLEURS ru speech at -61 to -66 dBFS, MS-SNSD office / air-conditioner noise, instrumental music) and compares `SILENCE_RMS` 1e-3 with 1e-4: lines shown, words recovered, false lines per minute. Rows `app VAD` go through the listen-mode VAD first (what a user sees); rows `whole clip` skip it (worst case). Report-only; the tables are posted on #1608.
+
 ## TTS round-trip check (#2065)
 `scripts/eval_tts_roundtrip.py` checks what speak mode says out loud: text -> shipped voice (Kokoro en / zh / ja,
 Piper ru) -> shipped local Whisper -> CER (zh / ja / ko) or WER (en / ru), per case and per language, plus a silence
@@ -85,6 +88,9 @@ Report-only: no pass / fail limit until >= 10 baseline runs exist (rules section
 median (min..max) table, which the workflow also posts on #2065.
 Data credits: FLEURS (Conneau et al. 2022, google/fleurs, CC-BY 4.0) audio and transcripts, FLORES-200 (NLLB team,
 Meta, CC-BY-SA 4.0) sentences. Both are downloaded at run time and never committed.
+
+### Acronyms (#2073)
+`scripts/eval_tts_acronyms.py` speaks one fixed sentence per acronym of the pronunciation map (`eval/tts_acronym_cases.jsonl`) with the Kokoro English voice and lists what Whisper small heard, with and without the map. `.github/workflows/eval-tts-acronyms.yml` runs it when the map or the script changes and posts the table on #2073. Report-only.
 
 ## Try a typed sentence (#2066)
 `scripts/try_text.py` runs the shipped MT (and optionally the voice) on typed text, offline, no audio file needed. Each sentence prints as one block: source, translation, engine.

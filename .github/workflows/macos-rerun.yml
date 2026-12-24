@@ -6,6 +6,8 @@ name: macos-rerun
 # Rules only: checks out dev and reads the run through the API; never runs PR code.
 # workflow_run starts only once this file is on the default branch (main): #2249, dev runs stay red until the
 # release that ships this file (v0.5.16 was cut before #2171, so it is not on main yet).
+# #2249 r2: it runs after every completed run, green ones too: a run left red because a newer run was still active
+# is re-run when the workflow next completes on that branch and no run is active (install-test 51335818070).
 on:
   workflow_run:
     workflows: [e2e, install-test, install-clean]
@@ -17,7 +19,6 @@ jobs:
   rerun:
     if: >-
       github.repository == 'sunososobro-hub/tinglongwu' &&
-      github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5

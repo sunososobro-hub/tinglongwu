@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 from . import userdirs
-from . import (i18n_addons, i18n_gpu, i18n_gui, i18n_gui_menu, i18n_gui_speak, i18n_gui_topics, i18n_gui_update,
+from . import (i18n_addons, i18n_gpu, i18n_gui, i18n_gui_menu, i18n_gui_ru_asr, i18n_gui_speak, i18n_gui_topics, i18n_gui_update,
                i18n_runtime, i18n_setup, i18n_setup_dl)
 
 DEFAULT = "en"
@@ -21,7 +21,7 @@ SILENT_CLEAR = "@@silent-clear@@"  # notice payload: the listened sound is back,
 # Messages live in one module per topic (#1917: i18n.py was a top-3 merge-conflict file). Each module holds
 # {lang: {key: text}}; they are merged here into one table per language, in TOPICS order.
 
-TOPICS = (i18n_runtime, i18n_gpu, i18n_addons, i18n_gui_menu, i18n_gui_update, i18n_gui_topics, i18n_gui_speak, i18n_gui, i18n_setup, i18n_setup_dl)
+TOPICS = (i18n_runtime, i18n_gpu, i18n_addons, i18n_gui_menu, i18n_gui_update, i18n_gui_topics, i18n_gui_speak, i18n_gui_ru_asr, i18n_gui, i18n_setup, i18n_setup_dl)
 LANGS = ("en", "ru", "zh-TW", "ja")
 MESSAGES: dict[str, dict[str, str]] = {lang: {} for lang in LANGS}
 for _topic in TOPICS:

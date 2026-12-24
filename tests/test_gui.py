@@ -1,7 +1,9 @@
 """GUI logic (no display needed) + the soundcard warning filter."""
+from tinglongwu.gui.pills import plain_label
 import json
 import queue
 import threading
+import time
 import warnings
 
 import pytest
@@ -131,13 +133,22 @@ def test_soundcard_filter_survives_late_always_filter():
     assert [str(x.message) for x in w] == ["something else"]
 
 
+def _tk_probe(tk, wait=0.5):
+    """#2357: start and close one Tk root; retry once after `wait` s (the Windows runner sometimes fails the first start).
+    Skips with the TclError text when both starts fail."""
+    for attempt in (1, 2):
+        try:
+            tk.Tk().destroy()
+            return
+        except tk.TclError as e:
+            if attempt == 2:
+                pytest.skip(f"no display: {e}")
+            time.sleep(wait)
+
+
 def test_overlay_constructs_headless_or_skips():
     tk = pytest.importorskip("tkinter")
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display")
-    root.destroy()
+    _tk_probe(tk)
     from tinglongwu.gui import app
 
     a = app.App()
@@ -289,10 +300,7 @@ def _no_speak_dialogs(monkeypatch):
 def gui_app(tmp_path, monkeypatch):
     """A real App on a real (virtual) display with a worker that just waits for Stop; settings in tmp_path."""
     tk = pytest.importorskip("tkinter")
-    try:
-        tk.Tk().destroy()
-    except tk.TclError:
-        pytest.skip("no display")
+    _tk_probe(tk)
     from tinglongwu import i18n
     from tinglongwu.gui import app
 
@@ -452,13 +460,13 @@ def test_start_is_disabled_and_counts_seconds_until_models_are_ready(gui_app):
     assert str(a.btn.cget("state")) == "disabled" and a.btn.cget("text") == "⏳ 5 s"
     a.q.put(("status", f"{cli.READY_STATUS} - loaded in 5.2 s (speech model 5.2 s)"))
     a.poll()
-    assert str(a.btn.cget("state")) == "normal" and a.btn.cget("text") == "Stop"
+    assert str(a.btn.cget("state")) == "normal" and plain_label(a.btn.cget("text")) == "Stop"
     a.poll()
-    assert a.btn.cget("text") == "Stop"  # the ticker stopped
+    assert plain_label(a.btn.cget("text")) == "Stop"  # the ticker stopped
     a.toggle()  # Stop
     a.worker.join(5)
     a.poll()
-    assert str(a.btn.cget("state")) == "normal" and a.btn.cget("text") == "Start"
+    assert str(a.btn.cget("state")) == "normal" and plain_label(a.btn.cget("text")) == "Start"
 
 
 def test_download_finishing_while_loading_keeps_the_button_disabled(gui_app, monkeypatch):
@@ -597,7 +605,7 @@ def test_bar_mode_pair_and_status_dot(gui_app, monkeypatch):
     a.btn.invoke()  # Stop
     a.worker.join(5)
     a.poll()
-    assert a.dot_state == "idle" and a.btn.cget("text") == "Start"
+    assert a.dot_state == "idle" and plain_label(a.btn.cget("text")) == "Start"
     assert a.panel.state() == "withdrawn"
     a.q.put(("error", "boom"))  # an error is shown in the main window's status line
     a.poll()
@@ -631,20 +639,20 @@ def test_one_click_start_loading_then_ready_then_stop(gui_app, monkeypatch):
     a = gui_app
     runs = _record_runs(a, monkeypatch)
     _pick_meeting(a)
-    assert _btn(a) == ("Start", "normal")
+    assert (plain_label(_btn(a)[0]), _btn(a)[1]) == ("Start", "normal")
     a.v_target.set("zh-tw")
     a.both_btn.invoke()  # click 1
     assert _btn(a) == ("\u23f3 0 s", "disabled")
     a.q.put(("status", f"{cli.READY_STATUS} - loaded in 2.0 s"))
     a.poll()
     assert a.v_status.get().startswith("Ready - play the video or speak")
-    assert _btn(a) == ("Stop", "normal")
+    assert (plain_label(_btn(a)[0]), _btn(a)[1]) == ("Stop", "normal")
     run = runs[0]
     assert (run["source"], run["target"]) == ("system", "zh-tw") and a.speak_run["source"] == "mic"
     a.both_btn.invoke()  # Stop
     a.worker.join(5)
     a.poll()
-    assert _btn(a) == ("Start", "normal")
+    assert (plain_label(_btn(a)[0]), _btn(a)[1]) == ("Start", "normal")
 
 
 def test_speak_keeps_my_language_remembered(gui_app, tmp_path, monkeypatch):
@@ -824,9 +832,10 @@ def test_shortcut_row_with_widest_cpu_text_keeps_main_window_narrow(gui_app):
     for ui in ("English", "Русский", "繁體中文", "日本語"):
         a.v_ui_lang.set(ui)
         a.switch_lang()
-        a.lbl_cpu.configure(text=t("gui_mode_gpu") + "  " + t("gui_cpu", p=100) + "  GPU 100%")
+        a.tag_speed.set_tag(t("gui_mode_gpu"), "error")  # #2328: the mode is a tag now, the meter keeps CPU / GPU load
+        a.lbl_cpu.configure(text=t("gui_cpu", p=100) + "  GPU 100%")
         a.root.update_idletasks()
-        assert a.root.winfo_reqwidth() <= MAIN_BAR_MAX_W + 40, ui
+        assert a.root.winfo_reqwidth() <= MAIN_BAR_MAX_W + 60, ui  # #2329: +20 px for the two pill icons (ja 597 -> 617 measured)
 
 
 def test_main_window_live_draft_switch(gui_app):
@@ -860,3 +869,39 @@ def test_shortcut_hover_tips_show_the_key_hint_on_start_copy_and_topics(gui_app)
         w.event_generate("<Leave>")
         a.root.update()
         assert t(key) not in tip_texts(w), key
+
+
+class _FakeTk:
+    """Stand-in for the tkinter module: Tk() raises TclError the first `fails` times (#2357)."""
+
+    class TclError(Exception):
+        pass
+
+    def __init__(self, fails):
+        self.fails = fails
+        self.calls = 0
+
+    def Tk(self):
+        self.calls += 1
+        if self.calls <= self.fails:
+            raise self.TclError("couldn't connect to display")
+
+        class _Root:
+            def destroy(self):
+                pass
+
+        return _Root()
+
+
+def test_tk_probe_retries_once_and_does_not_skip():
+    fake = _FakeTk(fails=1)
+    _tk_probe(fake, wait=0)
+    assert fake.calls == 2
+
+
+def test_tk_probe_skip_reason_carries_the_tclerror_text():
+    fake = _FakeTk(fails=2)
+    with pytest.raises(pytest.skip.Exception) as ei:
+        _tk_probe(fake, wait=0)
+    assert fake.calls == 2
+    assert "no display: couldn't connect to display" in str(ei.value)

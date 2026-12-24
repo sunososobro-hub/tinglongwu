@@ -26,6 +26,7 @@ from .core import (SpeakerColors, reading_column, SPK_AVATAR_FG, speaker_initial
                    combo_width, doctor_lang, is_downloaded, label_for_model, model_download_note, model_from_label, keepup_wanted, run_keepup, model_labels, rows_after_drag, run_download, run_setup_check, missing_start_model, StartDownload, quality_hint, quality_speech_model,
                    save_settings, settings_to_argv, topics_on, topics_model_path, voice_outputs, listen_outputs, mic_inputs, clamp_alpha, run_pack_download, gui_error_text, load_status_text)
 from . import autoupdate, pack_on_demand
+from .pills import icon_label
 from .topics_panel import notes_float_on
 from .. import __version__, userdirs
 
@@ -81,7 +82,7 @@ MAIN_W, MAIN_H, MAIN_MIN_W, MAIN_MIN_H = 560, 640, 380, 480  # #2183: 460 squeez
 # #1644: "latest" = the newest finished line from the other side (brighter, so the eye lands on it first)
 # #1662 Linear-style palette: window / transcript backgrounds differ slightly, 1 px separators, muted secondary text,
 # bright primary text and ONE accent (the existing blue); warn / err are the only other colours
-from .theme import (resolve_theme, BG, BUBBLE, DOT, FG_DRAFT, FG_FINAL, FG_SRC, GRIP, GRIP_HOVER, NOTES, PAL,  # noqa: E402
+from .theme import (resolve_theme, set_v2_theme, BG, BUBBLE, DOT, FG_DRAFT, FG_FINAL, FG_SRC, GRIP, GRIP_HOVER, NOTES, PAL,  # noqa: E402
                     SIDE_ACTIVE_FG, WARNING_LIGHT, BAR_BTN, BAR_BTN_ACTIVE, FONT_FAMILY, bump, font as tfont, small_size,
                     ACCENT_HOVER, V2, V2_RADIUS, BRAND, round_rect_points)
 # settings-panel sidebar: dragon logo on a lapis-blue -> lavender gradient (mascot palette), nav drawn on the canvas
@@ -344,10 +345,12 @@ class Overlay:
             self.win.lift()
             self.visible = True
             self.render(self.app.state)
+        getattr(self.app, "_live_tag_sync", lambda: None)()  # #2328: the "Live" tag follows what is really on screen
 
     def hide(self):
         self.win.withdraw()
         self.visible = False
+        getattr(self.app, "_live_tag_sync", lambda: None)()
 
 
 class Tour:
@@ -733,6 +736,7 @@ class App(GpuOfferMixin, UpdateMixin):
                            lambda e: self.root.after_idle(self._retint) if e.widget is self.root else None, add="+")
         if getattr(self, "side", None) is not None:
             self._draw_sidebar()
+        set_v2_theme(name)  # #2321: pills, key hints and the history page redraw in the new theme
 
     def _style_start(self, st):
         """#2183: the one primary action, solid accent in both themes."""
@@ -755,6 +759,16 @@ class App(GpuOfferMixin, UpdateMixin):
                 w.configure(foreground=pal[k])
             except tk.TclError:
                 pass
+        try:
+            self.btn_pair.configure(bg=pal["win"], highlightbackground=pal["muted"])  # #2326
+            self.font_frame.configure(bg=pal["win"], highlightbackground=pal["muted"])  # #2327
+            self.badge.configure(bg=pal["win"])
+            self.badge_bg.configure(bg=pal["win"])
+            self._badge_outline()
+            for lb in (self.badge_dot, self.lbl_offline):
+                lb.configure(bg=pal["win"])
+        except (tk.TclError, AttributeError):
+            pass
         try:
             self.root.configure(bg=pal["win"])
             self.panel.configure(bg=pal["win"])
@@ -863,9 +877,10 @@ class App(GpuOfferMixin, UpdateMixin):
         if self.load_t0 is not None:
             self.btn.configure(text=t("gui_loading", s=self.load_shown))
         else:
-            self.btn.configure(text=t("gui_stop" if self.worker is not None and self.worker.is_alive() else "gui_start"))
-        self.btn_pause.configure(text=t("gui_resume_s" if self.state.paused else "gui_pause_s"))
+            self._start_label(self.worker is not None and self.worker.is_alive())
+        self._pause_label(self.state.paused)
         self._mic_label()
+        self._live_tag_sync()  # #2328: the "Live" tag text follows the language
         self._adv_toggled()
         self._send_mode_changed()  # #834: the notice follows the UI language
         if self.status_key:
@@ -1244,8 +1259,13 @@ class App(GpuOfferMixin, UpdateMixin):
         self.v_mic = tk.BooleanVar(value=True)
         self.btn_mic = ttk.Checkbutton(row1, variable=self.v_mic, style="Toolbutton", command=self._mic_toggled)
         self.btn_mic.pack(side="left")
-        self._tx(ttk.Checkbutton(row1, variable=self.v_bar, style="Toolbutton", command=self._bar_toggled),
-                 "gui_overlay_s").pack(side="left", padx=(3, 0))
+        self.chk_bar = self._tx(ttk.Checkbutton(row1, variable=self.v_bar, style="Toolbutton", command=self._bar_toggled),
+                                "gui_overlay_s")
+        self.chk_bar.pack(side="left", padx=(3, 0))
+        from .pills import make_tag  # #2328: "Live" tag next to the toggle while the floating bar is on screen
+        self.tag_live = make_tag(row1, t("gui_live_tag"), "success")
+        self.v_bar.trace_add("write", lambda *_: self._live_tag_sync())
+        self._live_tag_sync()
         # #1922: live-draft switch on the main window; the same var drives the Adjust panel radios
         self.chk_live = ttk.Checkbutton(row1, variable=self.v_live, style="Toolbutton", command=self._live_toggled)
         self._tx(self.chk_live, "gui_live_s").pack(side="left", padx=(1, 0))
@@ -1256,6 +1276,13 @@ class App(GpuOfferMixin, UpdateMixin):
         self.v_spk = tk.BooleanVar(value=speaker_pack.toggle_shown(self.settings, models_dir()))
         self._tx(ttk.Checkbutton(row1, variable=self.v_spk, command=self._spk_toggled), "gui_spk_s").pack(
             side="left", padx=(5, 0))
+        # #2363: its own row under the others, on screen only while the source language is Russian
+        from . import ru_asr
+
+        self.v_ru_asr = tk.BooleanVar(value=self.settings.get(ru_asr.SETTING) is True and ru_asr.model_installed(models_dir()))
+        self.chk_ru_asr = self._tx(ttk.Checkbutton(b, variable=self.v_ru_asr, command=self._ru_asr_toggled), "gui_ru_asr")
+        self.v_lang.trace_add("write", lambda *_: self._ru_asr_sync())
+        self._ru_asr_sync()
         # #1020: "Freeze subtitles" only freezes this list and the floating bar (translation keeps running)
         self.action_row = row2 = ttk.Frame(b)
         self.bar_wide = None
@@ -1267,9 +1294,9 @@ class App(GpuOfferMixin, UpdateMixin):
         self.dot.pack(side="left", padx=4)
         self.set_dot("idle")
         self._dot_tip(self.dot)
-        self.btn_pause = ttk.Button(row2, text=t("gui_pause_s"), command=self.toggle_pause, style="Toolbutton")
+        self.btn_pause = ttk.Button(row2, text=icon_label("freeze", t("gui_pause_s")), command=self.toggle_pause, style="Toolbutton")
         self.btn_pause.pack(side="left")
-        self.btn = self.both_btn = ttk.Button(row2, text=t("gui_start"), command=lambda: self.toggle(None),
+        self.btn = self.both_btn = ttk.Button(row2, text=icon_label("start", t("gui_start")), command=lambda: self.toggle(None),
                                               style="Start.Accent.TButton", width=8)
         self.btn.pack(side="right")
         from .keytip import attach_tip
@@ -1348,6 +1375,60 @@ class App(GpuOfferMixin, UpdateMixin):
         self.settings["scene"] = SCENES[idx]
         save_settings(self.settings)
         self._source_sync()
+
+    def _ru_asr_sync(self):
+        from . import ru_asr
+
+        if ru_asr.shown(lang_from_label(self.v_lang.get())):
+            self.chk_ru_asr.grid(row=4, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        else:
+            self.chk_ru_asr.grid_remove()
+
+    def _ru_asr_set(self, on: bool):
+        self.v_ru_asr.set(on)
+        self.settings["ru_asr"] = on
+        save_settings(self.settings)
+
+    def _ru_asr_toggled(self):
+        """#2363: on + add-on missing -> ask, then download in a worker thread; used from the next Start."""
+        from ..models import models_dir
+        from . import ru_asr
+
+        def start():
+            self.downloading = ru_asr.PACK
+            self.start_dl = StartDownload(ru_asr.PACK)
+            self.v_dl_pct.set(0)
+            self.dl_bar.pack(anchor="w", pady=(4, 0))
+            self._status_text(t("gui_dl_running", model=t("gui_ru_asr")))
+            threading.Thread(target=ru_asr.run_download, args=(self.q.put, models_dir()), daemon=True).start()
+
+        want = self.v_ru_asr.get()
+        if want and self.downloading:  # another download is running: not now
+            self.v_ru_asr.set(False)
+            return
+        try:
+            res = ru_asr.on_toggle(want, models_dir(), lambda txt: messagebox.askyesno(
+                core.ui_text("gui_ru_asr"), txt, parent=self.root), start)
+        except Exception:  # noqa: BLE001
+            _diag.swallowed(__name__)
+            res = "off"
+        if res != "downloading":  # else saved when the download succeeded (_ru_asr_done)
+            self._ru_asr_set(res == "on")
+
+    def _ru_asr_done(self, rc: int):
+        from ..models import models_dir
+        from . import ru_asr
+
+        self.start_dl = None
+        self.dl_bar.pack_forget()
+        self.downloading = None
+        self._sync_quick()
+        ok = rc == 0 and ru_asr.model_installed(models_dir()) and not ru_asr.runtime_missing(models_dir())
+        wanted = bool(self.v_ru_asr.get())  # it may have been switched off during the download
+        self._ru_asr_set(ok and wanted)
+        self._status_text(t("gui_ru_asr_ok") if ok and wanted else "")
+        if wanted and not ok:
+            messagebox.showwarning(core.ui_text("gui_ru_asr"), t("gui_ru_asr_fail"), parent=self.root)
 
     def _spk_toggled(self):
         """0.3.8: 標示說話者. On + pack missing -> ask, download in a worker thread (Tk never blocks); the labels start
@@ -1467,21 +1548,41 @@ class App(GpuOfferMixin, UpdateMixin):
         settings. Replaces the two full-width dropdowns, the A-/A+ row and the "Ready. Fully offline." line."""
         tb = self.toolbar
         self.scene_line = ttk.Frame(tb)  # #2183: second row for the situation on a narrow window
-        ttk.Style(self.root).configure("Pair.TButton", font="TkSmallCaptionFont")  # small: Linux / Russian run wide
-        self.btn_pair = ttk.Button(tb, style="Pair.TButton", width=12, command=self._pair_menu)
-        self.btn_pair.pack(side="left")
-        self.btn_swap = ttk.Button(tb, text="\u21c4", width=2, name="swap_languages", command=self.swap_languages)
-        self.btn_swap.pack(side="left", padx=(2, 0))
+        ttk.Style(self.root).configure("Pair.Toolbutton", font="TkSmallCaptionFont")  # small: Linux / Russian run wide
+        # #2326: one framed control: source name + code | swap | target name + code
+        self.btn_pair = tk.Frame(tb, bd=0, highlightthickness=1, highlightbackground=self.pal["muted"], bg=self.pal["win"])
+        self.btn_src = ttk.Button(self.btn_pair, style="Pair.Toolbutton", command=lambda: self._pair_menu("src"))
+        self.btn_swap = ttk.Button(self.btn_pair, text="\u21c4", width=2, style="Pair.Toolbutton", name="swap_languages",
+                                   command=self.swap_languages)
+        self.btn_tgt = ttk.Button(self.btn_pair, style="Pair.Toolbutton", command=lambda: self._pair_menu("tgt"))
+        for part in (self.btn_src, self.btn_swap, self.btn_tgt):
+            part.pack(side="left", padx=1, pady=1)
         self.btn_swap.accessible_name = "swap languages"
+        self.btn_pair.pack(side="left")
+        self._pair_level = 0
         self.btn_settings = ttk.Button(tb, text="\u2699", width=2, command=self.toggle_adjust)
         self.btn_settings.pack(side="right")
-        self.btn_font_up = ttk.Button(tb, text="A+", width=2, style="Toolbutton", command=lambda: self.bump_log_font(2))
-        self.btn_font_up.pack(side="right", padx=(0, 4))
-        self.btn_font_down = ttk.Button(tb, text="A-", width=2, style="Toolbutton", command=lambda: self.bump_log_font(-2))
-        self.btn_font_down.pack(side="right", padx=(0, 2))
-        self.lbl_offline = ttk.Label(tb, text="", font="TkSmallCaptionFont", width=9, anchor="w")
-        self.lbl_offline.pack(side="right", padx=(0, 8))
+        # #2327: A- and A+ share one frame; the offline status is a framed badge (dot + words)
+        self.font_frame = tk.Frame(tb, bd=0, highlightthickness=1, highlightbackground=self.pal["muted"], bg=self.pal["win"])
+        self.btn_font_down = ttk.Button(self.font_frame, text="A-", width=2, style="Toolbutton",
+                                        command=lambda: self.bump_log_font(-2))
+        self.btn_font_up = ttk.Button(self.font_frame, text="A+", width=2, style="Toolbutton",
+                                      command=lambda: self.bump_log_font(2))
+        for part in (self.btn_font_down, self.btn_font_up):
+            part.pack(side="left", padx=1, pady=1)
+        self.font_frame.pack(side="right", padx=(0, 4))
+        self.badge = tk.Frame(tb, bd=0, highlightthickness=0, bg=self.pal["win"])
+        self.badge_bg = tk.Canvas(self.badge, bd=0, highlightthickness=0, bg=self.pal["win"])  # #2327: rounded outline
+        self.badge_bg.place(x=0, y=0, relwidth=1, relheight=1)
+        self.badge_bg.bind("<Configure>", lambda _e: self._badge_outline())
+        self.badge_dot = tk.Label(self.badge, text="\u25cf", font="TkSmallCaptionFont", bd=0, bg=self.pal["win"])
+        self.lbl_offline = tk.Label(self.badge, text="", font="TkSmallCaptionFont", width=9, anchor="w", bd=0,
+                                    bg=self.pal["win"])
+        self.badge_dot.pack(side="left", padx=(8, 2), pady=2)
+        self.lbl_offline.pack(side="left", padx=(0, 8), pady=2)
+        self.badge.pack(side="right", padx=(0, 8))
         self._tok(self.lbl_offline, "muted")
+        self._tok(self.badge_dot, "muted")
         for v in (self.v_lang, self.v_target):
             v.trace_add("write", lambda *_: self._toolbar_refresh())
         self._toolbar_refresh()
@@ -1489,7 +1590,7 @@ class App(GpuOfferMixin, UpdateMixin):
 
     def _slim_toolbar(self, on: bool):
         """#2183: less padding on the four small toolbar buttons, only while one row needs the room."""
-        for btn, base in ((self.btn_swap, "TButton"), (self.btn_settings, "TButton"),
+        for btn, base in ((self.btn_settings, "TButton"),
                           (self.btn_font_down, "Toolbutton"), (self.btn_font_up, "Toolbutton")):
             if on:
                 ttk.Style(self.root).configure("Slim." + base, padding=1)
@@ -1502,7 +1603,7 @@ class App(GpuOfferMixin, UpdateMixin):
 
         wide = width >= FONT_INLINE_PX
         pair, combo = self.btn_pair, self.scene_combo
-        pair.configure(width=0)  # the full names, unless there is no room (below)
+        self._pair_mode(0)  # names and codes, unless there is no room (below)
         name = str(combo.cget("font"))
         font = tkfont.nametofont(name if name in tkfont.names() else "TkTextFont")  # narrow: just wide enough for the longest situation name
         longest = max(font.measure(x) for x in self._scene_labels())
@@ -1510,55 +1611,85 @@ class App(GpuOfferMixin, UpdateMixin):
         combo.configure(width=max(18, fit) if wide else fit)
         pair.pack_configure(padx=0)
         self._slim_toolbar(False)
-        self.lbl_offline.configure(width=9)
+        self._badge_words(True)
         pair.update_idletasks()
-        group = sum(w.winfo_reqwidth() for w in (pair, self.btn_swap, combo)) + 10
-        right = sum(w.winfo_reqwidth() for w in (self.lbl_offline, self.btn_font_down, self.btn_font_up,
-                                                 self.btn_settings)) + 14
+        group = sum(w.winfo_reqwidth() for w in (pair, combo)) + 10
+        right = sum(w.winfo_reqwidth() for w in (self.badge, self.font_frame, self.btn_settings)) + 14
         limit = min(width, TOOLBAR_ONE_ROW_MAX)  # narrow: one row never asks for more, even if the window has it
-        if not wide and group + right + 24 > limit and width > 1:  # first give up the badge's words: its dot stays
-            right -= self.lbl_offline.winfo_reqwidth()
-            self.lbl_offline.configure(width=2)
-            self.lbl_offline.update_idletasks()
-            right += self.lbl_offline.winfo_reqwidth()
-        if not wide and group + right + 24 > limit and width > 1:  # then shorten the language pair
+        if group + right + (40 if wide else 24) > (width if wide else limit) and width > 1:  # #2327: a wide window can be too narrow for CI fonts too  # first give up the badge's words: its dot stays
+            right -= self.badge.winfo_reqwidth()
+            self._badge_words(False)
+            self.badge.update_idletasks()
+            right += self.badge.winfo_reqwidth()
+        if group + right + (40 if wide else 24) > (width if wide else limit) and width > 1:  # #2327: a wide window can be too narrow for CI fonts too  # then shorten the language pair
             group -= pair.winfo_reqwidth()
-            pair.configure(width=12)
+            self._pair_mode(1)
             pair.update_idletasks()
             group += pair.winfo_reqwidth()
-        if not wide and group + right + 24 > limit and width > 1:  # wide fonts (Linux): slimmer buttons, shorter pair
+        if group + right + (40 if wide else 24) > (width if wide else limit) and width > 1:  # #2327: a wide window can be too narrow for CI fonts too  # wide fonts (Linux): slimmer buttons, shorter pair
             self._slim_toolbar(True)
-            pair.configure(width=8)
+            self._pair_mode(2)
             pair.update_idletasks()
-            group = sum(w.winfo_reqwidth() for w in (pair, self.btn_swap, combo)) + 10
-            right = sum(w.winfo_reqwidth() for w in (self.lbl_offline, self.btn_font_down, self.btn_font_up,
-                                                     self.btn_settings)) + 14
+            group = sum(w.winfo_reqwidth() for w in (pair, combo)) + 10
+            right = sum(w.winfo_reqwidth() for w in (self.badge, self.font_frame, self.btn_settings)) + 14
         below = not wide and width > 1 and group + right + 24 > limit
         if below:
             self.scene_line.pack(side="bottom", fill="x", pady=(4, 0), before=pair)
             combo.pack(in_=self.scene_line, side="left", padx=0)
             combo.lift()  # the row frame is younger than the dropdown: keep the dropdown on top of it
             combo.configure(width=max(18, fit))
-            pair.configure(width=0)  # the situation left this row: full names again if they fit
+            self._pair_mode(0)  # the situation left this row: full names again if they fit
             pair.update_idletasks()
-            if pair.winfo_reqwidth() + self.btn_swap.winfo_reqwidth() + 2 + right + 24 > width:
-                pair.configure(width=12)
+            if pair.winfo_reqwidth() + right + 24 > width:
+                self._pair_mode(1)
+                pair.update_idletasks()
+                if pair.winfo_reqwidth() + right + 24 > width:
+                    self._pair_mode(2)
         else:
             self.scene_line.pack_forget()
-            combo.pack(in_=self.toolbar, side="left", padx=(8, 0), after=self.btn_swap)
-        pair.pack_configure(padx=(max(0, (width - group) // 2 - 12) if wide else 0, 0))
+            combo.pack(in_=self.toolbar, side="left", padx=(8, 0), after=pair)
+        # #2327: centred, but never so far right that the badge / A- A+ / settings on the right are squeezed
+        pair.pack_configure(padx=(max(0, min((width - group) // 2 - 12, width - group - right - 40)) if wide else 0, 0))
 
-    def _pair_text(self) -> str:
+    def _badge_words(self, on: bool):
+        """#2327: the badge shows its words, or (narrow window) only its dot."""
+        if on:
+            if not self.lbl_offline.winfo_manager():
+                self.lbl_offline.pack(side="left", padx=(0, 8), pady=2)
+            self.lbl_offline.configure(width=9)
+        elif self.lbl_offline.winfo_manager():
+            self.lbl_offline.pack_forget()
+        self.badge_dot.pack_configure(padx=(8, 2) if on else 8)
+
+    def _pair_sides(self, level: int = 0) -> tuple[str, str]:
+        """#2326: the two sides of the framed control. Level 0: name + code ("Russian RU"; "auto" has no code),
+        1: names only, 2: codes only (the name for "auto")."""
         from .. import langs
 
         ui = core._ui()
-        return f"{langs.plain_label(lang_from_label(self.v_lang.get()), ui)} \u2192 {choice_label('target', self.v_target.get(), ui)}"
+        src, tgt = lang_from_label(self.v_lang.get()), self.v_target.get()
+        sides = []
+        for code, name in ((src, langs.plain_label(src, ui)), (tgt, choice_label("target", tgt, ui))):
+            short = "" if code == "auto" else code.split("-")[0].upper()
+            sides.append(f"{name} {short}".strip() if level == 0 else name if level == 1 else short or name)
+        return sides[0], sides[1]
+
+    def _pair_text(self) -> str:
+        a, b = self._pair_sides(1)
+        return f"{a} \u2192 {b}"
+
+    def _pair_mode(self, level: int):
+        """#2326: how much the framed control shows (0 names + codes, 1 names, 2 codes); the swap stays in the middle."""
+        self._pair_level = level
+        a, b = self._pair_sides(level)
+        self.btn_src.configure(text=a)
+        self.btn_tgt.configure(text=b)
 
     def _toolbar_refresh(self):
         """Pair button text, offline badge text, and the status line (only shown when it says something else)."""
         if getattr(self, "btn_pair", None) is None:
             return
-        self.btn_pair.configure(text=self._pair_text())
+        self._pair_mode(getattr(self, "_pair_level", 0))
         if getattr(self, "log_text", None) is not None and not self.state.history():
             self.root.after_idle(self.render_log)  # #2183: the empty state is there from the start, in today's pair
         text = self.v_status.get()
@@ -1568,7 +1699,8 @@ class App(GpuOfferMixin, UpdateMixin):
             badge = t("gui_offline_badge")
         else:
             badge = first if len(first) <= self.BADGE_MAX else first[: self.BADGE_MAX - 1] + "\u2026"
-        self.lbl_offline.configure(text="\u25cf " + badge)
+        self.lbl_offline.configure(text=badge)
+        self._badge_tint(ready)
         lbl = getattr(self, "lbl_status", None)
         if lbl is not None:
             if ready and lbl.winfo_manager():
@@ -1577,6 +1709,27 @@ class App(GpuOfferMixin, UpdateMixin):
                 lbl.pack(anchor="w", fill="x")
         if hasattr(self, "scene_combo") and self.toolbar.winfo_width() > 1:  # new names, same width: lay out again
             self._center_pair(self.toolbar.winfo_width())
+
+    def _badge_outline(self):
+        """#2327: the badge's rounded outline (Tk frames have no round corners), drawn on a canvas behind the dot and words."""
+        cv = getattr(self, "badge_bg", None)
+        if cv is None:
+            return
+        cv.delete("all")
+        w, h = cv.winfo_width() - 1, cv.winfo_height() - 1
+        if w < 4 or h < 4:
+            return
+        r = min(h // 2, 10)
+        pts = [r, 0, w - r, 0, w, 0, w, r, w, h - r, w, h, w - r, h, r, h, 0, h, 0, h - r, 0, r, 0, 0]
+        cv.create_polygon(pts, smooth=True, fill=self.pal["win"], outline=self.pal["muted"])
+        cv.lower("all")
+
+    def _badge_tint(self, ready: bool):
+        """#2327: the dot is `success` when the app is ready (offline), `text_muted` for any other status."""
+        self._badge_ready = ready
+        k = "ok" if ready else "muted"
+        self._tok_widgets = [(w, t_) for w, t_ in getattr(self, "_tok_widgets", []) if w is not self.badge_dot]
+        self._tok(self.badge_dot, k)
 
     def _notice_refresh(self):
         """#1662: the notice line takes a row only while it has text (an empty label kept a dark ~20 px band)."""
@@ -1589,18 +1742,18 @@ class App(GpuOfferMixin, UpdateMixin):
         elif lbl.winfo_manager():
             lbl.pack_forget()
 
-    def _pair_menu(self):
-        """The pair button opens the existing choices: the other side's language and my language."""
+    def _pair_menu(self, side: str = "src"):
+        """#2326: a click on a side opens that side's language list (the other side's language, or mine)."""
+        if side == "src":
+            var, vals, conv, btn = self.v_lang, lang_labels(), None, self.btn_src
+        else:
+            var, vals, conv, btn = self.v_target, TARGETS, "target", self.btn_tgt
         m = tk.Menu(self.root, tearoff=0)
-        for title_key, var, vals, conv in (("gui_quick_other", self.v_lang, lang_labels(), None),
-                                           ("gui_quick_target", self.v_target, TARGETS, "target")):
-            sub = tk.Menu(m, tearoff=0)
-            for v in vals:
-                shown = choice_label(conv, v) if conv else v
-                sub.add_radiobutton(label=shown, command=lambda var=var, v=v: var.set(v))
-            m.add_cascade(label=t(title_key), menu=sub)
+        self._style_menu(m)
+        for v in vals:
+            m.add_radiobutton(label=choice_label(conv, v) if conv else v, command=lambda v=v: var.set(v))
         self.pair_menu = m
-        x, y = self.btn_pair.winfo_rootx(), self.btn_pair.winfo_rooty() + self.btn_pair.winfo_height()
+        x, y = btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height()
         try:
             m.tk_popup(x, y)
         finally:
@@ -1972,7 +2125,9 @@ class App(GpuOfferMixin, UpdateMixin):
         for w in row.winfo_children():
             w.destroy()
         if win is self.root:  # #2183: the name leads the top band (the version stays in the Help menu, #687)
-            ttk.Label(row, text="tinglongwu", font=tfont("body", True)).pack(side="left", padx=(6, 10))
+            ttk.Label(row, text="tinglongwu", font=tfont("body", True)).pack(side="left", padx=(6, 4))
+            # #2327: the real version, small and muted, right after the name
+            self._tok(ttk.Label(row, text=f"v{__version__}", font=tfont("caption")), "muted").pack(side="left", padx=(0, 10))
         for i in range(mb.index("end") + 1):  # plain text, no box, no arrow; a soft fill only under the pointer
             # #2214: no `menu=`: Tk needs that menu to be a child of the menubutton, and on Windows a cascade of `mb`
             # silently never posts. The button posts its menu itself (click, Enter, Space) on every platform.
@@ -2140,7 +2295,7 @@ class App(GpuOfferMixin, UpdateMixin):
         enabled = enabled and not (self.same_lang and self._quick_phase() == "idle")  # #982
         if key == "gui_quick_both":
             key = "gui_start"  # #1028: the big Start says just "Start"; it still runs both legs
-        self.both_btn.configure(text=t(key, s=self.load_shown), state="normal" if enabled else "disabled")
+        self.both_btn.configure(text=self._start_text(key), state="normal" if enabled else "disabled")
         if hasattr(self, "btn"):
             self.btn.configure(state="normal" if enabled or self._quick_phase() == "running" else "disabled")
 
@@ -2156,6 +2311,20 @@ class App(GpuOfferMixin, UpdateMixin):
             pass
         self.render_log()
 
+    def _vulkan_in_use(self) -> bool:
+        """#2328: the Vulkan pack (AMD / Intel) is installed and GPU use is not switched off; probed once a minute."""
+        if self.settings.get("gpu_use") == "off":
+            return False
+        n = getattr(self, "_vk_polls", 0)
+        self._vk_polls = n + 1
+        if n % 30 == 0:
+            try:
+                from . import vulkan_offer
+                self._vk_on = vulkan_offer.detect() == vulkan_offer.INSTALLED
+            except Exception:  # noqa: BLE001
+                self._vk_on = False
+        return bool(getattr(self, "_vk_on", False))
+
     def _cpu_poll(self):
         """Whole-PC CPU load next to the log (Windows: GetSystemTimes; other systems: hidden). Never raises."""
         try:
@@ -2167,13 +2336,15 @@ class App(GpuOfferMixin, UpdateMixin):
                 except Exception:  # noqa: BLE001
                     self._gpu_ok = False
             on_gpu = self._gpu_ok and self.settings.get("gpu_use") != "off"
+            from .pills import speed_token
+            on_gpu = on_gpu or self._vulkan_in_use()  # #2328: an AMD / Intel Vulkan session is speeding up too
             mode = core.ui_text("gui_mode_gpu" if on_gpu else "gui_mode_cpu")
             gp = _nvml_gpu_percent() if self._gpu_ok else None
+            load = None if pct is None else max(pct, gp or 0)
+            self.tag_speed.set_tag(mode, speed_token(on_gpu, load))
             if pct is not None:
-                txt = mode + "  " + t("gui_cpu", p=pct) + ("" if gp is None else "  GPU %d%%" % gp)
-                self.lbl_cpu.configure(text=txt, foreground=self.pal["err"] if max(pct, gp or 0) >= 85 else self.pal["muted"])
-            elif not self.lbl_cpu.cget("text"):
-                self.lbl_cpu.configure(text=mode)
+                self.lbl_cpu.configure(text=t("gui_cpu", p=pct) + ("" if gp is None else "  GPU %d%%" % gp),
+                                       foreground=self.pal["err"] if load >= 85 else self.pal["muted"])
             self.root.after(2000, self._cpu_poll)
         except Exception:
             pass
@@ -2210,12 +2381,15 @@ class App(GpuOfferMixin, UpdateMixin):
         from .pills import make_pill  # #2212: rounded pills sized from their label, never clipped
         make_pill(bar2, t("gui_save"), variable=self.v_save).pack(side="left")
         from .keytip import attach_tip  # #2292: key hints as hover text, so the 560 px bar does not grow
-        self.pill_copy = make_pill(bar2, t("gui_copy_all"), command=lambda: self._log_copy(True))
+        self.pill_copy = make_pill(bar2, t("gui_copy_all"), command=lambda: self._log_copy(True), icon="copy")
         self.pill_copy.pack(side="left", padx=(6, 0))
-        self.pill_topics = make_pill(bar2, t("gui_topics_menu"), command=self._topics_toggle)
+        self.pill_topics = make_pill(bar2, t("gui_topics_menu"), command=self._topics_toggle, icon="topics")
         self.pill_topics.pack(side="left", padx=(6, 0))
         attach_tip(self.pill_copy, lambda: t("gui_key_copy"))
         attach_tip(self.pill_topics, lambda: t("gui_key_topics"))
+        from .pills import make_tag
+        self.tag_speed = make_tag(bar2, core.ui_text("gui_mode_cpu"), "text_muted")  # #2328: speed state as a tag
+        self.tag_speed.pack(side="left", padx=(6, 0))
         self.lbl_cpu = self._tok(ttk.Label(bar2, text="", font="TkSmallCaptionFont"), "muted")  # smaller: Linux fonts run wider (#1632)
         self.lbl_cpu.pack(side="left", padx=(6, 0))
         self._cpu_prev = None
@@ -2229,7 +2403,7 @@ class App(GpuOfferMixin, UpdateMixin):
             inline = width >= FONT_INLINE_PX
             need = sum(w.winfo_reqwidth() + 6 for w in bar.winfo_children() if w is not cpu) + fb.winfo_reqwidth() + 24
             import tkinter.font as tkfont
-            full = core.ui_text("gui_mode_gpu") + "  " + t("gui_cpu", p=100) + "  GPU 100%"  # widest meter text
+            full = t("gui_cpu", p=100) + "  GPU 100%"  # widest meter text (the mode is its own tag, #2328)
             meter = tkfont.nametofont("TkSmallCaptionFont").measure(full) + 12
             same = not inline and need <= width
             state = (inline, same, not same or need + meter <= width)
@@ -2582,6 +2756,22 @@ class App(GpuOfferMixin, UpdateMixin):
             tx.insert("end", f" {ln} ", words)
             tx.insert("end", chr(10), (mtag, f"row{row}"))
 
+    def _live_tag_sync(self):
+        """#2328: show the "Live" tag only while the floating bar is visible (also after it is closed from its own
+        window or the menu); text follows the UI language."""
+        tag = getattr(self, "tag_live", None)
+        if tag is None:
+            return
+        try:
+            on = bool(getattr(getattr(self, "overlay", None), "visible", False))  # what is really on screen
+            tag.set_tag(t("gui_live_tag"))
+            if on and not tag.winfo_ismapped():
+                tag.pack(side="left", padx=(4, 0), after=self.chk_bar)
+            elif not on and tag.winfo_manager():
+                tag.pack_forget()
+        except tk.TclError:
+            pass
+
     def _sync_bar(self):
         """#1042: the floating-subtitles button always shows whether the bar is really on screen."""
         self.v_bar.set(bool(self.overlay.visible))
@@ -2772,6 +2962,9 @@ class App(GpuOfferMixin, UpdateMixin):
     def _pack_done(self, pack: str, rc: int):
         if pack == "topics":  # #1379
             return self._topics_done(rc)
+        if pack == "gigaam":  # #2363
+            self._dl_event(("pack_done", pack, rc))
+            return self._ru_asr_done(rc)
         if pack == "speaker":
             self._dl_event(("pack_done", pack, rc))
             return self._spk_done(rc)
@@ -3364,7 +3557,7 @@ class App(GpuOfferMixin, UpdateMixin):
                     if ev[1].startswith(READY_STATUS) and self.load_t0 is not None:
                         self.load_t0 = None
                         self._slow_clear()  # ready: the slow-load line is gone for good
-                        self.btn.configure(text=t("gui_stop"), state="normal")
+                        self._start_label(True, state="normal")
                         self.set_dot("on")
                         ready = "gui_ready_speak" if self.run_source == "mic" else "gui_ready_listen"
                         if self.speak_hint == SPEAK_HINT_CABLE:  # #710: voice goes into CABLE Input
@@ -3467,7 +3660,7 @@ class App(GpuOfferMixin, UpdateMixin):
                     self.load_t0 = None
                     self._slow_clear()
                     self._close_labeler()  # Stop / #983 restart: the worker thread exits, the model is released
-                    self.btn.configure(text=t("gui_start"), state="normal")
+                    self._start_label(False, state="normal")
                     if not self.errored:
                         self.set_status("gui_stopped")
                         self.set_dot("idle")
@@ -3502,6 +3695,18 @@ class App(GpuOfferMixin, UpdateMixin):
             self.render_log()
         self.root.after(POLL_MS, self.poll)
 
+    def _start_text(self, key):
+        """#2329: the Start / Stop label with its icon (Start shows a play triangle, Stop a square); other keys stay text."""
+        icon = {"gui_start": "start", "gui_stop": "stop"}.get(key)
+        txt = t(key, s=self.load_shown)
+        return icon_label(icon, txt) if icon else txt
+
+    def _start_label(self, running, **kw):
+        self.btn.configure(text=self._start_text("gui_stop" if running else "gui_start"), **kw)
+
+    def _pause_label(self, paused):
+        self.btn_pause.configure(text=icon_label("resume" if paused else "freeze", t("gui_resume_s" if paused else "gui_pause_s")))
+
     def toggle_pause(self):
         self.set_paused(not self.state.paused)
 
@@ -3509,7 +3714,7 @@ class App(GpuOfferMixin, UpdateMixin):
         """Freeze/unfreeze the subtitle display (translation keeps running; resume shows the latest lines)."""
         self.state.paused = paused
         self.overlay.var_pause.set(paused)
-        self.btn_pause.configure(text=t("gui_resume_s" if paused else "gui_pause_s"))
+        self._pause_label(paused)
         if not paused and self.overlay.visible:
             self.overlay.render(self.state)
         if not paused:

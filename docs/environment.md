@@ -37,6 +37,7 @@ Every `TLWU_*` variable the code under `src/` reads. Set one in the shell before
 | `TLWU_END_SILENCE` | Seconds of silence that end a segment (same as `--end-silence`). Lower = text appears sooner. | 0.6 on CUDA, 0.5 on CPU | `TLWU_END_SILENCE=0.4` |
 | `TLWU_PAUSE_SEND` | Pause (seconds) after which a partial sentence is sent on (same as `--pause-send`). | 0.8 (ja 0.5) | `TLWU_PAUSE_SEND=0.6` |
 | `TLWU_SEAM_CUT` | `0` / `1` forces the seam cut on or off. | `1` for file input, `0` for live input | `TLWU_SEAM_CUT=0` |
+| `TLWU_SPEC_ASR` | `1` starts recognizing during a pause, before the cut (#2319 spike): the result is used when the speaker really stopped, otherwise discarded; `--debug-latency` logs `spec-asr started N used M`. Not with `--stream`. | off | `TLWU_SPEC_ASR=1` |
 | `TLWU_DEFAULT_HOTWORDS` | `1`: use the built-in hotword list for every language that has one; `0`: off. | per language | `TLWU_DEFAULT_HOTWORDS=1` |
 | `TLWU_HYMT_TEMP` | Sampling temperature of the HY-MT translator; `0` gives repeatable terminology. | the model's sampling default | `TLWU_HYMT_TEMP=0` |
 
@@ -83,8 +84,11 @@ Not meant for normal use; behaviour can change without notice.
 | `TLWU_ARGS` | Only the placeholder name in `--listen TLWU_ARGS` help text; not read. | n/a |
 | `TLWU_ASR_BUDGET_FACTOR` | Per-sentence ASR time budget = factor x audio length. | 3.0 |
 | `TLWU_ASR_BUDGET_MIN` | Lower bound of that budget, seconds. | 4.0 |
+| `TLWU_ASR_FIT` | `1`: on CPU, the faster-whisper engine encodes a window just longer than the segment instead of a full 30 s. Accuracy effect not measured yet. | off |
+| `TLWU_ASR_FIT_MARGIN` | Seconds of silence kept after the speech in that window. | 2.0 |
 | `TLWU_ASR_TEMP_PASSES` | Live temperature passes per decode (1..3). | 1 |
 | `TLWU_ASR_TOKENS_PER_S` | `max_new_tokens` per second of audio in live mode. | 12 |
+| `TLWU_ASR_FIT` | `1`: Vulkan speech recognition encodes only the segment plus 2 s (5 to 30 s) instead of a fixed 30 s window; live use also decodes each segment once, with a token cap. Accuracy not measured yet (#2314). | off |
 | `TLWU_ASR_SPLIT` | Label shown in the latency summary for A/B runs. | `-` |
 | `TLWU_BOTH` | `1` while listen+speak runs, so the CPU thread budget is split. Set by the app. | unset |
 | `TLWU_BUNDLED` | `1` in the packaged app (set by the launcher). | unset |

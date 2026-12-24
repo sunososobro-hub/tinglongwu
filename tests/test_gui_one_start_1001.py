@@ -1,4 +1,5 @@
 """#1001: one first-screen Start runs listen (PC sound -> my language) and speak (mic -> other side) together."""
+from tinglongwu.gui.pills import plain_label
 import threading
 
 import pytest
@@ -131,7 +132,7 @@ def test_one_start_runs_both_legs_and_one_stop_ends_both(both_app):
     _pick_meeting(a)
     a.v_target.set("zh-tw")
     a.v_lang.set("en")
-    assert a.both_btn.cget("text") == "Start" and str(a.both_btn.cget("state")) == "normal"
+    assert plain_label(a.both_btn.cget("text")) == "Start" and str(a.both_btn.cget("state")) == "normal"
     a.both_btn.invoke()
     assert _wait(a, lambda: len(legs) == 2)
     by_src = {s["source"]: (s, cls, gate) for s, cls, gate in legs}
@@ -145,14 +146,14 @@ def test_one_start_runs_both_legs_and_one_stop_ends_both(both_app):
     a.q.put(("status", f"{cli.READY_STATUS} - loaded in 1.0 s"))
     a.poll()
     assert a.v_status.get().startswith("Ready - play the video or speak")
-    assert a.both_btn.cget("text") == "Stop" and str(a.both_btn.cget("state")) == "normal"
+    assert plain_label(a.both_btn.cget("text")) == "Stop" and str(a.both_btn.cget("state")) == "normal"
     worker = a.worker
     a.both_btn.invoke()  # one Stop
     worker.join(5)
     assert not worker.is_alive()
     assert not [th for th in threading.enumerate() if th.name in ("tlwu-listen", "tlwu-speak")]  # no orphan leg
     a.poll()
-    assert a.both_btn.cget("text") == "Start" and a.quick_mode is None and not a.listening
+    assert plain_label(a.both_btn.cget("text")) == "Start" and a.quick_mode is None and not a.listening
     assert os.environ.get("TLWU_BOTH") is None  # restored after the run
 
 

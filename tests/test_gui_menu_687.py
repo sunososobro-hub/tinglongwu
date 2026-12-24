@@ -1,6 +1,8 @@
 """#738 (#687 part 2): File / Settings / Help menu bar holds the rarely used actions, in en / ru / zh-TW."""
 from __future__ import annotations
 
+from tinglongwu.gui.pills import plain_label
+
 import pytest
 
 from tests.test_gui import _bound_vars, _wizard_install, gui_app  # noqa: F401 - fixtures
@@ -72,13 +74,12 @@ def test_every_listed_item_is_in_the_menu_bar_exactly_once(_wizard_install, gui_
 
 
 def test_none_of_the_menu_items_remains_on_the_bar_or_the_panel(_wizard_install, gui_app):  # noqa: F811
-    from tinglongwu import __version__
     from tinglongwu.i18n import t
 
     a = gui_app
     moved = {t(k) for k in ("gui_report", "gui_upd_check", "gui_upd_auto", "gui_ui_lang", "gui_dark", "gui_lines",
                             "gui_font_size", "gui_menu_tour", "gui_menu_logs", "gui_menu_uninstall",
-                            "gui_menu_about")} | {"?", f"v{__version__}"}
+                            "gui_menu_about")} | {"?"}  # #2327: the version stands after the name on the bar again
     for top in (a.root, a.panel):
         stack, texts = [top], []
         while stack:
@@ -134,7 +135,7 @@ def test_menu_commands_work_with_fakes(_wizard_install, gui_app, monkeypatch):  
     assert a.settings["font_size"] == 40
     menu, i = _find(a, m["settings"], t("gui_ui_lang"), "Русский")
     menu.invoke(i)
-    assert a.btn.cget("text") == t("gui_start") and t("gui_menu_file") == "Файл"
+    assert plain_label(a.btn.cget("text")) == t("gui_start") and t("gui_menu_file") == "Файл"
     assert _entries(a.menubar)[0][0] == "Файл"  # the menu bar follows the language switch
 
 

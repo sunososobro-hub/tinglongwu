@@ -20,7 +20,8 @@ def attach_tip(widget, text_fn):
         tw = tk.Toplevel(widget)
         tw.wm_overrideredirect(True)
         tw.wm_geometry(f"+{widget.winfo_rootx()}+{widget.winfo_rooty() + widget.winfo_height() + 4}")
-        tk.Label(tw, text=text, bg=theme.V2["card"], fg=theme.V2["text"], bd=1, relief="solid", padx=6, pady=2,
+        v2 = theme.v2_palette()
+        tk.Label(tw, text=text, bg=v2["card"], fg=v2["text"], bd=1, relief="solid", padx=6, pady=2,
                  font=(theme.FONT_FAMILY, theme.TYPE["caption"])).pack()
         state["w"] = tw
 

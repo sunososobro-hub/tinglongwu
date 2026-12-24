@@ -24,7 +24,7 @@ def open_file(path):
 
 def card_colors(selected, hover):
     """(fill, outline) of a history card: the selected row gets the highlight fill and the accent outline."""
-    v2 = theme.V2
+    v2 = theme.v2_palette()
     return (v2["card_hi"] if selected or hover else v2["card"]), (v2["accent"] if selected else v2["border"])
 
 
@@ -36,19 +36,31 @@ class HistoryPage:
         self.selected = None  # path of the highlighted card
         self.win = w = tk.Toplevel(master)
         w.title(t("gui_menu_history"))
-        w.configure(background=theme.V2["bg"])
+        v2 = theme.v2_palette()
+        w.configure(background=v2["bg"])
         w.geometry("560x520")
-        bar = tk.Frame(w, background=theme.V2["bg"])
+        self._off = theme.on_v2_change(self._restyle)  # first, so the frames are repainted before the pills redraw
+        w.bind("<Destroy>", lambda e: e.widget is w and self._off(), add="+")
+        self.bar = bar = tk.Frame(w, background=v2["bg"])
         bar.pack(fill="x", padx=16, pady=(16, 8))
         for mode in history.FILTERS:
             make_pill(bar, t("gui_hist_" + mode), command=lambda m=mode: self.set_mode(m)).pack(side="left", padx=(0, 8))
         self.q = tk.StringVar()
         self.q.trace_add("write", lambda *_: self.render())
-        tk.Entry(bar, textvariable=self.q, width=18, relief="flat", background=theme.V2["card"],
-                 foreground=theme.V2["text"], insertbackground=theme.V2["text"]).pack(side="right")
-        self.body = tk.Frame(w, background=theme.V2["bg"])
+        self.entry = tk.Entry(bar, textvariable=self.q, width=18, relief="flat")
+        self.entry.pack(side="right")
+        self.body = tk.Frame(w, background=v2["bg"])
         self.body.pack(fill="both", expand=True, padx=16, pady=(0, 16))
         self.sessions = history.scan(folder)
+        self._restyle()
+
+    def _restyle(self):
+        """Paint the window, bar and search box with the current theme, then redraw the cards."""
+        v2 = theme.v2_palette()
+        self.win.configure(background=v2["bg"])
+        self.bar.configure(background=v2["bg"])
+        self.body.configure(background=v2["bg"])
+        self.entry.configure(background=v2["card"], foreground=v2["text"], insertbackground=v2["text"])
         self.render()
 
     def set_mode(self, mode):
@@ -58,7 +70,7 @@ class HistoryPage:
     def render(self):
         import tkinter as tk
 
-        v2 = theme.V2
+        v2 = theme.v2_palette()
         for child in self.body.winfo_children():
             child.destroy()
         shown = history.select(self.sessions, self.mode, self.q.get())
@@ -81,7 +93,7 @@ class HistoryPage:
         self.opener(s.path)
 
     def _draw(self, c, s, hover):
-        v2 = theme.V2
+        v2 = theme.v2_palette()
         w = max(c.winfo_width(), 200)
         c.delete("all")
         fill, line = card_colors(s.path == self.selected, hover)

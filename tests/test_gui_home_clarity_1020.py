@@ -2,6 +2,8 @@
 language, the 聽攏有 name, and a language change on the home card restarts the running session by itself."""
 from __future__ import annotations
 
+from tinglongwu.gui.pills import plain_label
+
 import pytest
 
 from tinglongwu import i18n
@@ -78,9 +80,9 @@ def test_freeze_button_sits_with_the_subtitle_controls(make_app):
     bar = a.btn_pause.master
     assert bar.winfo_toplevel() is a.root  # #1028: with the mic and floating-subtitle toggles, in the main window
     assert a.btn_mic.winfo_toplevel() is a.root
-    assert a.btn_pause.cget("text") == "Freeze"  # #1605: compact label, full text in i18n gui_pause
+    assert plain_label(a.btn_pause.cget("text")) == "Freeze"  # #1605: compact label, full text in i18n gui_pause
     a.toggle_pause()
-    assert a.btn_pause.cget("text") == "Resume"
+    assert plain_label(a.btn_pause.cget("text")) == "Resume"
 
 
 def test_sidebar_title_is_tinglongwu_name(make_app):

@@ -3,7 +3,7 @@ name: eval-fragments
 # finished controls): chrF + invented-content rate for the line alone, with the previous line as context, and with
 # cut-off lines marked "…". eval/tlwu_eval/fragments.py has the rules. Runs on GitHub-hosted CPU runners because the cloud
 # agent sandbox cannot reach the model hosts. The step summary has the table; the JSON report is an artifact.
-# Only runs when this workflow, the set, the eval code or the Hy-MT2 prompt code changes, or by hand.
+# Only runs when this workflow, the set, the eval code, the Hy-MT2 prompt code or the term tables change, or by hand.
 on:
   pull_request:
     branches: [dev]
@@ -12,6 +12,9 @@ on:
       - eval/fragment_cases.jsonl
       - eval/tlwu_eval/fragments.py
       - src/core/tinglongwu/hymt.py
+      # #1799: the term tables and their matcher change the ru tables off/on comparison below
+      - src/core/tinglongwu/glossary.py
+      - src/core/tinglongwu/data/terms/**
   workflow_dispatch:
 
 permissions:

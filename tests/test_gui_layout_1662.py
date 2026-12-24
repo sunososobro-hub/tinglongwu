@@ -2,7 +2,7 @@
 import pytest
 
 CONTROLS = ("btn", "btn_pause", "btn_mic", "btn_settings", "btn_font_up", "btn_font_down", "scene_combo",
-            "lbl_offline", "log_text", "lbl_cpu", "dot")
+            "lbl_offline", "badge", "font_frame", "log_text", "lbl_cpu", "dot")
 
 
 @pytest.fixture

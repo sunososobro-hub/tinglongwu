@@ -230,7 +230,7 @@ sw.event_loop	event loop	цикл событий | ивент-луп	イベン�
 sw.event_handler	event handler	обработчик событий | хендлер | хэндлер	イベントハンドラ	이벤트 핸들러	事件處理常式 | event handler	事件处理器 | 事件处理函数
 sw.interrupt_handler	interrupt handler	обработчик прерывания | обработчик прерываний	割り込みハンドラ	인터럽트 핸들러	中斷處理程式	中断处理程序
 sw.busy_wait	busy waiting | busy-wait	активное ожидание | бизи-вейт	ビジーウェイト	바쁜 대기 | 비지 웨이트	忙碌等待 | busy wait	忙等待
-sw.polling	polling loop | status polling	поллинг | поллить	ポーリング	폴링	輪詢 | polling	轮询
+sw.polling	polling loop | status polling	поллинг	ポーリング	폴링	輪詢 | polling	轮询
 sw.exception_handling	exception handling	обработка исключений | эксепшн | эксепшены	例外処理	예외 처리	例外處理	异常处理
 sw.error_handling	error handling	обработка ошибок	エラー処理 | エラーハンドリング	오류 처리 | 에러 핸들링	錯誤處理	错误处理
 sw.app_crash	app crash | software crash	краш | крэш | крашится | крашнулось	クラッシュ	크래시	當機 | 閃退 | crash	崩溃 | 闪退

@@ -30,7 +30,7 @@
 | misaki (G2P for Kokoro, incl. Japanese) | Apache-2.0 | github.com/hexgrad/misaki |
 | pyopenjtalk-plus, fugashi, jaconv, mojimoji, addict, regex, unidic-lite (misaki[ja] extras, Kokoro venv only; you install them) | MIT, MIT AND BSD-3-Clause, MIT, Apache-2.0, MIT, Apache-2.0 AND CNRI-Python, MIT respectively (all from PyPI metadata; the UniDic dictionary data inside unidic-lite was not checked separately) | pypi.org/project/<name> |
 | jieba, pypinyin, pypinyin-dict, cn2an, ordered-set (misaki[zh] extras for the Chinese voice, `reverse.proto --from en`; Kokoro venv only; you install them) | MIT (all, from PyPI metadata) | pypi.org/project/<name> |
-| GigaAM v3 (Russian ASR, mobile app only; ONNX export by k2-fsa/sherpa-onnx, you side-load it) | MIT (GigaAM repo LICENSE and the ai-sage/GigaAM-v3 model card; the sherpa-onnx export card points to the same GigaAM LICENSE) | github.com/salute-developers/GigaAM, huggingface.co/ai-sage/GigaAM-v3 |
+| GigaAM v3 (Russian ASR; ONNX export by k2-fsa/sherpa-onnx; opt-in on the desktop with `tlwu-setup --gigaam-ru`, side-loaded on mobile) | MIT (GigaAM repo LICENSE and the ai-sage/GigaAM-v3 model card; the sherpa-onnx export card points to the same GigaAM LICENSE) | github.com/salute-developers/GigaAM, huggingface.co/ai-sage/GigaAM-v3 |
 | sherpa-onnx (mobile app only) | Apache-2.0 | github.com/k2-fsa/sherpa-onnx |
 | llama.cpp (self-built AAR in `mobile/`) | MIT (per mobile/README) | github.com/ggml-org/llama.cpp |
 | BlackHole (macOS virtual audio device) | GPL-3.0; Existential Audio requires a separate license for non-GPL-3.0 projects | github.com/ExistentialAudio/BlackHole. **You install it (`mac_install.sh` calls Homebrew on your machine); this project does not bundle or redistribute it.** |

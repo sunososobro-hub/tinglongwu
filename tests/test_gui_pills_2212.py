@@ -15,9 +15,9 @@ def test_check_pill_reserves_tick_room():
 
 
 def test_pill_colors_use_v2_palette():
-    assert pills.pill_colors(True, False)[0] == theme.V2["accent"]
-    assert pills.pill_colors(False, False)[0] == theme.V2["card"]
-    assert pills.pill_colors(False, True)[0] == theme.V2["card_hi"]
+    assert pills.pill_colors(True, False)[0] == theme.v2_palette()["accent"]
+    assert pills.pill_colors(False, False)[0] == theme.v2_palette()["card"]
+    assert pills.pill_colors(False, True)[0] == theme.v2_palette()["card_hi"]
 
 
 def test_label_tick_only_when_on():

@@ -48,7 +48,7 @@ def send_mode_notice_key(mode: str) -> str | None:
     return "gui_send_mode_notice" if mode in ("countdown", "auto") else None
 # #983: settings the running pipeline reads only when it starts; changing one during a run needs a restart
 START_TIME_SETTINGS = ("lang", "target", "engine", "quality", "model", "preset", "glossary", "source", "voice",
-                       "voice_device", "send_mode", "listen_device", "mic_device", "gpu_use")
+                       "voice_device", "send_mode", "listen_device", "mic_device", "gpu_use", "ru_asr")
 
 
 def restart_needed(at_start: dict, now: dict) -> list[str]:
@@ -434,6 +434,11 @@ LABELS = {
         "ru": {"plain": 'Обычная скорость', "tech": 'Режим CPU'},
         "zh-TW": {"plain": '一般速度', "tech": 'CPU 模式'},
         "ja": {"plain": '通常の速さ', "tech": 'CPU モード'}},
+    "ui.gui_ru_asr": {
+        "en": {"plain": 'Better Russian: fewer misheard words', "tech": 'Russian speech model: GigaAM v3 (CPU)'},
+        "ru": {"plain": 'Точнее русский: меньше ошибок в словах', "tech": 'Модель русской речи: GigaAM v3 (CPU)'},
+        "zh-TW": {"plain": '俄語加強：聽錯的字更少', "tech": '俄語辨識模型：GigaAM v3（CPU）'},
+        "ja": {"plain": 'ロシア語を強化：聞き間違いが減ります', "tech": 'ロシア語認識モデル: GigaAM v3（CPU）'}},
     "ui.gui_cpu_mode": {
         "en": {"plain": 'Normal speed: set up to keep up with the talk', "tech": 'CPU mode (no NVIDIA GPU): settings chosen for speed'},
         "ru": {"plain": 'Обычная скорость: настроено так, чтобы успевать за речью', "tech": 'Режим CPU (нет NVIDIA GPU): настройки для скорости'},
@@ -776,14 +781,13 @@ _MODEL_PLAIN = {  # #2272: plain recognizer wording (tech_labels off); the model
 _MODEL_PLAIN_ID = {v: k for k, v in _MODEL_PLAIN.items()}
 
 
-def model_download_note(label: str, mdir=None) -> str:
+def model_download_note(label: str, mdir=None, vulkan: bool | None = None) -> str:
     """#2272: one line for a picked dropdown entry whose model is not downloaded: its download size before Start;
-    "" when it is on disk or the size is unknown."""
-    from ..models import whisper_installed
-
+    "" when it is on disk or the size is unknown. #2317: on a Vulkan PC the ggml file and its size count."""
     m = model_from_label(label)
-    size = download_size_text(m)
-    if not size or m in whisper_installed(mdir):
+    vk = uses_vulkan_asr() if vulkan is None else vulkan
+    size = download_size_text(m, vk)
+    if not size or is_downloaded(m, mdir, vk):
         return ""
     return f"Not downloaded yet: the next Start downloads it first (about {size})."
 
@@ -864,9 +868,44 @@ def hw_tier_name(probe=None) -> str | None:
         return None
 
 
-def is_downloaded(model: str, mdir=None) -> bool:
+def uses_vulkan_asr(cuda: bool | None = None, vulkan: bool | None = None, pack_whisper: bool | None = None,
+                    allowed: bool | None = None) -> bool:
+    """#2317: True when speech recognition on this PC runs on Vulkan (whisper.cpp): no CUDA, the Vulkan pack with the
+    whisper.cpp build and a Vulkan device, and the speed check did not send it to the CPU. Each probe is injectable
+    (tests); a probe that raises counts as "no", so a broken probe never changes today's behaviour."""
+    try:
+        if cuda is None:
+            from ..device import cuda_device_count
+
+            cuda = cuda_device_count() > 0
+        if cuda:
+            return False
+        from .. import asr_vulkan, mt_backend, vulkan_probe
+
+        if vulkan is None:
+            vulkan = mt_backend.vulkan_available()
+        if not vulkan:
+            return False
+        if pack_whisper is None:
+            pack_whisper = asr_vulkan.pack_has_whisper()
+        if allowed is None:
+            allowed = vulkan_probe.vulkan_allowed(os.environ)
+        return bool(pack_whisper and allowed)
+    except Exception:  # noqa: BLE001
+        _diag.swallowed(__name__)
+        return False
+
+
+def is_downloaded(model: str, mdir=None, vulkan: bool = False) -> bool:
+    """`vulkan` (#2317, uses_vulkan_asr): the whisper.cpp file models/whisper-cpp/ggml-<size>.bin counts, not the
+    faster-whisper folder."""
     from ..models import whisper_installed
 
+    if vulkan:
+        from .. import asr_vulkan
+        from ..models import models_dir
+
+        return model in asr_vulkan.installed_sizes(models_dir(str(mdir) if mdir else None))
     return model in whisper_installed(mdir)
 
 
@@ -890,7 +929,7 @@ def combo_width(values, minimum: int = 18) -> int:
     return max([minimum] + [text_width(v) + 1 for v in values])
 
 
-def download_cmd(model: str, mdir=None, bundled: bool | None = None) -> list[str]:
+def download_cmd(model: str, mdir=None, bundled: bool | None = None, vulkan: bool = False) -> list[str]:
     """Child process that downloads one Whisper model (#96 item 3). The network code lives in tinglongwu_setup and
     runs only in this separate process after the user said yes; this package never downloads anything itself.
     Bundled tlwu.exe: `tlwu.exe --run-setup ...` (tlwu_app.main); from source: `python -m tinglongwu_setup ...`."""
@@ -901,7 +940,8 @@ def download_cmd(model: str, mdir=None, bundled: bool | None = None) -> list[str
 
         bundled = is_bundled()
     base = [os.path.abspath(sys.argv[0]), "--run-setup"] if bundled else [sys.executable, "-m", "tinglongwu_setup"]
-    return [*base, "--whisper", model, "--models-dir", str(models_dir(str(mdir) if mdir else None))]
+    flag = "--whisper-cpp" if vulkan else "--whisper"  # #2317: the Vulkan recognizer reads the ggml file
+    return [*base, flag, model, "--models-dir", str(models_dir(str(mdir) if mdir else None))]
 
 
 def pack_download_cmd(pack: str, mdir=None, bundled: bool | None = None) -> list[str]:
@@ -944,14 +984,15 @@ def line_event(kind: str, line: str) -> tuple:
     return (kind, text) if text == line else (kind, text, line)
 
 
-def run_download(model: str, put, mdir=None, popen=None, bundled: bool | None = None) -> int:
+def run_download(model: str, put, mdir=None, popen=None, bundled: bool | None = None, vulkan: bool | None = None) -> int:
     """Run the download child (worker thread); `put` gets ("dl_line", text) per output line and
     ("dl_done", model, returncode). Returns the return code (-1 if it could not start)."""
     import subprocess
 
     popen = popen or subprocess.Popen
     try:
-        p = popen(download_cmd(model, mdir, bundled), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        vk = uses_vulkan_asr() if vulkan is None else vulkan  # #2317
+        p = popen(download_cmd(model, mdir, bundled, vk), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                   env=download_env(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         for raw in p.stdout:
             line = (raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw).replace("\r", "\n")
@@ -974,14 +1015,18 @@ def parse_progress(line: str) -> int | None:
     return min(100, int(m[-1])) if m else None
 
 
-def missing_start_model(run: dict, mdir=None, want: str | None = None) -> str | None:
+def missing_start_model(run: dict, mdir=None, want: str | None = None, vulkan: bool | None = None) -> str | None:
     """#739: the Whisper model a Start needs but does not have on disk, else None. Manual quality: the picked model.
     #1385: the other qualities: `want`, the model quality_speech_model() named in the Quality hint (Accurate on a
-    fresh install needs a larger model than the one setup fetched; before, the CLI silently kept the small one)."""
-    if run.get("quality") != "manual":
-        return None if not want or is_downloaded(want, mdir) else want
-    m = run.get("model") or "small"
-    return None if is_downloaded(m, mdir) else m
+    fresh install needs a larger model than the one setup fetched; before, the CLI silently kept the small one).
+    #2317: on a PC that recognizes speech on Vulkan (`vulkan`, probed when None) the model is missing when its ggml
+    file is missing."""
+    manual = run.get("quality") == "manual"
+    if not manual and not want:
+        return None
+    m = (run.get("model") or "small") if manual else want
+    vk = uses_vulkan_asr() if vulkan is None else vulkan
+    return None if is_downloaded(m, mdir, vk) else m
 
 
 # #1385: approximate first download per speech model in MB, shown before a Start downloads it. small and
@@ -1010,9 +1055,14 @@ def quality_speech_model(level: str, cuda: bool, hw=None, mdir=None, manual_mode
     return model if level == "quality" else pick_whisper(model, mdir, tier)
 
 
-def download_size_text(model: str) -> str:
-    """#1385: "about 1.7 GB" style size of a speech model's first download ("" when unknown)."""
-    mb = WHISPER_MB.get(model)
+# #2317: ggml-<size>.bin of ggerganov/whisper.cpp in MB (what the Vulkan recognizer downloads)
+GGML_MB = {"tiny": 78, "base": 148, "small": 488, "medium": 1533, "large-v3": 3095, "large-v3-turbo": 1624}
+
+
+def download_size_text(model: str, vulkan: bool = False) -> str:
+    """#1385: "about 1.7 GB" style size of a speech model's first download ("" when unknown); `vulkan` (#2317): the
+    size of its ggml file."""
+    mb = (GGML_MB if vulkan else WHISPER_MB).get(model)
     if mb is None:
         return ""
     return f"{mb / 1000:.1f} GB" if mb >= 1000 else f"{mb} MB"
@@ -1236,6 +1286,9 @@ def settings_to_argv(s: dict, outputs: list[str] | None = None, notice=None) -> 
         argv += ["--engine", engine, "--model", usable_model(s.get("model"))]
     else:  # the CLI picks engine + speech model from the hardware probe
         argv += ["--quality", quality]
+    from . import ru_asr
+
+    argv += ru_asr.argv(s)  # #2363: opt-in, Russian source only
     if s.get("gpu_use") == "off":  # #1531: the manual switch, only under Advanced; auto = the CLI falls back to CPU itself
         argv += ["--device", "cpu"]
     argv += ["--mt-pending"]  # #1375: Hy-MT2 still downloading -> source-text subtitles, translation switches on later

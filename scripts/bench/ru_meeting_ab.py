@@ -411,16 +411,29 @@ def run_lines(rows: list[dict], asr, tr, load_audio, clock=time.perf_counter) ->
     return out
 
 
-def make_recognizer(device: str, models_dir: Path, whisper: str, glossary, cpu_cls=None, vulkan_cls=None):
+def live_cpu_settings() -> dict:
+    """#2261: the beam and thread count a live CPU session uses on this machine (hwprobe.cpu_mode_settings, as
+    cli.apply_cpu_mode; the other half of the threads belongs to the MT engine)."""
+    from tinglongwu.hwprobe import cpu_mode_settings, ram_mib
+    from tinglongwu.threads import cpu_count
+
+    mib = ram_mib()
+    st = cpu_mode_settings(cpu_count(), mib / 1024 if mib else 16.0)
+    return {"beam": st.beam, "threads": st.threads}
+
+
+def make_recognizer(device: str, models_dir: Path, whisper: str, glossary, cpu_cls=None, vulkan_cls=None,
+                    cpu_settings: dict | None = None):
     """#2258: the ru recognizer for `--device`: cpu = faster-whisper (default), vulkan = whisper.cpp Vulkan; same
-    model name, language and glossary. The classes are injectable for tests (no model, no GPU)."""
+    model name, language and glossary. The classes are injectable for tests (no model, no GPU).
+    cpu_settings (#2261, cpu only): beam / threads of live CPU mode; None = the recognizer's own (beam 5)."""
     if device == "vulkan":
         if vulkan_cls is None:
             from tinglongwu.asr_vulkan import WhisperCppVulkanRecognizer as vulkan_cls
         return vulkan_cls(models_dir, whisper, "ru", glossary=glossary)
     if cpu_cls is None:
         from tinglongwu.asr import FasterWhisperRecognizer as cpu_cls
-    return cpu_cls(models_dir, whisper, "ru", "cpu", glossary=glossary)
+    return cpu_cls(models_dir, whisper, "ru", "cpu", glossary=glossary, **(cpu_settings or {}))
 
 
 def cmd_run(a) -> int:
@@ -437,7 +450,8 @@ def cmd_run(a) -> int:
         rows = rows[: a.limit]
     g = session_glossary(a.hotwords_mode)
     md = Path(a.models_dir)
-    asr = make_recognizer(a.device, md, a.whisper, g)
+    cpu = live_cpu_settings() if a.live_cpu and a.device == "cpu" else None
+    asr = make_recognizer(a.device, md, a.whisper, g, cpu_settings=cpu)
     tr = HyMtTranslator(md, "tw", "cpu")
     tr.glossary = g
     tr.preload()
@@ -446,7 +460,7 @@ def cmd_run(a) -> int:
         for d in res:
             f.write(json.dumps(d, ensure_ascii=False) + "\n")
     meta = {"hotwords_mode": a.hotwords_mode, "device": a.device, "whisper": a.whisper, "mt": "Hy-MT2-1.8B Q4_K_M CPU",
-            "cpu": os.cpu_count(), "glossary_entries": len(g.entries)}
+            "cpu": os.cpu_count(), "glossary_entries": len(g.entries), "live_cpu": cpu}
     voice = data / "voice.json"
     if voice.exists():
         meta.update(json.loads(voice.read_text("utf-8")))
@@ -484,6 +498,8 @@ def main(argv=None) -> int:
                    help="ASR backend: cpu = faster-whisper (default), vulkan = whisper.cpp Vulkan (#2258)")
     r.add_argument("--models-dir", default=os.environ.get("TLWU_MODELS", ""))
     r.add_argument("--whisper", default="large-v3-turbo")
+    r.add_argument("--live-cpu", action="store_true",
+                   help="#2261: decode with live CPU mode's beam / threads for this machine (default: beam 5)")
     r.add_argument("--limit", type=int, default=0, help="first N lines only (smoke)")
     p = sub.add_parser("report")
     p.add_argument("a", help="run A: folder with meeting.jsonl (or the file)")
