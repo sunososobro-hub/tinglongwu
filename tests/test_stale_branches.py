@@ -148,3 +148,13 @@ def test_1882_work_ahead():
     assert sb.work_ahead({"ahead_by": 2, "commits": [{"commit": {"message": "claim #1 s n"}},
                                                      {"commit": {"message": "fix #1: x"}}]}) == 1
     assert sb.work_ahead({"ahead_by": 1, "commits": [{"commit": {"message": "claimed nothing"}}]}) == 1
+
+
+def test_2366_shots_branches_are_kept_14_days():
+    """shots/N holds worker screenshots: kept for 14 days even with --days 0, pruned after."""
+    gh = FakeGitHub(branches=[("shots/1", "s1"), ("shots/2", "s2"), ("shots/3", "s3")], prs=[],
+                    dates={"s1": "2026-11-01T00:00:00Z", "s2": "2026-11-05T00:00:00Z", "s3": "2026-10-20T00:00:00Z"},
+                    ahead={"shots/1": 1, "shots/2": 1, "shots/3": 1})
+    got = {n: why for n, _, why in sb.plan(gh, R, days=0, now=NOW)}
+    assert sorted(got) == ["shots/3"]
+    assert "14 days" in got["shots/3"]

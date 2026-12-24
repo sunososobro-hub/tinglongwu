@@ -8,6 +8,8 @@ A branch is deleted when either
       (nobody pushed after the PR was closed or merged), or
   (b) it has no PR, has no commits that are not on dev (ahead_by == 0; empty `claim #N` commits from
       scripts/claim_branch.sh do not count, #1882) and its tip is older than --days, or
+  (c0) it is a `shots/N` screenshot branch (#2366) whose tip is older than SHOTS_KEEP_DAYS (14 days; younger ones are
+      always kept, whatever --days says), or
   (c) it is a fix-round claim branch `claim/N-<sha7>` (#1882) whose tip is older than the orphan timeout
       (CLAIM_TIMEOUT_MIN, the model:opus value of rules section 6).
 Never deleted: main, dev, gh-pages, --keep names, GitHub-protected branches, `release/v*` release snapshots (#976,
@@ -29,6 +31,8 @@ from datetime import datetime, timedelta, UTC
 CLAIM_MSG = re.compile(r"^claim #\d+ ")  # scripts/claim_branch.sh (#1882)
 CLAIM_BRANCH = re.compile(r"^claim/\d+-[0-9a-f]{7,40}$")
 CLAIM_TIMEOUT_MIN = 45
+SHOTS_BRANCH = re.compile(r"^shots/\d+$")  # GUI screenshot branches of workers (#2366): kept 14 days
+SHOTS_KEEP_DAYS = 14
 
 ALWAYS_KEEP = ("main", "dev", "gh-pages", "eval-results")  # eval-results: orphan branch (#571, #1338)
 
@@ -92,6 +96,11 @@ def plan(api, repo: str, keep=(), days: int = 7, now: datetime | None = None) ->
         name, sha = b["name"], b["commit"]["sha"]
         if name in keep or b.get("protected") or name.startswith("release/v"):
             continue  # #976: release/vX.Y.Z snapshots are created and deleted by release-pr.yml only
+        if SHOTS_BRANCH.match(name):
+            when = _tip_time(api, repo, sha)
+            if now - when > timedelta(days=SHOTS_KEEP_DAYS):
+                out.append((name, sha, "screenshot branch older than %d days" % SHOTS_KEEP_DAYS))
+            continue
         if CLAIM_BRANCH.match(name):
             when = _tip_time(api, repo, sha)
             if now - when > timedelta(minutes=CLAIM_TIMEOUT_MIN):
