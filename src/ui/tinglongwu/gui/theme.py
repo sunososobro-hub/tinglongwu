@@ -59,6 +59,11 @@ def v2_palette(name=None):
     return V2_SETS["light" if (name or _v2_state["name"]) == "light" else "dark"]
 
 
+def tokens(name=None):
+    """The TOKENS set (warning, success, text_muted ...) of the resolved theme, same resolution as `v2_palette`."""
+    return TOKENS["light" if (name or _v2_state["name"]) == "light" else "dark"]
+
+
 def set_v2_theme(name):
     """The app calls this when the resolved theme changes; every registered redraw callback runs once if it did."""
     name = "light" if name == "light" else "dark"

@@ -824,7 +824,8 @@ def test_shortcut_row_with_widest_cpu_text_keeps_main_window_narrow(gui_app):
     for ui in ("English", "Русский", "繁體中文", "日本語"):
         a.v_ui_lang.set(ui)
         a.switch_lang()
-        a.lbl_cpu.configure(text=t("gui_mode_gpu") + "  " + t("gui_cpu", p=100) + "  GPU 100%")
+        a.tag_speed.set_tag(t("gui_mode_gpu"), "error")  # #2328: the mode is a tag now, the meter keeps CPU / GPU load
+        a.lbl_cpu.configure(text=t("gui_cpu", p=100) + "  GPU 100%")
         a.root.update_idletasks()
         assert a.root.winfo_reqwidth() <= MAIN_BAR_MAX_W + 40, ui
 

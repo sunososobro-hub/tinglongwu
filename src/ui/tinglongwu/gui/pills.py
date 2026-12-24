@@ -78,6 +78,55 @@ def make_pill(parent, text, command=None, variable=None, bg=None):
     return cv
 
 
+TAG_PAD_X, TAG_PAD_Y = 6, 2  # px around a tag's text (smaller than a pill: a tag is a state, not a button)
+
+
+def tag_colors(token: str, name=None):
+    """(fill, text, outline) of a state tag: the text and outline take the colour of the token `token`
+    (warning / success / error / text_muted), the fill is the card colour of the resolved theme (#2328)."""
+    return theme.v2_palette(name)["card"], theme.tokens(name)[token], theme.tokens(name)[token]
+
+
+def speed_token(on_gpu: bool, load_pct) -> str:
+    """Token of the speed tag: error at a load of 85 % or more, else warning while a GPU (NVIDIA or Vulkan) works, else muted."""
+    if load_pct is not None and load_pct >= 85:
+        return "error"
+    return "warning" if on_gpu else "text_muted"
+
+
+def make_tag(parent, text, token, bg=None):
+    """#2328: a small rounded, text-only state tag (Canvas, sized from its text). `cv.set_tag(text, token)` changes
+    it; it redraws on a theme switch like a pill."""
+    import tkinter as tk
+    import tkinter.font as tkfont
+
+    fnt = tkfont.Font(family=theme.FONT_FAMILY, size=theme.TYPE["caption"] - 1)  # one step under a pill: Linux fonts run wide (#1632)
+    cv = tk.Canvas(parent, highlightthickness=0, bd=0, bg=bg or parent_bg(parent))
+    state = {"text": text, "token": token}
+
+    def draw(*_):
+        w, h = pill_size(fnt.measure(state["text"]), fnt.metrics("linespace"), TAG_PAD_X, TAG_PAD_Y)
+        fill, fg, line = tag_colors(state["token"])
+        cv.delete("all")
+        cv.configure(width=w, height=h, bg=bg or parent_bg(parent))
+        cv.create_polygon(theme.round_rect_points(1, 1, w - 1, h - 1, h // 2), smooth=True, fill=fill, outline=line)
+        cv.create_text(w // 2, h // 2, text=state["text"], fill=fg, font=fnt)
+
+    def set_tag(new_text=None, new_token=None):
+        if new_text is not None:
+            state["text"] = new_text
+        if new_token is not None:
+            state["token"] = new_token
+        draw()
+
+    cv.set_tag = set_tag
+    cv.tag_state = state
+    cv.bind("<Destroy>", lambda e: e.widget is cv and off(), add="+")
+    off = theme.on_v2_change(lambda: cv.winfo_exists() and draw())
+    draw()
+    return cv
+
+
 AVATAR_PX = 22  # #2212: diameter of the round speaker avatar next to a speaker's first line
 
 
