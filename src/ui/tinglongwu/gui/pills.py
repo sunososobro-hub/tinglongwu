@@ -78,7 +78,7 @@ def make_pill(parent, text, command=None, variable=None, bg=None):
     return cv
 
 
-TAG_PAD_X, TAG_PAD_Y = 7, 2  # px around a tag's text (smaller than a pill: a tag is a state, not a button)
+TAG_PAD_X, TAG_PAD_Y = 6, 2  # px around a tag's text (smaller than a pill: a tag is a state, not a button)
 
 
 def tag_colors(token: str, name=None):
@@ -100,7 +100,7 @@ def make_tag(parent, text, token, bg=None):
     import tkinter as tk
     import tkinter.font as tkfont
 
-    fnt = tkfont.Font(family=theme.FONT_FAMILY, size=theme.TYPE["caption"])
+    fnt = tkfont.Font(family=theme.FONT_FAMILY, size=theme.TYPE["caption"] - 1)  # one step under a pill: Linux fonts run wide (#1632)
     cv = tk.Canvas(parent, highlightthickness=0, bd=0, bg=bg or parent_bg(parent))
     state = {"text": text, "token": token}
 
