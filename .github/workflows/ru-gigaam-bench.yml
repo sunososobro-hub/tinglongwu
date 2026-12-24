@@ -23,9 +23,9 @@ env:
   PYTHONUTF8: "1"
 
 jobs:
-  bench:
+  speak:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -33,7 +33,42 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
-          cache: pip
+      - name: Two Piper voices
+        run: |
+          pip install -e .
+          for V in dmitri denis; do tlwu-setup --piper-ru "$V" --models-dir "$HOME/voice"; done
+      - name: Speak every line twice per voice (Piper, own venv)
+        run: |
+          python -m venv "$HOME/tts"
+          "$HOME/tts/bin/pip" install --only-binary=:all: piper-tts numpy
+          for V in dmitri denis; do
+            for T in 1 2; do
+              "$HOME/tts/bin/python" scripts/bench/ru_gigaam_bench.py synth --voice "$HOME/voice/piper-ru_RU-$V-medium" --data "takes/$V-$T"
+            done
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ru-gigaam-takes
+          path: takes/
+          if-no-files-found: error
+
+  measure:  # one job per recognizer: a slow one that hits the time limit does not take the others' numbers with it
+    needs: speak
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [gigaam, small, large-v3-turbo]
+    env:
+      E: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
       - name: System libraries
         timeout-minutes: 8
         run: |
@@ -48,34 +83,50 @@ jobs:
           pip install -e .
           pip install -r requirements/requirements-llama-cpu.txt --only-binary=:all:
           pip install --require-hashes -r requirements/requirements-speaker.txt
-      - name: Models (Hy-MT2 1.8B, two Whisper sizes, two Piper voices)
+      - name: Models (Hy-MT2 1.8B, plus Whisper when it is measured)
         run: |
-          tlwu-setup --hymt --whisper small --whisper large-v3-turbo --models-dir "$HOME/tlwu-models"
-          for V in dmitri denis; do tlwu-setup --piper-ru "$V" --models-dir "$HOME/tlwu-models"; done
+          tlwu-setup --hymt --models-dir "$HOME/tlwu-models"
+          if [ "$E" != gigaam ]; then tlwu-setup --whisper "$E" --models-dir "$HOME/tlwu-models"; fi
       - name: GigaAM v3 (archive checked by sha256)
+        if: matrix.engine == 'gigaam'
         run: |
           read -r URL SHA NAME < <(PYTHONPATH=eval python -c "from tlwu_eval import gigaam as g; print(g.ARCHIVE_URL, g.ARCHIVE_SHA256, g.ARCHIVE_NAME)")
           curl -fsSL --retry 3 -o giga.tar.bz2 "$URL"
           echo "$SHA  giga.tar.bz2" | sha256sum -c
           mkdir -p "$HOME/gigaam" && tar xjf giga.tar.bz2 -C "$HOME/gigaam"
           echo "GIGAAM=$HOME/gigaam/$NAME" >> "$GITHUB_ENV"
-      - name: Speak every line twice per voice (Piper, own venv)
-        run: |
-          python -m venv "$HOME/tts"
-          "$HOME/tts/bin/pip" install --only-binary=:all: piper-tts numpy
-          for V in dmitri denis; do
-            for T in 1 2; do
-              "$HOME/tts/bin/python" scripts/bench/ru_gigaam_bench.py synth --voice "$HOME/tlwu-models/piper-ru_RU-$V-medium" --data "takes/$V-$T"
-            done
-          done
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ru-gigaam-takes
+          path: takes
       - name: Measure
         run: |
           mkdir -p out
-          for E in gigaam small large-v3-turbo; do
-            python scripts/bench/ru_gigaam_bench.py run --engine "$E" --gigaam-dir "$GIGAAM" --models-dir "$HOME/tlwu-models" --data takes/* --out "out/$E.json"
-          done
+          python scripts/bench/ru_gigaam_bench.py run --engine "$E" --gigaam-dir "${GIGAAM:-}" --models-dir "$HOME/tlwu-models" --data takes/* --out "out/$E.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ru-gigaam-out-${{ matrix.engine }}
+          path: out/
+          if-no-files-found: error
+
+  table:
+    needs: measure
+    if: ${{ !cancelled() && needs.measure.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: ru-gigaam-out-*
+          path: out
+          merge-multiple: true
       - name: Table
-        if: ${{ !cancelled() }}
         env:
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -91,17 +142,14 @@ jobs:
           } > table.md
           cat table.md | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: ${{ !cancelled() }}
         with:
           name: ru-gigaam-bench
-          path: |
-            out/
-            table.md
-          if-no-files-found: warn
+          path: table.md
+          if-no-files-found: error
 
   post:
-    needs: bench
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    needs: table
+    if: ${{ !cancelled() && needs.table.result == 'success' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
