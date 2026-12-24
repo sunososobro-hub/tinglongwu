@@ -37,6 +37,9 @@ def parse_args(argv=None):
     p.add_argument("--model", default=None,
                    help="Whisper size (default: 'small' if downloaded, else the best downloaded one)",
                    choices=["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"])
+    p.add_argument("--asr-engine", default="whisper", choices=["whisper", "gigaam"],
+                   help="speech recognizer: whisper (default) or gigaam = GigaAM v3, Russian only (--lang ru), on the "
+                        "CPU; needs `tlwu-setup --gigaam-ru`, else the session uses Whisper (#2361)")
     p.add_argument("--quality", default="auto", choices=["auto", "fast", "balanced", "quality"],
                    help="speech model picked for this machine when --model is not given: auto (default) = "
                         "balanced = recommended for the detected hardware (see --probe); fast = smaller model, "
@@ -468,6 +471,12 @@ def live_recognizer(a, mdir, dev: str, glossary=None, cands=None, *, select=None
     say = say or (lambda m: print(m, file=sys.stderr, flush=True))
     kw = dict(glossary=glossary, candidates=cands, lang_file=getattr(a, "lang_file", None),
               beam=getattr(a, "cpu_beam", None), threads=getattr(a, "cpu_threads", None))
+    if getattr(a, "asr_engine", "whisper") == "gigaam":  # #2361: opt-in, Russian only; None = said why, go on with Whisper
+        from . import asr_gigaam
+
+        rec = asr_gigaam.make(a, mdir, glossary, say)
+        if rec is not None:
+            return rec, "gigaam"
     if a.compute == "shared":  # #2116: meeting mode's one Vulkan model, shared with the speak side
         rec, backend = asr_shared_recognizer(a, mdir, kw, say=say, load=shared_load)
         say(f"tlwu: speech model {a.model} on {'vulkan (whisper.cpp, shared)' if backend == 'vulkan' else 'CPU'}")
@@ -498,6 +507,8 @@ def live_recognizer(a, mdir, dev: str, glossary=None, cands=None, *, select=None
 
 def vulkan_ladder(a, mdir, glossary, cands, backend: str) -> dict:
     """#1759: make_adaptive keyword args so a Vulkan session steps down to smaller whisper.cpp models only."""
+    if backend == "gigaam":  # #2361: nothing smaller to step down to; never swap it for a Whisper model
+        return {"installed": []}
     if backend != "vulkan":
         return {}
     if a.compute == "shared":  # #2116: no step-down: never swap the shared model out from under the other side
@@ -857,10 +868,10 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
     if thread_budget.both():  # #2103: meeting mode names each side's ASR backend
         print(f"tlwu: listen ASR = {asr_backend if asr_backend == 'vulkan' else asr.device}", file=sys.stderr,
               flush=True)
-    cpu_fallback_mt(dev, asr.device, asr_threads=getattr(a, "cpu_threads", None),
+    cpu_fallback_mt(dev, dev if asr_backend == "gigaam" else asr.device, asr_threads=getattr(a, "cpu_threads", None),
                     transcript_only=bool(a.transcript_only))  # #1198: a CUDA load that fell back to the CPU gets CPU mode's MT threads
-    if asr_backend != "vulkan":
-        dev = asr.device  # may have fallen back to cpu (Vulkan ASR keeps the session's device for MT / CPU mode)
+    if asr_backend not in ("vulkan", "gigaam"):
+        dev = asr.device  # may have fallen back to cpu (Vulkan / GigaAM ASR keep the session's device for MT / CPU mode)
     asr.live = asr_live(dev, a.file, getattr(a, "paced", False))  # #251 / #1264
     if stop is None or not stop.is_set():  # a session cancelled while loading does not wait for a warm-up decode
         warm_live_asr(asr, a.file, getattr(a, "paced", False), warn)  # #1247: before "ready", not on the first line
