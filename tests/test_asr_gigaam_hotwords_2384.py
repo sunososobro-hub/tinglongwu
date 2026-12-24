@@ -141,3 +141,27 @@ def test_bench_lines_include_the_acronym_set(bench, monkeypatch):
     acr = [r for r in lines if "acronym" in r]
     assert len(acr) == len(bench.acr.ACRONYMS) + len(bench.acr.DISTRACTORS)
     assert all(r["say"] != r["ref_text"] for r in acr if r["acronym"])
+
+
+def test_beam_paths_reach_sherpa(monkeypatch, model):
+    sh = Sherpa()
+    build(monkeypatch, model, sh)
+    build(monkeypatch, model, sh, beam_paths=8)
+    assert [c["max_active_paths"] for c in sh.calls] == [g.BEAM_PATHS, 8]
+
+
+def test_bench_table_lists_the_lines_worse_than_greedy(bench):
+    def run(engine, texts):
+        rows = [{"id": f"m{i}", "take": 0, "ref_text": "мы начали встречу вовремя", "asr": t, "terms": [],
+                 "asr_s": 0.1, "audio_s": 1.0, "zh": ""} for i, t in enumerate(texts)]
+        return {"engine": engine, "takes": 1, "rows": rows}
+
+    greedy = run("gigaam-greedy", ["мы начали встречу вовремя", "мы начали встречу вовремя"])
+    beam = run("gigaam", ["встречу вовремя", "мы начали | встречу"])
+    assert bench.worse_detail(beam, greedy) == [
+        "| gigaam | 0 | m0 | +2 | мы начали встречу вовремя | мы начали встречу вовремя | встречу вовремя |"]
+    assert bench.worse_detail(greedy, greedy) == []
+    table = bench.tables([greedy, beam])
+    assert "| recognizer | take | line | edits | reference | greedy | this recognizer |" in table
+    assert "| gigaam | 0 | m0 | +2 |" in table and "m1" not in table
+    assert "this recognizer" not in bench.tables([greedy, greedy | {"engine": "gigaam-raw"}])
