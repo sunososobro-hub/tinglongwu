@@ -10,6 +10,10 @@ and a release without it stays a draft.
 - Subtitles appear faster on laptops without an NVIDIA card.
 -->
 
+## v0.5.22
+- GigaAM keeps common English tech words and spelled-out acronyms in Russian speech.
+- The speed tag on the live page now matches the speed check's verdict.
+
 ## v0.5.21
 - Optional GigaAM v3 recognizer for clearer Russian, with a switch in the window when the source is Russian.
 - Refreshed window: one language control, an offline badge, the version next to the name and icons on the main buttons.
