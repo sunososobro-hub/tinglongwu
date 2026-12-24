@@ -14,6 +14,8 @@ from pathlib import Path
 
 PACK_DIR_NAME = "vulkan-pack"
 VERSION_FILE = "version.txt"
+ABI_FILE = "abi.txt"  # == tinglongwu.mt_backend.ABI_FILE (#2110)
+ABI = "llama-cpp-python-0.3.36"  # == tinglongwu.mt_backend.ABI (setup does not import tinglongwu)
 WHISPER_SUBDIR = "whisper"
 MODEL_SUBDIR = "whisper-cpp"  # models/whisper-cpp/ggml-<size>.bin
 SOFTWARE = ("llvmpipe", "swiftshader", "lavapipe", "software")
@@ -49,8 +51,14 @@ def llama_lib_name(platform: str) -> str:
     return "llama.dll" if platform == "win32" else "libllama.so"
 
 
-def pack_info(pack: Path, app_version: str | None, platform: str) -> dict:
-    """{'state': none|stale|ok, 'version', 'whisper_lib': bool}; stale = version.txt missing or != app version."""
+def _major_minor(v: str | None) -> tuple[str, str] | None:
+    parts = (v or "").strip().split(".")
+    return (parts[0], parts[1]) if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit() else None
+
+
+def pack_info(pack: Path, app_version: str | None, platform: str, abi: str = ABI) -> dict:
+    """{'state': none|stale|ok, 'version', 'whisper_lib': bool}; ok follows the runtime's rules (#2110, #2391):
+    abi.txt equal to the app ABI, or (without abi.txt) the same major.minor version."""
     pack = Path(pack)
     if not (pack.is_dir() and (pack / llama_lib_name(platform)).is_file()):
         return {"state": "none", "version": None, "whisper_lib": False}
@@ -58,8 +66,17 @@ def pack_info(pack: Path, app_version: str | None, platform: str) -> dict:
         have = (pack / VERSION_FILE).read_text(encoding="utf-8").strip() or None
     except OSError:
         have = None
-    state = "ok" if have and have == app_version else "stale"
-    return {"state": state, "version": have, "whisper_lib": (pack / WHISPER_SUBDIR / whisper_lib_name(platform)).is_file()}
+    try:
+        have_abi = (pack / ABI_FILE).read_text(encoding="utf-8").strip()
+    except OSError:
+        have_abi = ""
+    if have_abi:
+        ok = have_abi == abi
+    else:
+        mm = _major_minor(app_version)
+        ok = mm is not None and _major_minor(have) == mm
+    return {"state": "ok" if ok else "stale", "version": have,
+            "whisper_lib": (pack / WHISPER_SUBDIR / whisper_lib_name(platform)).is_file()}
 
 
 def models(models_dir: Path) -> list[str]:
@@ -96,7 +113,7 @@ def report(devices: list[str], pack_path: Path, pack: dict, app_version: str | N
            models_dir: Path, probe_missing: bool = False) -> list[str]:
     pick = choose(devices, pack, have_models, probe_missing)
     lines = ["Vulkan devices: " + ("; ".join(devices) if devices else "none (vulkaninfo not found)" if probe_missing else "none")]
-    ptxt = {"none": "not installed", "ok": f"installed, version {pack['version']} matches the app",
+    ptxt = {"none": "not installed", "ok": f"installed, version {pack['version'] or 'unknown'} is compatible with the app",
             "stale": f"STALE, version {pack['version'] or 'unknown'} vs app {app_version or 'unknown'}"}[pack["state"]]
     lines.append(f"Vulkan pack: {pack_path} ({ptxt})")
     lines.append("whisper.cpp model: " + (", ".join(have_models) if have_models else f"missing (looked in {Path(models_dir) / MODEL_SUBDIR})"))
