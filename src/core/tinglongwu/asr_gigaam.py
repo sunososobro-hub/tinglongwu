@@ -5,6 +5,9 @@ Opt-in: Whisper stays the default and sherpa-onnx is imported only when this rec
 """
 from __future__ import annotations
 
+import os
+import tempfile
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -20,19 +23,82 @@ FILES = ("encoder.int8.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt")
 SETUP = "tlwu-setup --gigaam-ru"
 MAX_THREADS = 4  # the int8 encoder runs at 0.04x real time on 2 threads (#2359); more would only take cores from MT
 TAIL_S = 0.3     # silence added after the speech: 13.3% WER with it, 13.8% without (132 public synthetic lines, #2361)
+# #2384: spelled acronyms (API, USB) as hotwords under modified beam search. Measured 2026-12-24 (sherpa-onnx 2.0.1, the
+# 38 acronym_eval.py lines x 2 Piper voices, 44 meeting lines x 4 takes): acronyms right 21 of 76 greedy, 30 of 76 at
+# score 1.0, 31 at 1.5; meeting WER 13.7% greedy, 13.7% at 1.0, 14.0% at 1.5. 2.0 cuts sentences short: do not raise.
+HOTWORDS = Path(__file__).with_name("data") / "hotwords-ru.txt"  # the Whisper default list (#1397), acronyms only
+HOTWORDS_SCORE = 1.0
+BEAM_PATHS = 4  # sherpa-onnx's default max_active_paths
 
 
 class Unavailable(RuntimeError):
     """GigaAM cannot run here; the message is one plain sentence for the user."""
 
 
-def _load(paths: dict[str, str], threads: int):
-    import sherpa_onnx
+def vocab(tokens_path) -> dict[str, int]:
+    """tokens.txt: `<token> <id>` per line."""
+    out = {}
+    for line in Path(tokens_path).read_text(encoding="utf-8").splitlines():
+        tok, _, i = line.rpartition(" ")
+        if tok:
+            out[tok] = int(i)
+    return out
 
+
+def bpe(word: str, ids: dict[str, int]) -> list[str] | None:
+    """`word` in the model's own pieces: start from letters after the word mark, then keep joining the neighbouring
+    pair whose join is the earliest piece of the vocabulary (lowest id), as sentencepiece BPE does. None when a letter
+    is not in the vocabulary."""
+    parts = list("\u2581" + word)
+    if any(p not in ids for p in parts):
+        return None
+    while True:
+        joins = [(ids[a + b], k) for k, (a, b) in enumerate(zip(parts, parts[1:])) if a + b in ids]
+        if not joins:
+            return parts
+        k = min(joins)[1]
+        parts[k:k + 2] = [parts[k] + parts[k + 1]]
+
+
+def hotword_lines(tokens_path, path=HOTWORDS) -> list[str]:
+    """One line of space-separated pieces per hotword of `path` (`#` starts a comment); words the model cannot spell
+    are left out."""
+    ids = vocab(tokens_path)
+    words = [w for w in (raw.split("#")[0].strip() for raw in Path(path).read_text(encoding="utf-8").splitlines()) if w]
+    return [" ".join(p) for p in map(lambda w: bpe(w, ids), words) if p]
+
+
+def _make(sherpa_onnx, paths: dict[str, str], threads: int, decoding_method="greedy_search", **extra):
     return sherpa_onnx.OfflineRecognizer.from_transducer(
         encoder=paths["encoder.int8.onnx"], decoder=paths["decoder.onnx"], joiner=paths["joiner.onnx"],
-        tokens=paths["tokens.txt"], num_threads=threads, sample_rate=SAMPLE_RATE, decoding_method="greedy_search",
-        model_type="nemo_transducer", provider="cpu")
+        tokens=paths["tokens.txt"], num_threads=threads, sample_rate=SAMPLE_RATE, decoding_method=decoding_method,
+        model_type="nemo_transducer", provider="cpu", **extra)
+
+
+def _load(paths: dict[str, str], threads: int, hotwords=HOTWORDS):
+    """Beam search with the acronym hotwords (#2384); greedy as before when `hotwords` is None, or when this sherpa-onnx
+    or the model refuses them (the user sees no error, only the old accuracy)."""
+    import sherpa_onnx
+
+    if hotwords is None:
+        return _make(sherpa_onnx, paths, threads)
+    fd, name = tempfile.mkstemp(prefix="tlwu-gigaam-hotwords-", suffix=".txt")
+    try:
+        lines = hotword_lines(paths["tokens.txt"], hotwords)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write("".join(line + "\n" for line in lines))
+        if not lines:
+            raise ValueError("no hotword can be spelled with this model")
+        # cjkchar: every space-separated piece is looked up in tokens.txt as it is; a piece it lacks drops only its line
+        return _make(sherpa_onnx, paths, threads, decoding_method="modified_beam_search", max_active_paths=BEAM_PATHS,
+                       hotwords_file=name, hotwords_score=HOTWORDS_SCORE, modeling_unit="cjkchar")
+    except Exception:  # noqa: BLE001 - an older sherpa-onnx or an odd model: greedy, as before #2384
+        return _make(sherpa_onnx, paths, threads)
+    finally:
+        try:
+            os.unlink(name)
+        except OSError:
+            pass
 
 
 def _threads(asked: int | None) -> int:
@@ -41,16 +107,17 @@ def _threads(asked: int | None) -> int:
 
 
 class GigaAMRecognizer(Recognizer):
-    """The live session's recognizer. It has no prompt, hotwords, language detection or time budget: `glossary` only
-    normalizes numbers and decides how a term is written, and `live` is accepted and ignored. English tech terms are
-    put right in the text (#2381, ru_terms.py). A decode never changes any state."""
+    """The live session's recognizer. It has no prompt, language detection or time budget: `glossary` only normalizes
+    numbers and decides how a term is written, and `live` is accepted and ignored. Spelled acronyms are fixed hotwords
+    of the beam search (#2384, `hotwords=None`: greedy as before); English tech terms are put right in the text (#2381,
+    ru_terms.py). A decode never changes any state."""
 
     device = "cpu"
     lang = LANG
     auto = False
 
     def __init__(self, models_dir, threads: int | None = None, glossary=None, loader=None,
-                 model_dir: str = MODEL_DIR):
+                 model_dir: str = MODEL_DIR, hotwords=HOTWORDS):
         d = Path(models_dir) / model_dir
         if any(not (d / n).is_file() or not (d / n).stat().st_size for n in FILES):
             raise Unavailable(f"the GigaAM model is not installed (run: {SETUP})")
@@ -59,7 +126,8 @@ class GigaAMRecognizer(Recognizer):
 
             activate(models_dir)  # packaged build: models/speaker/pylib on sys.path (no-op when absent)
         try:
-            self._rec = (loader or _load)({n: str(d / n) for n in FILES}, _threads(threads))
+            load = loader or (_load if hotwords == HOTWORDS else partial(_load, hotwords=hotwords))
+            self._rec = load({n: str(d / n) for n in FILES}, _threads(threads))
         except ImportError as e:
             raise Unavailable(f"sherpa-onnx, which GigaAM needs, is not installed (run: {SETUP})") from e
         except Exception as e:  # noqa: BLE001 - any load problem means Whisper, never a dead session

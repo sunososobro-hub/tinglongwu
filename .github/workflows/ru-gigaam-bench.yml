@@ -1,5 +1,5 @@
 name: ru-gigaam-bench
-# #2362: GigaAM v3 as shipped, GigaAM without the term fixes (#2381) and the shipped Whisper small on the same spoken takes of the public ru meeting set,
+# #2362: GigaAM v3 as shipped, GigaAM without the term fixes (#2381), GigaAM greedy without hotwords (#2384) and the shipped Whisper small on the same spoken takes of the public ru meeting set,
 # plus lines with Latin-script terms (scripts/bench/ru_gigaam_bench.py). 4-core GitHub CPU. Report only: it gates
 # nothing and changes no default. The table goes to the parent ticket #2359, because agents cannot download artifacts.
 on:
@@ -9,6 +9,7 @@ on:
     paths:
       - .github/workflows/ru-gigaam-bench.yml
       - scripts/bench/ru_gigaam_bench.py
+      - src/core/tinglongwu/asr_gigaam.py
 
 permissions:
   contents: read
@@ -59,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [gigaam, gigaam-raw, small]  # large-v3-turbo: 100 minutes, offline only on a CPU (run 51505963169)
+        engine: [gigaam, gigaam-raw, gigaam-greedy, small]  # gigaam-greedy: before the #2384 hotwords; large-v3-turbo: 100 minutes, offline only on a CPU (run 51505963169)
     env:
       E: ${{ matrix.engine }}
     steps:
@@ -131,7 +132,7 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          F=""; for E in small gigaam-raw gigaam; do [ -s "out/$E.json" ] && F="$F out/$E.json"; done
+          F=""; for E in small gigaam-greedy gigaam-raw gigaam; do [ -s "out/$E.json" ] && F="$F out/$E.json"; done
           test -n "$F"
           {
             echo "## GigaAM v3 vs shipped Whisper, public ru meeting set, 4-core GitHub CPU (#2362, #2381)"

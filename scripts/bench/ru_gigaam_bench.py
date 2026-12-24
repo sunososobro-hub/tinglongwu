@@ -6,6 +6,8 @@ Dev tool, numbers only (parent #2359). The meeting lines and the scoring are ru_
 - WER on the lines without a number: GigaAM writes "15" where the reference says "пятнадцать", which is no error;
 - MIXED: lines whose terms are written in Latin script. Piper speaks them from a Cyrillic respelling, the way a Russian
   speaker says them. It is synthetic speech, so it shows what happens to the terms, not how often in a real meeting.
+- the acronym_eval.py lines (#2384): one spelled acronym per line (API said "эй-пи-ай") plus distractor lines without
+  one; and, with a gigaam-greedy run in the table, how many meeting lines the shipped beam search makes worse.
 
   <tts-venv>/bin/python scripts/bench/ru_gigaam_bench.py synth --voice DIR --data TAKE       # Piper ru (GPL: own venv)
   python scripts/bench/ru_gigaam_bench.py run --engine gigaam --gigaam-dir DIR --data TAKE TAKE --out gigaam.json
@@ -24,10 +26,12 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import acronym_eval as acr  # noqa: E402
 import ru_meeting_ab as mab  # noqa: E402
 
 LIVE_RTF = 0.7  # as #2261 (ru_meeting_pool.LIVE_RTF): headroom a live session needs
-ENGINES = ("small", "large-v3-turbo", "gigaam", "gigaam-raw")  # gigaam = as shipped; raw = without the term fixes (#2381)
+# gigaam = as shipped; raw = without the term fixes (#2381); greedy = as shipped before the acronym hotwords (#2384)
+ENGINES = ("small", "large-v3-turbo", "gigaam", "gigaam-raw", "gigaam-greedy")
 
 # (written reference, what Piper says, {Latin term: Cyrillic stem that also counts as heard}). Written for tinglongwu.
 MIXED = [
@@ -70,7 +74,30 @@ def term_script(asr: str, latin: str, cyrillic: str) -> str:
 
 
 def split_sets(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(meeting lines, MIXED lines); the acronym lines are in neither."""
+    rows = [r for r in rows if "acronym" not in r]
     return [r for r in rows if not r.get("mixed")], [r for r in rows if r.get("mixed")]
+
+
+def acronym_counts(rows: list[dict]) -> dict:
+    """Spelled acronyms written as the acronym, and acronyms that appear where none was said (distractor lines, and
+    meeting lines beyond those in the reference)."""
+    said = [r for r in rows if r.get("acronym")]
+    meeting, _ = split_sets(rows)
+    added = [r for r in rows if "acronym" in r and not r["acronym"]]
+    return {"acr_hits": sum(acr.asr_hit(r["acronym"], r["asr"]) for r in said), "acr_said": len(said),
+            "acr_false": sum(bool(acr.inserted(r["asr"])) for r in added), "acr_quiet": len(added),
+            "acr_false_meeting": sum(len(acr.inserted(r["asr"])) > len(acr.inserted(r["ref_text"])) for r in meeting)}
+
+
+def worse_lines(run: dict, base: dict) -> list[int]:
+    """Per meeting line found in both runs: how many more word edits `run` has than `base` (greedy), worst first."""
+    edits = {}
+    for r in split_sets(base["rows"])[0]:
+        edits[(r["take"], r["id"])] = mab.edit_distance(mab.words(r["ref_text"]), mab.words(r.get("asr", "")))
+    out = [mab.edit_distance(mab.words(r["ref_text"]), mab.words(r.get("asr", ""))) - edits[(r["take"], r["id"])]
+           for r in split_sets(run["rows"])[0] if (r["take"], r["id"]) in edits]
+    return sorted(out, reverse=True)
 
 
 def summary(run: dict) -> dict:
@@ -83,7 +110,8 @@ def summary(run: dict) -> dict:
             "rtf_mt": mab.rtf_stats([dict(r, asr_s=r.get("asr_mt_s")) for r in run["rows"]])["rtf"],
             "hits": sum(mab.term_hits(r, r["zh"]) for r in meeting), "terms": sum(len(r["terms"]) for r in meeting),
             **{k: scripts.count(k) for k in ("latin", "cyrillic", "missed")}, "mixed_terms": len(scripts),
-            "zh_latin": sum(term_script(r["zh"], la, "(?!)") == "latin" for r in mixed for la in r["mixed"])}
+            "zh_latin": sum(term_script(r["zh"], la, "(?!)") == "latin" for r in mixed for la in r["mixed"]),
+            **acronym_counts(run["rows"])}
 
 
 def verdict(s: dict) -> str:
@@ -109,6 +137,15 @@ def tables(runs: list[dict]) -> str:
             "|---|---|---|---|---|---|"]
     out += [f"| {s['engine']} | {s['mixed_terms']} | {s['latin']} | {s['cyrillic']} | {s['missed']} | {s['zh_latin']} |"
             for s in ss]
+    greedy = next((r for r in runs if r["engine"] == "gigaam-greedy"), None)
+    out += ["", "Spelled acronyms (acronym_eval.py lines; #2384 needs >= 28 of 76 and no acronym where none was said):", "",
+            "| recognizer | acronyms right | distractor lines with an acronym | meeting lines with an extra acronym | "
+            "meeting lines worse than greedy (>1 word) | most words worse on one line |", "|---|---|---|---|---|---|"]
+    for r, s in zip(runs, ss, strict=True):
+        worse = worse_lines(r, greedy) if greedy is not None and r is not greedy and r["engine"].startswith("gigaam") else []
+        vs = f"{sum(w > 1 for w in worse)} of {len(worse)} | {worse[0]}" if worse else "n/a | n/a"
+        out.append(f"| {s['engine']} | {s['acr_hits']} of {s['acr_said']} | {s['acr_false']} of {s['acr_quiet']} | "
+                   f"{s['acr_false_meeting']} | {vs} |")
     return "\n".join(out)
 
 
@@ -116,8 +153,10 @@ def tables(runs: list[dict]) -> str:
 
 def all_lines() -> list[dict]:
     rows = [dict(r, say=r["ref_text"]) for r in mab.lines()]
-    return rows + [{"id": f"mixed-{i:02d}", "ref_text": ref, "say": say, "terms": [], "mixed": terms}
-                   for i, (ref, say, terms) in enumerate(MIXED)]
+    rows += [{"id": f"mixed-{i:02d}", "ref_text": ref, "say": say, "terms": [], "mixed": terms}
+             for i, (ref, say, terms) in enumerate(MIXED)]
+    return rows + [{"id": f"acr-{c['id']}", "ref_text": c["ref_text"], "say": c["say"], "terms": [], "acronym": c["term"]}
+                   for c in acr.clips()]
 
 
 def cmd_synth(a) -> int:
@@ -198,13 +237,15 @@ def cmd_run(a) -> int:
 
     g, md, cpu = mab.session_glossary("off"), Path(a.models_dir), mab.live_cpu_settings()
     if a.engine.startswith("gigaam"):
+        from tinglongwu import asr_gigaam
         from tinglongwu.asr_gigaam import GigaAMRecognizer
         from tlwu_eval.gigaam import check_dir
 
         check_dir(a.gigaam_dir)
 
         def make_asr():
-            asr = GigaAMRecognizer(a.gigaam_dir, threads=cpu["threads"], glossary=g, model_dir="")
+            hw = None if a.engine == "gigaam-greedy" else asr_gigaam.HOTWORDS
+            asr = GigaAMRecognizer(a.gigaam_dir, threads=cpu["threads"], glossary=g, model_dir="", hotwords=hw)
             if a.engine == "gigaam-raw":
                 asr.fix_terms = str
             return asr
