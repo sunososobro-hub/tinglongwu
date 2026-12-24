@@ -164,8 +164,10 @@ jobs:
 
   # #2167: a macOS job GitHub never gives a runner (capacity: "not acquired by Runner of type hosted") is cancelled with
   # 0 steps; `continue-on-error` above keeps that from turning the run red, and this job keeps a real macOS failure red.
+  # #2386: it also waits for release-assets (its macos-latest leg can still be queued when `macos` ends); skipped on
+  # push / PR, and `!cancelled()` still runs the verdict then.
   macos-verdict:
-    needs: macos
+    needs: [macos, release-assets]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

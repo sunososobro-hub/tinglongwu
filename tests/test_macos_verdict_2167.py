@@ -73,10 +73,43 @@ def test_verdict_job_counts_as_macos_for_the_release_lanes():
 def test_workflows_wire_the_verdict(wf, needs):
     jobs = yaml.safe_load((ROOT / ".github" / "workflows" / f"{wf}.yml").read_text())["jobs"]
     v = jobs["macos-verdict"]
-    assert v["needs"] == needs and "!cancelled()" in v["if"] and v["permissions"]["actions"] == "read"
+    v_needs = [v["needs"]] if isinstance(v["needs"], str) else v["needs"]
+    assert needs in v_needs and "!cancelled()" in v["if"] and v["permissions"]["actions"] == "read"
     assert any("macos_verdict.py" in s.get("run", "") for s in v["steps"])
     coe = jobs[needs]["continue-on-error"]
     assert coe is True or coe == "${{ matrix.os == 'macos' }}"
+
+
+def _macos_jobs(jobs):
+    """Jobs that can start a macOS runner: `runs-on` names macos, or a matrix value used by `runs-on` does."""
+    out = set()
+    for name, job in jobs.items():
+        runs_on = str(job.get("runs-on", ""))
+        matrix = (job.get("strategy") or {}).get("matrix") or {}
+        values = [str(x) for vals in matrix.values() if isinstance(vals, list) for x in vals]
+        if "macos" in runs_on or ("matrix." in runs_on and any("macos" in x for x in values)):
+            out.add(name)
+    return out
+
+
+def _needs_closure(jobs, name):
+    seen, todo = set(), [name]
+    while todo:
+        n = jobs[todo.pop()].get("needs") or []
+        for d in [n] if isinstance(n, str) else n:
+            if d not in seen:
+                seen.add(d)
+                todo.append(d)
+    return seen
+
+
+@pytest.mark.parametrize("wf", ["e2e", "install-test", "install-clean"])
+def test_verdict_waits_for_every_macos_job(wf):
+    # #2386: install-test's verdict ran while `release-assets (macos-latest)` was still queued and judged it FAILED
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / f"{wf}.yml").read_text())["jobs"]
+    mac = _macos_jobs(jobs) - {"macos-verdict"}
+    assert mac, wf
+    assert mac <= _needs_closure(jobs, "macos-verdict"), sorted(mac - _needs_closure(jobs, "macos-verdict"))
 
 
 # --- r2: continue-on-error does not cover a never-acquired job (run 46965735046 concluded failure), so re-run it ---
