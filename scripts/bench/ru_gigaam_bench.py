@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ru_meeting_ab as mab  # noqa: E402
 
 LIVE_RTF = 0.7  # as #2261 (ru_meeting_pool.LIVE_RTF): headroom a live session needs
-ENGINES = ("small", "large-v3-turbo", "gigaam")
+ENGINES = ("small", "large-v3-turbo", "gigaam", "gigaam-raw")  # gigaam = as shipped; raw = without the term fixes (#2381)
 
 # (written reference, what Piper says, {Latin term: Cyrillic stem that also counts as heard}). Written for tinglongwu.
 MIXED = [
@@ -197,11 +197,17 @@ def cmd_run(a) -> int:
     from tinglongwu.hymt import HyMtTranslator
 
     g, md, cpu = mab.session_glossary("off"), Path(a.models_dir), mab.live_cpu_settings()
-    if a.engine == "gigaam":
-        from tlwu_eval.gigaam import GigaAMRecognizer
+    if a.engine.startswith("gigaam"):
+        from tinglongwu.asr_gigaam import GigaAMRecognizer
+        from tlwu_eval.gigaam import check_dir
+
+        check_dir(a.gigaam_dir)
 
         def make_asr():
-            return GigaAMRecognizer(a.gigaam_dir, "ru", threads=cpu["threads"])
+            asr = GigaAMRecognizer(a.gigaam_dir, threads=cpu["threads"], glossary=g, model_dir="")
+            if a.engine == "gigaam-raw":
+                asr.fix_terms = str
+            return asr
     else:
         def make_asr():
             return mab.make_recognizer("cpu", md, a.engine, g, cpu_settings=cpu)
