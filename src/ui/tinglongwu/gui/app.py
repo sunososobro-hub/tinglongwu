@@ -761,8 +761,10 @@ class App(GpuOfferMixin, UpdateMixin):
                 pass
         try:
             self.btn_pair.configure(bg=pal["win"], highlightbackground=pal["muted"])  # #2326
-            for fr in (self.font_frame, self.badge):  # #2327
-                fr.configure(bg=pal["win"], highlightbackground=pal["muted"])
+            self.font_frame.configure(bg=pal["win"], highlightbackground=pal["muted"])  # #2327
+            self.badge.configure(bg=pal["win"])
+            self.badge_bg.configure(bg=pal["win"])
+            self._badge_outline()
             for lb in (self.badge_dot, self.lbl_offline):
                 lb.configure(bg=pal["win"])
         except (tk.TclError, AttributeError):
@@ -1569,12 +1571,15 @@ class App(GpuOfferMixin, UpdateMixin):
         for part in (self.btn_font_down, self.btn_font_up):
             part.pack(side="left", padx=1, pady=1)
         self.font_frame.pack(side="right", padx=(0, 4))
-        self.badge = tk.Frame(tb, bd=0, highlightthickness=1, highlightbackground=self.pal["muted"], bg=self.pal["win"])
+        self.badge = tk.Frame(tb, bd=0, highlightthickness=0, bg=self.pal["win"])
+        self.badge_bg = tk.Canvas(self.badge, bd=0, highlightthickness=0, bg=self.pal["win"])  # #2327: rounded outline
+        self.badge_bg.place(x=0, y=0, relwidth=1, relheight=1)
+        self.badge_bg.bind("<Configure>", lambda _e: self._badge_outline())
         self.badge_dot = tk.Label(self.badge, text="\u25cf", font="TkSmallCaptionFont", bd=0, bg=self.pal["win"])
         self.lbl_offline = tk.Label(self.badge, text="", font="TkSmallCaptionFont", width=9, anchor="w", bd=0,
                                     bg=self.pal["win"])
-        self.badge_dot.pack(side="left", padx=(6, 2), pady=1)
-        self.lbl_offline.pack(side="left", padx=(0, 6), pady=1)
+        self.badge_dot.pack(side="left", padx=(8, 2), pady=2)
+        self.lbl_offline.pack(side="left", padx=(0, 8), pady=2)
         self.badge.pack(side="right", padx=(0, 8))
         self._tok(self.lbl_offline, "muted")
         self._tok(self.badge_dot, "muted")
@@ -1650,11 +1655,11 @@ class App(GpuOfferMixin, UpdateMixin):
         """#2327: the badge shows its words, or (narrow window) only its dot."""
         if on:
             if not self.lbl_offline.winfo_manager():
-                self.lbl_offline.pack(side="left", padx=(0, 6), pady=1)
+                self.lbl_offline.pack(side="left", padx=(0, 8), pady=2)
             self.lbl_offline.configure(width=9)
         elif self.lbl_offline.winfo_manager():
             self.lbl_offline.pack_forget()
-        self.badge_dot.pack_configure(padx=(6, 2) if on else 6)
+        self.badge_dot.pack_configure(padx=(8, 2) if on else 8)
 
     def _pair_sides(self, level: int = 0) -> tuple[str, str]:
         """#2326: the two sides of the framed control. Level 0: name + code ("Russian RU"; "auto" has no code),
@@ -1704,6 +1709,20 @@ class App(GpuOfferMixin, UpdateMixin):
                 lbl.pack(anchor="w", fill="x")
         if hasattr(self, "scene_combo") and self.toolbar.winfo_width() > 1:  # new names, same width: lay out again
             self._center_pair(self.toolbar.winfo_width())
+
+    def _badge_outline(self):
+        """#2327: the badge's rounded outline (Tk frames have no round corners), drawn on a canvas behind the dot and words."""
+        cv = getattr(self, "badge_bg", None)
+        if cv is None:
+            return
+        cv.delete("all")
+        w, h = cv.winfo_width() - 1, cv.winfo_height() - 1
+        if w < 4 or h < 4:
+            return
+        r = min(h // 2, 10)
+        pts = [r, 0, w - r, 0, w, 0, w, r, w, h - r, w, h, w - r, h, r, h, 0, h, 0, h - r, 0, r, 0, 0]
+        cv.create_polygon(pts, smooth=True, fill=self.pal["win"], outline=self.pal["muted"])
+        cv.lower("all")
 
     def _badge_tint(self, ready: bool):
         """#2327: the dot is `success` when the app is ready (offline), `text_muted` for any other status."""

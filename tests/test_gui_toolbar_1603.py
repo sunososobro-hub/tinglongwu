@@ -155,3 +155,12 @@ def test_right_side_not_clipped_at_common_widths(gui, monkeypatch, ui, width):
     assert a.badge.winfo_rootx() + a.badge.winfo_width() <= a.btn_font_down.winfo_rootx() + 2  # the badge ends before A-
     if width <= 560:
         assert a.toolbar.winfo_reqwidth() <= 560
+
+
+def test_badge_outline_is_rounded_and_follows_the_theme(gui):
+    """#2327: the badge is drawn as a smoothed rounded outline in `muted`, and is redrawn with the theme."""
+    a = gui
+    items = a.badge_bg.find_all()
+    assert len(items) == 1 and a.badge_bg.type(items[0]) == "polygon"
+    assert str(a.badge_bg.itemcget(items[0], "smooth")) in ("1", "true", "bezier")
+    assert str(a.badge_bg.itemcget(items[0], "outline")) == a.pal["muted"]
