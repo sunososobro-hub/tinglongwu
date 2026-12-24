@@ -6,6 +6,7 @@ name: simul-baseline
 # than the effect; each posts its table on its own ticket. Report only: it never gates a PR.
 # clause-cut-ru-long (#2124 round 2): the smoke ru clips never triggered the cut, so the same A/B runs on the ru clips
 # of eval/matrix_pins.json whose reference has >= 13 words (at most 10), and the table counts the cuts per run.
+# spec-asr-ru (#2319): TLWU_SPEC_ASR=1 vs. off on the ru smoke clips; the table counts tentative decodes started / used.
 on:
   workflow_dispatch:
     inputs:
@@ -40,6 +41,7 @@ jobs:
           - { id: clause-cut-en, issue: 2124, test: clause-cut, lang: en }
           - { id: clause-cut-ru-long, issue: 2124, test: clause-cut, lang: ru, long: true }
           - { id: la-commit-ru, issue: 2126, test: la-commit, lang: ru }
+          - { id: spec-asr-ru, issue: 2319, test: spec-asr, lang: ru }
     env:
       WHISPER: small
       TLWU_CPU_THREADS: "4"

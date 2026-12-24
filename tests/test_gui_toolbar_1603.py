@@ -10,9 +10,12 @@ def gui(tmp_path, monkeypatch):
     except tk.TclError:
         pytest.skip("no display")
     from tinglongwu import i18n
-    from tinglongwu.gui import app
+    from tinglongwu.gui import app, voice_install
 
     monkeypatch.setenv("APPDATA", str(tmp_path))
+    # picking Russian schedules the Russian voice check 200 ms later; on a slow runner it fired during the layout loop
+    # and its "Install voice" askyesno failed the teardown (#2340, #2354): these are layout tests, the voice is there
+    monkeypatch.setattr(voice_install, "piper_missing", lambda *a, **k: False)
     monkeypatch.setattr(i18n, "_system_tag", lambda: "en-US")
     monkeypatch.setattr(i18n.userdirs, "write_config_value", lambda k, v: None)
     monkeypatch.setattr(i18n, "_override", "en")
