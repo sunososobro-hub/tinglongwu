@@ -98,6 +98,35 @@ def test_pair_control_shows_names_and_codes_swap_in_the_middle(gui):
     assert a.btn_pair.winfo_reqwidth() < 330 and a.btn_swap.winfo_ismapped()
 
 
+def test_picking_russian_asks_no_voice_question_even_after_the_200ms_check(gui, monkeypatch):
+    """#2380: the Russian voice check fires 200 ms after the pick; the fixture stub keeps it silent however slow the
+    runner is. The same wait with the stub lifted does ask, so this check is not vacuous."""
+    import time
+
+    from tinglongwu.gui import voice_install
+
+    a = gui
+    asked = []
+    monkeypatch.setattr(a, "_ru_voice_ask", lambda: asked.append(1))
+    ru = a.home_lang.cget("values")[[x.lower().startswith("russian") for x in a.home_lang.cget("values")].index(True)]
+    a.v_lang.set(ru)
+    a.v_target.set("zh-tw")
+    a.root.update()
+    time.sleep(0.4)  # past the 200 ms `after` of the Russian voice check
+    for _ in range(5):
+        a.root.update()
+    assert asked == []
+    monkeypatch.setattr(voice_install, "piper_missing", lambda *a, **k: True)  # lift the stub: now it must ask
+    a.v_lang.set(a.home_lang.cget("values")[0])
+    a.root.update()
+    a.v_lang.set(ru)
+    a.root.update()
+    time.sleep(0.4)
+    for _ in range(5):
+        a.root.update()
+    assert asked  # at least one question (the pick and the target both schedule the check)
+
+
 @pytest.mark.parametrize("ui", ["en", "ru", "zh-TW", "ja"])
 @pytest.mark.parametrize("width", [560, 900, 1366, 1920])
 def test_pair_control_not_clipped_at_common_widths(gui, monkeypatch, ui, width):
