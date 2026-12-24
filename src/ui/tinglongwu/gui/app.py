@@ -344,10 +344,12 @@ class Overlay:
             self.win.lift()
             self.visible = True
             self.render(self.app.state)
+        getattr(self.app, "_live_tag_sync", lambda: None)()  # #2328: the "Live" tag follows what is really on screen
 
     def hide(self):
         self.win.withdraw()
         self.visible = False
+        getattr(self.app, "_live_tag_sync", lambda: None)()
 
 
 class Tour:
@@ -875,6 +877,7 @@ class App(GpuOfferMixin, UpdateMixin):
             self.btn.configure(text=t("gui_stop" if self.worker is not None and self.worker.is_alive() else "gui_start"))
         self.btn_pause.configure(text=t("gui_resume_s" if self.state.paused else "gui_pause_s"))
         self._mic_label()
+        self._live_tag_sync()  # #2328: the "Live" tag text follows the language
         self._adv_toggled()
         self._send_mode_changed()  # #834: the notice follows the UI language
         if self.status_key:
@@ -1253,8 +1256,13 @@ class App(GpuOfferMixin, UpdateMixin):
         self.v_mic = tk.BooleanVar(value=True)
         self.btn_mic = ttk.Checkbutton(row1, variable=self.v_mic, style="Toolbutton", command=self._mic_toggled)
         self.btn_mic.pack(side="left")
-        self._tx(ttk.Checkbutton(row1, variable=self.v_bar, style="Toolbutton", command=self._bar_toggled),
-                 "gui_overlay_s").pack(side="left", padx=(3, 0))
+        self.chk_bar = self._tx(ttk.Checkbutton(row1, variable=self.v_bar, style="Toolbutton", command=self._bar_toggled),
+                                "gui_overlay_s")
+        self.chk_bar.pack(side="left", padx=(3, 0))
+        from .pills import make_tag  # #2328: "Live" tag next to the toggle while the floating bar is on screen
+        self.tag_live = make_tag(row1, t("gui_live_tag"), "success")
+        self.v_bar.trace_add("write", lambda *_: self._live_tag_sync())
+        self._live_tag_sync()
         # #1922: live-draft switch on the main window; the same var drives the Adjust panel radios
         self.chk_live = ttk.Checkbutton(row1, variable=self.v_live, style="Toolbutton", command=self._live_toggled)
         self._tx(self.chk_live, "gui_live_s").pack(side="left", padx=(1, 0))
@@ -2222,6 +2230,20 @@ class App(GpuOfferMixin, UpdateMixin):
             pass
         self.render_log()
 
+    def _vulkan_in_use(self) -> bool:
+        """#2328: the Vulkan pack (AMD / Intel) is installed and GPU use is not switched off; probed once a minute."""
+        if self.settings.get("gpu_use") == "off":
+            return False
+        n = getattr(self, "_vk_polls", 0)
+        self._vk_polls = n + 1
+        if n % 30 == 0:
+            try:
+                from . import vulkan_offer
+                self._vk_on = vulkan_offer.detect() == vulkan_offer.INSTALLED
+            except Exception:  # noqa: BLE001
+                self._vk_on = False
+        return bool(getattr(self, "_vk_on", False))
+
     def _cpu_poll(self):
         """Whole-PC CPU load next to the log (Windows: GetSystemTimes; other systems: hidden). Never raises."""
         try:
@@ -2233,13 +2255,15 @@ class App(GpuOfferMixin, UpdateMixin):
                 except Exception:  # noqa: BLE001
                     self._gpu_ok = False
             on_gpu = self._gpu_ok and self.settings.get("gpu_use") != "off"
+            from .pills import speed_token
+            on_gpu = on_gpu or self._vulkan_in_use()  # #2328: an AMD / Intel Vulkan session is speeding up too
             mode = core.ui_text("gui_mode_gpu" if on_gpu else "gui_mode_cpu")
             gp = _nvml_gpu_percent() if self._gpu_ok else None
+            load = None if pct is None else max(pct, gp or 0)
+            self.tag_speed.set_tag(mode, speed_token(on_gpu, load))
             if pct is not None:
-                txt = mode + "  " + t("gui_cpu", p=pct) + ("" if gp is None else "  GPU %d%%" % gp)
-                self.lbl_cpu.configure(text=txt, foreground=self.pal["err"] if max(pct, gp or 0) >= 85 else self.pal["muted"])
-            elif not self.lbl_cpu.cget("text"):
-                self.lbl_cpu.configure(text=mode)
+                self.lbl_cpu.configure(text=t("gui_cpu", p=pct) + ("" if gp is None else "  GPU %d%%" % gp),
+                                       foreground=self.pal["err"] if load >= 85 else self.pal["muted"])
             self.root.after(2000, self._cpu_poll)
         except Exception:
             pass
@@ -2282,6 +2306,9 @@ class App(GpuOfferMixin, UpdateMixin):
         self.pill_topics.pack(side="left", padx=(6, 0))
         attach_tip(self.pill_copy, lambda: t("gui_key_copy"))
         attach_tip(self.pill_topics, lambda: t("gui_key_topics"))
+        from .pills import make_tag
+        self.tag_speed = make_tag(bar2, core.ui_text("gui_mode_cpu"), "text_muted")  # #2328: speed state as a tag
+        self.tag_speed.pack(side="left", padx=(6, 0))
         self.lbl_cpu = self._tok(ttk.Label(bar2, text="", font="TkSmallCaptionFont"), "muted")  # smaller: Linux fonts run wider (#1632)
         self.lbl_cpu.pack(side="left", padx=(6, 0))
         self._cpu_prev = None
@@ -2647,6 +2674,22 @@ class App(GpuOfferMixin, UpdateMixin):
             tx.insert("end", " ", (mtag, f"row{row}"))
             tx.insert("end", f" {ln} ", words)
             tx.insert("end", chr(10), (mtag, f"row{row}"))
+
+    def _live_tag_sync(self):
+        """#2328: show the "Live" tag only while the floating bar is visible (also after it is closed from its own
+        window or the menu); text follows the UI language."""
+        tag = getattr(self, "tag_live", None)
+        if tag is None:
+            return
+        try:
+            on = bool(getattr(getattr(self, "overlay", None), "visible", False))  # what is really on screen
+            tag.set_tag(t("gui_live_tag"))
+            if on and not tag.winfo_ismapped():
+                tag.pack(side="left", padx=(4, 0), after=self.chk_bar)
+            elif not on and tag.winfo_manager():
+                tag.pack_forget()
+        except tk.TclError:
+            pass
 
     def _sync_bar(self):
         """#1042: the floating-subtitles button always shows whether the bar is really on screen."""
