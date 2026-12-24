@@ -2320,7 +2320,8 @@ class App(GpuOfferMixin, UpdateMixin):
         if n % 30 == 0:
             try:
                 from . import vulkan_offer
-                self._vk_on = vulkan_offer.detect() == vulkan_offer.INSTALLED
+                from tinglongwu import vulkan_probe  # #2356: the speed-check decision, not just the installed pack
+                self._vk_on = vulkan_offer.detect() == vulkan_offer.INSTALLED and vulkan_probe.vulkan_allowed()
             except Exception:  # noqa: BLE001
                 self._vk_on = False
         return bool(getattr(self, "_vk_on", False))
@@ -2340,7 +2341,8 @@ class App(GpuOfferMixin, UpdateMixin):
             on_gpu = on_gpu or self._vulkan_in_use()  # #2328: an AMD / Intel Vulkan session is speeding up too
             mode = core.ui_text("gui_mode_gpu" if on_gpu else "gui_mode_cpu")
             gp = _nvml_gpu_percent() if self._gpu_ok else None
-            load = None if pct is None else max(pct, gp or 0)
+            vals = [v for v in (pct, gp) if v is not None]  # #2356: a GPU sample alone (no CPU sample) still counts
+            load = max(vals) if vals else None
             self.tag_speed.set_tag(mode, speed_token(on_gpu, load))
             if pct is not None:
                 self.lbl_cpu.configure(text=t("gui_cpu", p=pct) + ("" if gp is None else "  GPU %d%%" % gp),

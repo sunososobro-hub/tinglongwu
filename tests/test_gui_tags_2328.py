@@ -49,13 +49,16 @@ def gui(tmp_path, monkeypatch):
         pass
 
 
-def _poll(a, monkeypatch, cuda, vulkan, load, gpu_use="auto"):
+def _poll(a, monkeypatch, cuda, vulkan, load, gpu_use="auto", gpu_load=None, allowed=True):
+    from tinglongwu import vulkan_probe
     from tinglongwu.gui import core, vulkan_offer
+
+    monkeypatch.setattr(vulkan_probe, "vulkan_allowed", lambda *a_, **k: allowed)
 
     monkeypatch.setattr(core, "_gpu_usable", lambda: cuda)
     monkeypatch.setattr(vulkan_offer, "detect", lambda *a_, **k: vulkan_offer.INSTALLED if vulkan else vulkan_offer.UNAVAILABLE)
     monkeypatch.setattr("tinglongwu.gui.app._system_cpu_percent", lambda _a: load)
-    monkeypatch.setattr("tinglongwu.gui.app._nvml_gpu_percent", lambda: None)
+    monkeypatch.setattr("tinglongwu.gui.app._nvml_gpu_percent", lambda: gpu_load)
     a.settings["gpu_use"] = gpu_use
     a._gpu_ok, a._vk_polls = None, 0
     a._cpu_poll()
@@ -77,6 +80,24 @@ def test_speed_tag_for_cuda_vulkan_and_cpu(gui, monkeypatch, cuda, vulkan, load,
     assert st["text"] == core.ui_text(text_key) and st["token"] == token
     gui.root.update_idletasks()
     assert gui.tag_speed.winfo_manager() == "pack"
+
+
+def test_speed_tag_normal_when_speed_check_chose_cpu(gui, monkeypatch):
+    """#2356: Vulkan pack installed but the cached speed-check decision is CPU -> "Normal speed"."""
+    from tinglongwu.gui import core
+
+    st = _poll(gui, monkeypatch, False, True, 10, allowed=False)
+    assert st["text"] == core.ui_text("gui_mode_cpu") and st["token"] == "text_muted"
+    st = _poll(gui, monkeypatch, False, True, 10, allowed=True)
+    assert st["text"] == core.ui_text("gui_mode_gpu")
+
+
+def test_speed_tag_red_on_gpu_load_without_cpu_sample(gui, monkeypatch):
+    """#2356: Linux has no CPU sample (None); a GPU sample >= 85 still turns the tag red."""
+    st = _poll(gui, monkeypatch, True, False, None, gpu_load=99)
+    assert st["token"] == "error"
+    st = _poll(gui, monkeypatch, True, False, None, gpu_load=50)
+    assert st["token"] == "warning"
 
 
 def test_live_tag_follows_v_bar_and_overlay_visibility(gui):
@@ -122,3 +143,7 @@ def test_tags_fit_the_rows_at_560_and_900(gui, monkeypatch, width, ui):
     assert a.tag_live.winfo_x() + a.tag_live.winfo_width() <= a.toggle_row.winfo_width(), (ui, width)
     assert a.tag_speed.winfo_ismapped()
     assert a.tag_speed.winfo_x() + a.tag_speed.winfo_width() <= a.root.winfo_width(), (ui, width)
+    for tag in (a.tag_live, a.tag_speed):  # #2356: each tag is as wide as it asked for, and fits the bar
+        a.root.update_idletasks()
+        assert tag.winfo_width() >= tag.winfo_reqwidth(), (ui, width)
+        assert tag.winfo_width() <= a.root.winfo_width(), (ui, width)
