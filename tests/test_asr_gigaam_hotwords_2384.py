@@ -131,8 +131,8 @@ def test_bench_counts_acronyms_and_lines_worse_than_greedy(bench):
     assert bench.worse_lines(beam, greedy) == [2]
     assert s["wer"] == 0.5  # acronym lines are not meeting lines
     table = bench.tables([greedy, beam])
-    assert "| gigaam | 1 of 1 | 1 of 1 | 0 | 1 of 1 | 2 |" in table
-    assert "| gigaam-greedy | 0 of 1 | 0 of 1 | 0 | n/a | n/a |" in table
+    assert "| gigaam | 1 of 1 | 1 of 1 | 0 | 1 of 1 | 2 | 1 of 1 | 2 |" in table
+    assert "| gigaam-greedy | 0 of 1 | 0 of 1 | 0 | n/a | n/a | n/a | n/a |" in table
 
 
 def test_bench_lines_include_the_acronym_set(bench, monkeypatch):
@@ -165,3 +165,28 @@ def test_bench_table_lists_the_lines_worse_than_greedy(bench):
     assert "| recognizer | take | line | edits | reference | greedy | this recognizer |" in table
     assert "| gigaam | 0 | m0 | +2 |" in table and "m1" not in table
     assert "this recognizer" not in bench.tables([greedy, greedy | {"engine": "gigaam-raw"}])
+
+
+def test_lost_words_counts_dropped_words_not_insertions(bench):
+    # The one line of bench run 51561183189 that beam made 2 edits worse: a word inserted and an ending changed,
+    # but only one word greedy had right is gone.
+    ref = "Хеш-функция для подписи прошивки уже выбрана."
+    greedy = "Хэш-функция для подписи прошивки уже выбрана."
+    beam = "Хэш-функция для подписи в прошивке уже выбрана."
+    assert bench.lost_words(ref, greedy, beam) == 1
+    assert bench.lost_words("мы начали встречу вовремя", "мы начали встречу вовремя", "встречу вовремя") == 2
+    assert bench.lost_words("да да нет", "да да нет", "да нет нет") == 1  # repeated words counted per copy
+    assert bench.lost_words("мы начали", "мы", "мы начали") == 0  # a word greedy missed is not lost
+
+
+def test_bench_table_counts_lines_losing_words(bench):
+    def run(engine, texts):
+        rows = [{"id": f"m{i}", "take": 0, "ref_text": ref, "asr": t, "terms": [], "asr_s": 0.1, "audio_s": 1.0,
+                 "zh": ""} for i, (ref, t) in enumerate(texts)]
+        return {"engine": engine, "takes": 1, "rows": rows}
+
+    ref = "Хеш-функция для подписи прошивки уже выбрана."
+    greedy = run("gigaam-greedy", [(ref, "Хэш-функция для подписи прошивки уже выбрана."), ("мы начали встречу", "мы начали встречу")])
+    beam = run("gigaam", [(ref, "Хэш-функция для подписи в прошивке уже выбрана."), ("мы начали встречу", "мы начали встречу")])
+    assert bench.lost_lines(beam, greedy) == [1, 0]
+    assert "| gigaam | 0 of 0 | 0 of 0 | 0 | 1 of 2 | 2 | 0 of 2 | 1 |" in bench.tables([greedy, beam])

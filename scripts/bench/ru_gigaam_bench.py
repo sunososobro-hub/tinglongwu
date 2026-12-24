@@ -23,6 +23,7 @@ import re
 import sys
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -102,6 +103,21 @@ def worse_lines(run: dict, base: dict) -> list[int]:
     return sorted(out, reverse=True)
 
 
+def lost_words(ref: str, base: str, hyp: str) -> int:
+    """Reference words `base` (greedy) wrote that `hyp` no longer writes (#2384 "no line loses more than one word").
+    An inserted word or a changed ending is an edit but not a lost word; counted per word, order ignored."""
+    r, b, h = (Counter(mab.words(t)) for t in (ref, base, hyp))
+    return sum(max(0, min(n, b[w]) - min(n, h[w])) for w, n in r.items())
+
+
+def lost_lines(run: dict, base: dict) -> list[int]:
+    """Per meeting line found in both runs: words greedy got right that `run` loses, worst first."""
+    base_rows = {(r["take"], r["id"]): r for r in split_sets(base["rows"])[0]}
+    out = [lost_words(r["ref_text"], base_rows[(r["take"], r["id"])].get("asr", ""), r.get("asr", ""))
+           for r in split_sets(run["rows"])[0] if (r["take"], r["id"]) in base_rows]
+    return sorted(out, reverse=True)
+
+
 def worse_detail(run: dict, base: dict, limit: int = 6) -> list[str]:
     """Markdown rows for the meeting lines where `run` has more than one word edit more than `base` (greedy), worst
     first: the reference and both texts, so a dropped or changed word can be read off the table (#2384)."""
@@ -164,10 +180,13 @@ def tables(runs: list[dict]) -> str:
     greedy = next((r for r in runs if r["engine"] == "gigaam-greedy"), None)
     out += ["", "Spelled acronyms (acronym_eval.py lines; #2384 needs >= 28 of 76 and no acronym where none was said):", "",
             "| recognizer | acronyms right | distractor lines with an acronym | meeting lines with an extra acronym | "
-            "meeting lines worse than greedy (>1 word) | most words worse on one line |", "|---|---|---|---|---|---|"]
+            "meeting lines worse than greedy (>1 word) | most words worse on one line | "
+            "meeting lines losing >1 word vs greedy | most words lost on one line |", "|---|---|---|---|---|---|---|---|"]
     for r, s in zip(runs, ss, strict=True):
         worse = worse_lines(r, greedy) if greedy is not None and r is not greedy and r["engine"].startswith("gigaam") else []
-        vs = f"{sum(w > 1 for w in worse)} of {len(worse)} | {worse[0]}" if worse else "n/a | n/a"
+        lost = lost_lines(r, greedy) if worse else []
+        vs = (f"{sum(w > 1 for w in worse)} of {len(worse)} | {worse[0]} | {sum(n > 1 for n in lost)} of {len(lost)} | "
+              f"{lost[0]}" if worse else "n/a | n/a | n/a | n/a")
         out.append(f"| {s['engine']} | {s['acr_hits']} of {s['acr_said']} | {s['acr_false']} of {s['acr_quiet']} | "
                    f"{s['acr_false_meeting']} | {vs} |")
     detail = [row for r in runs if greedy is not None and r is not greedy and r["engine"].startswith("gigaam")
