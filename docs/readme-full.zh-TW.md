@@ -274,7 +274,7 @@ python scripts/wer.py ref.txt hyp.txt --lang ru --partial   # WER（中日用 CE
 | misaki（Kokoro 的 G2P，含日文） | Apache-2.0 | github.com/hexgrad/misaki |
 | pyopenjtalk-plus、fugashi、jaconv、mojimoji、addict、regex、unidic-lite（misaki[ja] 附帶，僅 Kokoro venv，由你自行安裝） | 依序 MIT、MIT AND BSD-3-Clause、MIT、Apache-2.0、MIT、Apache-2.0 AND CNRI-Python、MIT（皆取自 PyPI 中繼資料；unidic-lite 內 UniDic 辭典資料未另行查核） | pypi.org/project/<套件名> |
 | jieba、pypinyin、pypinyin-dict、cn2an、ordered-set（misaki[zh] 附帶，中文語音 `reverse.proto --from en` 用；僅 Kokoro venv，由你自行安裝） | 皆 MIT（取自 PyPI 中繼資料） | pypi.org/project/<套件名> |
-| GigaAM v3（俄語 ASR，僅手機版；k2-fsa/sherpa-onnx 匯出的 ONNX，由你自行側載） | MIT（GigaAM repo LICENSE 與 ai-sage/GigaAM-v3 模型卡；sherpa-onnx 匯出說明指向同一份 GigaAM LICENSE） | github.com/salute-developers/GigaAM、huggingface.co/ai-sage/GigaAM-v3 |
+| GigaAM v3（俄語 ASR；k2-fsa/sherpa-onnx 匯出的 ONNX；電腦版用 `tlwu-setup --gigaam-ru` 自選下載，手機版自行側載） | MIT（GigaAM repo LICENSE 與 ai-sage/GigaAM-v3 模型卡；sherpa-onnx 匯出說明指向同一份 GigaAM LICENSE） | github.com/salute-developers/GigaAM、huggingface.co/ai-sage/GigaAM-v3 |
 | sherpa-onnx（僅手機版） | Apache-2.0 | github.com/k2-fsa/sherpa-onnx |
 | llama.cpp（`mobile/` 內自行建置的 AAR） | MIT（依 mobile/README） | github.com/ggml-org/llama.cpp |
 | BlackHole（macOS 虛擬音訊裝置） | GPL-3.0；非 GPL-3.0 專案須向 Existential Audio 另取授權 | github.com/ExistentialAudio/BlackHole。**由你自行安裝（`mac_install.sh` 在你的機器上呼叫 Homebrew）；本專案不內建、不再散布。** |

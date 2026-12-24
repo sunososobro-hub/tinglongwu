@@ -12,6 +12,7 @@ Part of tinglongwu_setup, the only networked package. Does NOT import `tinglongw
   tlwu-setup --vosk-tts-ru     # OPT-IN Russian voice model (upstream states NO license; never part of a default setup)
   tlwu-setup --piper-ru        # Piper Russian voice dmitri (or: --piper-ru denis), CC0 data, ~60 MB
   tlwu-setup --piper-de        # Piper German voice thorsten (optional, #2144), ~60 MB
+  tlwu-setup --gigaam-ru       # OPT-IN GigaAM v3 Russian speech recognizer (MIT), 170 MB download
   tlwu-setup --verify          # offline integrity check
 """
 from __future__ import annotations
@@ -28,7 +29,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from . import setupmsg
+from . import gigaam, setupmsg
 
 
 def _repo_root() -> Path:
@@ -641,6 +642,9 @@ def main(argv=None) -> int:
                         "pinned by SHA256, not bundled")
     p.add_argument("--speaker-pylib", action="store_true",
                    help="packaged build: sherpa-onnx wheels (~19 MB, SHA256-pinned) unzipped into models/speaker/pylib")
+    p.add_argument("--gigaam-ru", action="store_true",
+                   help="OPT-IN: GigaAM v3 Russian speech recognizer (MIT, 170 MB download, 232 MB on disk) plus its "
+                        "sherpa-onnx runtime, pinned by SHA256; Russian only (#2360)")
     p.add_argument("--vosk-tts-ru", action="store_true",
                    help="OPT-IN: Vosk-TTS Russian voice model (vosk-model-tts-ru-0.7-multi). Upstream states no "
                         "license for it; never downloaded by default, download at your own responsibility")
@@ -691,6 +695,8 @@ def main(argv=None) -> int:
                 pf = KOKORO_PINS
             if key == SPEAKER_DIR:
                 pf = {n: h for n, (_, h) in SPEAKER_FILES.items()}
+            if key == gigaam.DIR:
+                pf = {n: h for n, (_, h) in gigaam.FILES.items()}
             pin_or_verify(man, key, d, {}, pf)
         return 0
     for k in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE"):
@@ -719,6 +725,11 @@ def main(argv=None) -> int:
         mf.write_text(json.dumps(man, indent=1), "utf-8")
     if a.speaker_pylib:
         get_speaker_pylib(mdir)
+    if a.gigaam_ru:
+        gigaam.get(man, mdir)
+        mf.write_text(json.dumps(man, indent=1), "utf-8")
+        if not gigaam.ensure_runtime(mdir):
+            return 1
     if a.vosk_tts_ru:
         get_vosk_tts_ru(man, mdir)
         mf.write_text(json.dumps(man, indent=1), "utf-8")
