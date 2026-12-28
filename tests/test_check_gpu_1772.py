@@ -115,6 +115,41 @@ def test_missing_vulkaninfo_is_not_reported_as_no_device(tmp_path, monkeypatch):
     assert "no Vulkan device found" not in text
 
 
+def pack_with_abi(root: Path, version: str | None, abi: str) -> Path:
+    pack = make_pack(root, version)
+    (pack / "abi.txt").write_text(abi + "\n")
+    return pack
+
+
+def test_pack_info_matches_the_runtime_compatibility_rule(tmp_path):
+    from tinglongwu import mt_backend
+
+    assert gpucheck.ABI == mt_backend.ABI  # setup never imports tinglongwu, so the keys must stay in sync
+    assert gpucheck.pack_info(pack_with_abi(tmp_path / "abi", "0.1.0", mt_backend.ABI), APP, "linux")["state"] == "ok"
+    assert gpucheck.pack_info(pack_with_abi(tmp_path / "badabi", APP, "llama-cpp-python-0.0.1"), APP,
+                              "linux")["state"] == "stale"
+    assert gpucheck.pack_info(make_pack(tmp_path / "patch", "0.5.21"), "0.5.22", "linux")["state"] == "ok"
+    assert gpucheck.pack_info(make_pack(tmp_path / "minor", "0.5.0"), "0.6.0", "linux")["state"] == "stale"
+    assert gpucheck.pack_info(make_pack(tmp_path / "major", "1.0.0"), "0.5.22", "linux")["state"] == "stale"
+
+
+def test_pack_info_survives_non_utf8_metadata(tmp_path):
+    """#2392: undecodable version.txt must not abort the ABI check (matching ABI still reports ok)."""
+    pack = pack_with_abi(tmp_path / "badver", "0.1.0", gpucheck.ABI)
+    (pack / "version.txt").write_bytes(b"\xff\xfe\n")
+    info = gpucheck.pack_info(pack, APP, "linux")
+    assert info["state"] == "ok" and info["version"] is None
+
+    no_abi = make_pack(tmp_path / "badver-noabi", "0.1.0")
+    (no_abi / "version.txt").write_bytes(b"\xff\xfe\n")
+    assert gpucheck.pack_info(no_abi, APP, "linux")["state"] == "stale"
+
+    # malformed abi.txt is incompatible, never treated as absent so version fallback cannot accept it
+    bad_abi = make_pack(tmp_path / "badabi-bytes", APP)
+    (bad_abi / "abi.txt").write_bytes(b"\xff\n")
+    assert gpucheck.pack_info(bad_abi, APP, "linux")["state"] == "stale"
+
+
 def test_first_run_text_shows_vulkan_name_from_probe():
     class P:
         stdout = SUMMARY
