@@ -3,6 +3,8 @@ import sys
 from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import pr_format  # noqa: E402
@@ -46,7 +48,7 @@ def test_link_inside_html_comment_does_not_count():
 
 def test_fork_pr_is_labelled_never_closed():
     assert decide(pr(head="patch-1", body="my fix", assoc="CONTRIBUTOR", repo="stranger/tinglongwu")) == \
-        ("label", ["link", "usage"])
+        ("label", ["link"])
     # a collaborator account pushing from its fork is still treated as outside: never auto-closed
     assert decide(pr(head="patch-1", body="my fix", repo="owner-fork/tinglongwu"))[0] == "label"
 
@@ -57,6 +59,32 @@ def test_fork_head_name_is_never_a_format_miss_2180():
     assert "re-push" not in comment_text("label", ["link"])
     assert decide(pr(head="patch-1"))[0] == "close"  # same-repo collaborator heads are still checked
     assert decide(pr(assoc="FIRST_TIME_CONTRIBUTOR", repo="stranger/tinglongwu")) == ("ok", [])
+
+
+def test_outside_pr_needs_no_usage_line_2396():
+    for outside in (pr(body="Closes #100", assoc="FIRST_TIME_CONTRIBUTOR", repo="stranger/tinglongwu"),
+                    pr(body="Closes #100", assoc="CONTRIBUTOR"),  # same repo, not a collaborator
+                    pr(body="Closes #100", repo="owner-fork/tinglongwu")):
+        assert decide(outside) == ("ok", [])
+    for assoc in ("OWNER", "MEMBER", "COLLABORATOR"):
+        assert decide(pr(body="Closes #100", assoc=assoc)) == ("close", ["usage"])
+    assert "tlwu-usage" not in comment_text("label", ["link"])
+
+
+@pytest.mark.parametrize("body,closed", [("Closes #100", False), ("no link", True)])
+def test_stale_sweep_closes_only_prs_that_still_miss_something_2396(monkeypatch, body, closed):
+    old = pr(body=body, assoc="FIRST_TIME_CONTRIBUTOR", repo="stranger/tinglongwu",
+             labels=[{"name": "needs-format"}], updated_at="2020-01-01T00:00:00Z")
+    calls = []
+
+    def fake(*args):
+        calls.append(args)
+        return [old] if args[0].endswith("pulls?state=open&base=dev&per_page=100") else None
+    monkeypatch.setattr(pr_format, "_gh", fake)
+    assert pr_format.main(["--stale", "--apply"]) == 0
+    flat = [" ".join(c) for c in calls]
+    assert any("state=closed" in c for c in flat) is closed
+    assert any("DELETE" in c and "labels/needs-format" in c for c in flat) is not closed
 
 
 def test_exempt_prs_are_skipped():

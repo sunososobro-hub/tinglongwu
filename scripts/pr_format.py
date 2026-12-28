@@ -3,14 +3,16 @@
 Checks the three format rules every PR into dev must meet:
   head   `fix/N`, `fix/N-rK` or `feat/N` (hotfix/*, release/* and the section 11 `main` sync head are exempt);
   link   `Closes #N` or `Refs #N` in the body (HTML comments, e.g. the template's hints, do not count);
-  usage  a `tlwu-usage: ... minutes=N` line (same regex as merge_gate.py).
+  usage  a `tlwu-usage: ... minutes=N` line (same regex as merge_gate.py). Collaborator PRs only (#2396): the line
+         feeds the project's own cost ledger, so outside (fork / non-collaborator) PRs never need it.
 
 What happens on a miss (owner amendment 2026-11-19 on #1640):
   collaborator PR (owner / member / collaborator, same-repo head): one comment listing the misses, then closed
       right away, so it never reaches the AI mergers;
   outside PR (fork or non-collaborator): never closed on format; one friendly comment with a copy-paste fix and
       the `needs-format` label. A `needs-format` PR with no update for 7 days is closed with a thank-you note
-      (`--stale`, run on a schedule). Once fixed, the label is removed.
+      (`--stale`, run on a schedule), unless it no longer misses anything: then only the label is removed. Once
+      fixed, the label is removed.
 It never checks out or runs PR code and uses no AI: it reads the PR through the REST API only.
 
 Usage: python scripts/pr_format.py (--pr N | --stale) [--apply]   (needs `gh` with GH_TOKEN; default dry run)
@@ -50,7 +52,7 @@ FIX_TEXT = {
     "link": "the description has no issue link: add a line `Closes #<issue number>` "
             "(or `Refs #<issue number>` for partial work)",
     "usage": "the description has no usage line: add as the last line "
-             "`tlwu-usage: model=human minutes=<minutes spent>`",
+             "`tlwu-usage: model=<model> tool_calls=<n> minutes=<minutes spent>`",
 }
 
 
@@ -60,7 +62,7 @@ def _body(body: str | None) -> str:
 
 
 def missing(pr: dict) -> list[str]:
-    """Format rules this PR misses, in the order head, link, usage. Empty = compliant."""
+    """Format rules this PR misses, in the order head, link, usage (usage: collaborator PRs only). Empty = compliant."""
     out = []
     same_repo = (pr["head"].get("repo") or {}).get("full_name") == REPO
     if same_repo and not HEAD_RE.match(pr["head"]["ref"]):  # #2180: a fork's head name is never a miss
@@ -68,7 +70,7 @@ def missing(pr: dict) -> list[str]:
     body = _body(pr.get("body"))
     if not LINK_RE.search(body):
         out.append("link")
-    if not any(USAGE_RE.match(x.strip()) for x in body.splitlines()):
+    if is_collaborator(pr) and not any(USAGE_RE.match(x.strip()) for x in body.splitlines()):
         out.append("usage")
     return out
 
@@ -102,7 +104,7 @@ def comment_text(action: str, miss: list[str]) -> str:
                 f"(.agent/tlwu_rules.md): {', '.join(miss)}. Reopen as a new PR with:\n{items}")
     return (f"{MARKER}\nThanks for the PR! Our merge bot needs a few small things before a maintainer can "
             f"review it. Please fix these (edit the description; the bot re-checks on its own):\n{items}\n\n"
-            "Example description ending:\n\n```\nCloses #123\n\ntlwu-usage: model=human minutes=30\n```\n\n"
+            "Example description ending:\n\n```\nCloses #123\n```\n\n"
             f"This PR stays open; it is only closed if nothing changes for {STALE_DAYS} days.")
 
 
@@ -159,6 +161,12 @@ def main(argv=None) -> int:
         now = datetime.now(UTC)
         for pr in _gh(f"repos/{REPO}/pulls?state=open&base=dev&per_page=100") or []:
             if stale(pr, now):
+                action, miss = decide(pr)
+                if action == "ok":  # #2396: labelled under an older rule, nothing is missing now
+                    print(f"#{pr['number']} stale: compliant, removing {NEEDS_FORMAT}")
+                    if a.apply:
+                        apply(pr["number"], pr, action, miss)
+                    continue
                 print(f"#{pr['number']} stale: closing")
                 if a.apply:
                     _gh("-X", "POST", f"repos/{REPO}/issues/{pr['number']}/comments", "-f", f"body={STALE_TEXT}")

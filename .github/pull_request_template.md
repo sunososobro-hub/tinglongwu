@@ -1,5 +1,5 @@
 <!-- Thanks for contributing! Target branch should be `dev`, branch name `fix/<issue number>`. A rough PR is welcome; we will help. -->
-<!-- The pr-format check needs the `Closes #` line filled in and the `tlwu-usage` line kept as the last line. -->
+<!-- The pr-format check needs the `Closes #` line filled in and the `tlwu-usage` line kept as the last line (PRs from a fork do not need the usage line). -->
 
 ## What
 <!-- One or two sentences: what does this change? -->
