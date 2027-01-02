@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from .listen_langs import SAVED_FILE
 from .paths import APP_ROOT
 
 
@@ -24,7 +25,7 @@ def models_dir(arg: str | None = None) -> Path:
 
 def _populated(d: Path) -> bool:
     try:
-        return d.is_dir() and any(not e.name.startswith(".") for e in d.iterdir())
+        return d.is_dir() and any(not e.name.startswith((".", SAVED_FILE)) for e in d.iterdir())
     except OSError:
         return False
 

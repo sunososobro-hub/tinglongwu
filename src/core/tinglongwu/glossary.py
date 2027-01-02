@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from .paths import DATA_DIR
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 HOTWORDS_MAX_CHARS = 200  # Whisper prompt budget: hotwords + previous text must stay far below 224 tokens
 # #2221 (opt-in --asr-scenario-terms): scenario terms heard in the last finalized lines become hotwords too, newest
@@ -127,26 +127,40 @@ class Entry:
         return word == stem or (len(word) == len(stem) + 1 and word.startswith(stem))
 
     def matches(self, words: list[str]) -> bool:
+        return next(self._said(words), None) is not None
+
+    def said(self, words: list[str]) -> tuple[bool, int, str] | None:
+        """#2405: the listed spelling that occurs in `words`, as (exact words, length, spelling), None = no match.
+        With several, the one said word for word, else the longest (the closest to an inflected form), else the first."""
+        return max(self._said(words), key=lambda m: m[:2], default=None)
+
+    def _said(self, words: list[str]) -> Iterator[tuple[bool, int, str]]:
+        """Every source spelling that occurs in `words`, in file order."""
         if self.substr:
             text = " ".join(words)
-            # same tokens as the text (PR #1695 review): "ニューラル・ネットワーク" must match "ニューラル ネットワーク"
-            return any(key and key in text for key in (" ".join(_norm(w) for w in _WORD.findall(src))
-                                                      for src in self.sources))
+            for src in self.sources:
+                # same tokens as the text (PR #1695 review): "ニューラル・ネットワーク" must match "ニューラル ネットワーク"
+                key = " ".join(_norm(w) for w in _WORD.findall(src))
+                if key and key in text:
+                    yield True, len(key), src
+            return
         for src in self.sources:
             src_words = _WORD.findall(src)
             stems = [_stem(w) for w in src_words]
             if not stems:
                 continue
-            for i in range(len(words) - len(stems) + 1):
-                if self.ru_noun and all(_ru_noun_ok(words[i + j], src_words[j], s) for j, s in enumerate(stems)):
-                    return True
-                if self.ru_noun:
-                    continue
-                if all(self._short_ok(words[i + j], s) if self.whole_short and len(s) <= SHORT_LATIN else
-                       words[i + j].startswith(s) if _prefix_ok(s) else words[i + j] in ((s, s + "s", s + "es") if s.isalpha() else (s,))
-                       for j, s in enumerate(stems)):
-                    return True
-        return False
+            at = [i for i in range(len(words) - len(stems) + 1) if self._at(words, i, src_words, stems)]
+            if at:
+                full = [_norm(w) for w in src_words]
+                yield any(words[i:i + len(full)] == full for i in at), len(" ".join(full)), src
+
+    def _at(self, words: list[str], i: int, src_words: list[str], stems: list[str]) -> bool:
+        """Do the spelling's words match `words` from position `i` on?"""
+        if self.ru_noun:
+            return all(_ru_noun_ok(words[i + j], src_words[j], s) for j, s in enumerate(stems))
+        return all(self._short_ok(words[i + j], s) if self.whole_short and len(s) <= SHORT_LATIN else
+                   words[i + j].startswith(s) if _prefix_ok(s) else words[i + j] in ((s, s + "s", s + "es") if s.isalpha() else (s,))
+                   for j, s in enumerate(stems))
 
 
 @dataclass
@@ -194,6 +208,24 @@ class Glossary:
     def relevant(self, *texts: str) -> list[Entry]:
         words = [_norm(w) for t in texts for w in _WORD.findall(t)]
         return [e for e in self.entries if e.mt_hint and e.matches(words)][:MAX_PROMPT_ENTRIES]
+
+    def prompt_terms(self, text: str, convert: Callable[[str], str] = lambda w: w) -> list[tuple[str, str]]:
+        """#2405: (spelling said in `text`, translation) for a terminology list about this one line. Entries with
+        the same translation take one slot (the spelling closest to what was said), and only then the list is cut
+        to MAX_PROMPT_ENTRIES. A plain hint term (#1328) is kept as written when it is Latin-script, else left out.
+        `convert` maps a translation to the output script."""
+        words = [_norm(w) for w in _WORD.findall(text)]
+        best: dict[str, tuple[bool, int, str]] = {}
+        for e in self.entries:
+            if not e.mt_hint or not (e.target or e.main.isascii()):
+                continue
+            hit = e.said(words)
+            if hit is None:
+                continue
+            tgt = convert(e.target) if e.target else e.main
+            if tgt not in best or hit[:2] > best[tgt][:2]:
+                best[tgt] = hit  # a later, closer spelling keeps the slot of the first
+        return [(hit[2], tgt) for tgt, hit in best.items()][:MAX_PROMPT_ENTRIES]
 
     def prompt_block(self, *texts: str) -> str:
         """Short instruction for the LLM, only with entries that occur in `texts`; '' if none."""
