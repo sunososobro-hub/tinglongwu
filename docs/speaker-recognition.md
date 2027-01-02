@@ -32,6 +32,21 @@ So the parent's child 2 (opt-in flag, labels in the GUI avatar and the saved tra
 
 Clean TTS voices are an easy case, so these accuracies are an upper bound; the harder real-speech numbers stay the #1256 LibriSpeech / VCTK runs (99.00 with the shipped thresholds on 8 readers).
 
+## Long sessions with 6-10 speakers (#2408, report only)
+`scripts/bench/speaker_sessions.py` lays LibriSpeech readers out as 9-36 min meetings, cuts them with the listen Segmenter and labels every line (job `sessions` in `eval-diarization.yml`). Baseline with the shipped clustering, mean of 3 sessions, run 53276126534:
+
+| condition | labels / speakers (6, 8, 10) | one-line labels | lines under a mixed label % | wrong-person lines % |
+|---|---|---|---|---|
+| clean sentences | 1.06, 1.04, 1.03 | 0.3, 0.3, 0.3 | 0, 0, 0 | 0, 0, 0 |
+| + 30-60 s pauses | 1.06, 1.04, 1.03 | 0.3, 0.3, 0.3 | 0, 0, 0 | 0, 0, 0 |
+| + level / band / noise changes | 1.28, 1.38, 1.30 | 0.7, 2.0, 2.3 | 0, 0, 0 | 0, 0, 0 |
+| + short replies, interjections | 2.22, 2.42, 2.17 | 6.3, 10.3, 10.3 | 0.9, 0, 0.3 | 0.3, 0, 0.2 |
+| quick turns (0.2-1 s apart) | 1.11, 1.25, 1.23 | 0.7, 1.7, 2.0 | 30.0, 13.5, 28.3 | 1.0, 0.7, 2.4 |
+| all but quick turns | 2.72, 3.12, 3.87 | 7.3, 13.7, 24.3 | 1.2, 2.1, 3.6 | 0.5, 0.8, 1.1 |
+| all | 1.83, 2.21, 2.30 | 4.0, 8.3, 11.0 | 28.0, 34.7, 57.4 | 2.4, 3.0, 4.6 |
+
+Short replies cause most of the extra labels, changing audio adds to them, a pause by itself does nothing. People get mixed mainly when turns follow each other so closely that the Segmenter puts two people on one line. "Mixed" counts a whole label as soon as one line of it is somebody else's, so read it together with the wrong-person lines. Limits: English read speech, short replies cut from sentences, synthetic noise.
+
 ## Choice
 Keep **CAM++ via sherpa-onnx** (already shipped). It is as fast as TitaNet small (about 31 ms per sentence, RTF 0.013 on one core, 2.5x cheaper than ERes2Net / ResNet34), the smallest file but one, Apache-2.0, trained on Chinese + English (the app's main languages; TitaNet and ResNet34 are English VoxCeleb), works with the shipped thresholds without retuning, and adds no new dependency.
 

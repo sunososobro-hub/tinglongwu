@@ -39,6 +39,7 @@ CONDITIONS = {"plain": (), "short": ("short",), "pauses": ("pauses",), "channel"
               "quick": ("quick",), "all": ("short", "pauses", "channel"),
               "all+quick": ("short", "pauses", "channel", "quick")}
 SIZES, SEEDS = (6, 8, 10), (1, 2, 3)
+ONE_CAUSE_SIZES = (8,)  # the single conditions explain "all"; one size keeps the CI job at about half of --full
 TURNS_MAIN, TURNS_OTHER = 24, 8  # half of the people hold most of the meeting
 LONG_PAUSE_EVERY, LONG_PAUSE = 12, (30.0, 60.0)
 FLOOR = 10 ** (-65 / 20)  # room noise under everything, so a pause is not digital silence
@@ -244,12 +245,18 @@ def _run(job):
     return (cond, size, seed), embed_lines(lines, SherpaEmbedder(mdir)), stats
 
 
-def build(utts: dict, mdir, sizes=SIZES, seeds=SEEDS, conditions=tuple(CONDITIONS), jobs: int = 1) -> dict:
+def plan(full: bool = False) -> list[tuple[str, int, int]]:
+    """(condition, speakers, seed) to build; a session is the same one in both plans."""
+    return [(c, n, s) for c in CONDITIONS for n in (SIZES if full or c.startswith("all") else ONE_CAUSE_SIZES)
+            for s in SEEDS]
+
+
+def build(utts: dict, mdir, keys, jobs: int = 1) -> dict:
     import multiprocessing as mp
 
     _UTTS.clear()
     _UTTS.update(utts)
-    todo = [((c, n, s), str(mdir)) for c in conditions for n in sizes for s in seeds]
+    todo = [(key, str(mdir)) for key in keys]
     out = {}
     with mp.get_context("fork").Pool(jobs) as pool:
         for key, rows, (minutes, n, two, short) in pool.imap(_run, todo):
@@ -267,6 +274,7 @@ def main(argv=None) -> int:
     ap.add_argument("--npz", help="save the lines (speaker id, seconds, embedding; no audio)")
     ap.add_argument("--from-npz", help="score the lines of an earlier --npz instead of building sessions")
     ap.add_argument("--pool", type=int, default=20, help="LibriSpeech readers the sessions draw their people from")
+    ap.add_argument("--full", action="store_true", help="every condition with 6, 8 and 10 speakers (54 sessions)")
     ap.add_argument("--jobs", type=int, default=1)
     a = ap.parse_args(argv)
     if a.fetch:
@@ -277,7 +285,7 @@ def main(argv=None) -> int:
     if a.from_npz:
         sessions = load_sessions(a.from_npz)
     elif a.readers:
-        sessions = build(load_readers(a.readers), a.model_dir, jobs=a.jobs)
+        sessions = build(load_readers(a.readers), a.model_dir, plan(a.full), jobs=a.jobs)
     else:
         ap.error("--fetch, --readers or --from-npz is required")
     if a.npz:

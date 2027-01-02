@@ -172,6 +172,14 @@ def test_fetch_step_works_without_the_offline_package():
     assert subprocess.run([sys.executable, "-c", code], capture_output=True).returncode == 0
 
 
+def test_plan_covers_all_sizes_and_is_part_of_the_full_plan():
+    short, full = ss.plan(), ss.plan(full=True)
+    assert set(short) < set(full) and len(full) == len(ss.CONDITIONS) * 9
+    for cond in ("all", "all+quick"):
+        assert {n for c, n, _s in short if c == cond} == {6, 8, 10}
+    assert {c for c, *_ in short} == set(ss.CONDITIONS)
+
+
 def test_main_needs_a_source():
     with pytest.raises(SystemExit):
         ss.main([])
