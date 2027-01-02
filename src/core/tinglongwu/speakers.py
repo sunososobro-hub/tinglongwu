@@ -26,6 +26,14 @@ NEW_SECONDS = 0.0
 FOLD_THRESHOLD = None
 SOLID_LINES = 3
 FOLD_AFTER = 5
+GUESS_MARK = "?"  # #2409: "<label>?" = probably that speaker; the line joined no cluster
+
+
+def split_guess(label: str | None) -> tuple[str | None, str]:
+    """#2409: (the speaker label, "?" when it is only a guess else ""). UNKNOWN stays itself."""
+    if label and label != UNKNOWN and label.endswith(GUESS_MARK):
+        return label[:-len(GUESS_MARK)], GUESS_MARK
+    return label, ""
 
 
 def cosine(a: Sequence[float], b: Sequence[float]) -> float:
@@ -51,8 +59,9 @@ class SpeakerClusterer:
     merge_threshold: after a cluster is updated, any other cluster whose centroid is at least this similar is merged
                   into the older one; later lines of either get the older label (merged maps old label -> kept one).
     #2409 (labels that stay on one line):
-    new_seconds:  a line shorter than this that matches nobody opens no new speaker, it is "?" (the first speaker
-                  of a session is still opened). 0 = off.
+    new_seconds:  a line shorter than this that matches nobody opens no new speaker: it gets the nearest one marked
+                  as a guess ("<label>?") and changes no cluster (the first speaker of a session is still opened).
+                  0 = off.
     fold_threshold / solid_lines / fold_after: a cluster with fewer than solid_lines lines that got no line for
                   fold_after lines is compared again and folded into the most similar cluster that has at least
                   solid_lines lines, if their cosine is >= fold_threshold. None = off.
@@ -94,8 +103,9 @@ class SpeakerClusterer:
 
     def kept(self, label: str | None) -> str | None:
         """#1256: the label a merged speaker now has (any thread; the GUI resolves past lines through it)."""
+        label, mark = split_guess(label)
         with self._lock:
-            return self.merged.get(label, label) if label else label
+            return self.merged.get(label, label) + mark if label else label
 
     def merge_edges(self) -> list[tuple[str, str]]:
         """#1256: the merges in the order they happened, as (retired label, kept label) (any thread). Replaying them in
@@ -127,21 +137,24 @@ class SpeakerClusterer:
                 best, best_sim = i, sim
         need = self.short_threshold if seconds < self.short_seconds else self.threshold
         self._line += 1
+        guess = False
         if best >= 0 and best_sim >= need:
             self._sums[best] = [a + b for a, b in zip(self._sums[best], unit)]
             self._n[best] = self._n.get(best, 0) + 1
             best = self._merge_near(best)
         elif best >= 0 and seconds < self.new_seconds:
-            best = -1  # #2409: too short to tell a new person from a noisy line of a known one
+            guess = True  # #2409: too short to tell a new person from a noisy line of a known one
         else:
             self._sums.append(unit)
             best = len(self._sums) - 1
             self._n[best] = 1
-        if best >= 0:
+        if not guess:
             self._seen[best] = self._line
         if self.fold_threshold is not None:
-            self._fold_small(best)
-        self._last = self._label(best) if best >= 0 else UNKNOWN
+            self._fold_small(-1 if guess else best)
+        while best in self._into:  # a fold may have moved the guessed cluster
+            best = self._into[best]
+        self._last = self._label(best) + (GUESS_MARK if guess else "")
         return self._last
 
     def _fold_small(self, current: int) -> None:
@@ -200,13 +213,14 @@ class SpeakerBook:
         return len(self.lines) - 1
 
     def resolve(self, label: str | None) -> str | None:
+        label, mark = split_guess(label)
         while label in self.alias:  # merge() only links roots to other roots: no cycles
             label = self.alias[label]
-        return label
+        return label + mark if mark else label
 
     def display(self, label: str | None) -> str | None:
-        label = self.resolve(label)
-        return self.names.get(label, label)
+        label, mark = split_guess(self.resolve(label))
+        return self.names.get(label, label) + mark if label else label
 
     def new_label(self) -> str:
         used = {lab for line in self.lines for lab in line if lab} | set(self.alias)
@@ -216,7 +230,7 @@ class SpeakerBook:
         return f"{LABEL_PREFIX}{n}"
 
     def rename(self, label: str, name: str) -> None:
-        label = self.resolve(label)
+        label = split_guess(self.resolve(label))[0]
         if name.strip():
             self.names[label] = name.strip()
         else:
