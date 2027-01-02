@@ -21,9 +21,11 @@ LABEL_PREFIX = "說話者"
 SHORT_SECONDS = 2.0
 SHORT_THRESHOLD = 0.4
 MERGE_THRESHOLD = 0.65
-# #2409: both off. 5.0 / 0.6 give 1.03-1.25 labels per speaker on the #2408 sessions, but on the eval-diarization clip
-# the lines showing the right speaker fall from 99% to 81% (its target is 85%). GUESS_FLOOR: a guess below this cosine
-# was right a few % of the time, at or above it 56-81% (eval-diarization run 53300595146).
+# #2409: both off. 5.0 / 0.6 with late labelling give 1.03-1.25 labels per speaker on the #2408 sessions (1.83-3.87
+# off) and 100% right-speaker lines on the eval-diarization clip (81% as first shown, target 85%), but mixed-label
+# lines stay at or below today's only while a guessed "N?" line is not counted as a label (counted: 10-28% against
+# 1-4% without quick turns), and a new voice gets no label until it says 5 s (eval-diarization run 53330627411).
+# GUESS_FLOOR: a guess below this cosine was right a few % of the time, at or above it 56-81% (run 53300595146).
 NEW_SECONDS = 0.0
 FOLD_THRESHOLD = None
 GUESS_FLOOR = 0.25
@@ -69,15 +71,15 @@ class SpeakerClusterer:
     fold_threshold / solid_lines / fold_after: a cluster with fewer than solid_lines lines that got no line for
                   fold_after lines is compared again and folded into the most similar cluster that has at least
                   solid_lines lines, if their cosine is >= fold_threshold. None = off.
-    late labelling: a guessed or "?" line assigned with on_late is checked again after later lines; on_late(label) is
-                  called when a cluster matches it at the level it first missed (reguess: also when the nearest
-                  cluster, and so the guess, changes). Embeddings stay in memory, the newest MAX_PENDING only.
+    late labelling: a guessed or "?" line assigned with on_late is compared again after later lines; on_late(label)
+                  is called when another cluster is now the nearest, i.e. with a better guess (it stays marked and
+                  joins no cluster). Embeddings stay in memory, the newest MAX_PENDING lines only.
     """
 
     def __init__(self, threshold: float = 0.6, min_seconds: float = 1.0, short_seconds: float = SHORT_SECONDS,
                  short_threshold: float = SHORT_THRESHOLD, merge_threshold: float = MERGE_THRESHOLD,
                  new_seconds: float = NEW_SECONDS, fold_threshold: float | None = FOLD_THRESHOLD,
-                 solid_lines: int = SOLID_LINES, fold_after: int = FOLD_AFTER, reguess: bool = False, confirm: float = 0.0):
+                 solid_lines: int = SOLID_LINES, fold_after: int = FOLD_AFTER):
         self.threshold = threshold
         self.min_seconds = min_seconds
         self.short_seconds = short_seconds
@@ -87,9 +89,7 @@ class SpeakerClusterer:
         self.fold_threshold = fold_threshold
         self.solid_lines = solid_lines
         self.fold_after = fold_after
-        self.reguess = reguess
-        self.confirm = confirm
-        self._pending: list[list] = []  # [unit embedding, need, label shown, on_late callbacks], oldest first
+        self._pending: list[list] = []  # [unit embedding, label shown, on_late callbacks], oldest first
         self._open: list | None = None  # the pending line whose answer shorter lines are repeating
         self._n: dict[int, int] = {}  # #2409: lines per live cluster
         self._seen: dict[int, int] = {}  # #2409: line counter when the cluster last got a line
@@ -119,18 +119,14 @@ class SpeakerClusterer:
     def _relabel_pending(self) -> list[tuple]:
         fired: list[tuple] = []
         live = [(i, s) for i, s in enumerate(self._sums) if s is not None] if self._pending else []
-        for line in list(self._pending):
-            unit, need, shown, callbacks = line
+        for line in self._pending:
+            unit, shown, callbacks = line
             sim, i = max(((cosine(unit, s), i) for i, s in live), default=(-2.0, -1))
-            if sim >= max(need, self.confirm):
-                new = self._label(i)
-                self._pending.remove(line)
-            elif self.reguess and sim >= GUESS_FLOOR:
-                new = self._label(i) + GUESS_MARK
-            else:
+            if sim < GUESS_FLOOR:
                 continue
+            new = self._label(i) + GUESS_MARK
             if new != shown:
-                line[2] = new
+                line[1] = new
                 if self._open is line:
                     self._last = new
                 fired += [(callback, new) for callback in callbacks]
@@ -160,7 +156,7 @@ class SpeakerClusterer:
         norm = math.sqrt(sum(x * x for x in embedding)) if seconds >= self.min_seconds else 0.0
         if norm == 0.0:  # too short (or empty) to embed: repeat the last answer, and follow it when it changes
             if on_late is not None and self._open is not None and self._open in self._pending:
-                self._open[3].append(on_late)
+                self._open[2].append(on_late)
             return self._last
         unit = [x / norm for x in embedding]
         best, best_sim = -1, -2.0
@@ -194,7 +190,7 @@ class SpeakerClusterer:
             self._last = UNKNOWN
         self._open = None
         if guess and on_late is not None:
-            self._open = [unit, need, self._last, [on_late]]
+            self._open = [unit, self._last, [on_late]]
             self._pending = [*self._pending, self._open][-MAX_PENDING:]
         return self._last
 
@@ -299,7 +295,11 @@ class SpeakerBook:
         if "rename" in event:
             self.rename(event["rename"], event.get("name", ""))
         elif "relabel" in event:
-            self.relabel(int(event["relabel"]), event["speaker"])
+            i = int(event["relabel"])
+            if not event.get("auto"):
+                self.relabel(i, event["speaker"])
+            elif self.lines[i][0] == self.lines[i][1]:  # #2409: a late guess; it never replaces a user's correction
+                self.lines[i] = [event["speaker"]] * 2
         elif "merge" in event:
             self.merge(event["merge"], event["into"])
         else:

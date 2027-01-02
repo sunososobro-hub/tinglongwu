@@ -174,7 +174,7 @@ def load_rows(path):
             for lab, secs, emb in zip(z["labels"], z["seconds"], z["embeddings"])]
 
 
-# (new_seconds, fold_threshold) of the late labelling table (#2409); (0, None) = what ships today
+# (new_seconds, fold_threshold) of the late labelling table (#2409); (0, None) = before #2409
 LATE_GRID = ((0.0, None), *((n, f) for n in (4.0, 5.0) for f in (None, 0.6)))
 
 
@@ -215,15 +215,13 @@ def late_table(groups: dict, grid=LATE_GRID) -> list[str]:
 
     keys = (("right_first", 1), ("right", 1), ("ratio", 2), ("mixed_first", 1), ("mixed", 1), ("wrong", 1), ("mixed_incl", 1),
             ("guess", 1), ("unknown", 1))
-    out = ["new fold confirm set | " + " | ".join(k for k, _d in keys)]
+    out = ["new fold set | " + " | ".join(k for k, _d in keys)]
     for new, fold in grid:
-        for confirm in (2.0,) if new else (0.0,):  # 2.0 = a guess is only ever replaced by a better guess
-            make = lambda: SpeakerClusterer(new_seconds=new, fold_threshold=fold, reguess=bool(new),  # noqa: E731
-                                            confirm=confirm)
-            for name, columns in groups.items():
-                got = [[late_scores(rows, make()) for rows in sessions] for sessions in columns.values()]
-                out.append(f"{new:g} {fold or 'off'} {confirm:g} {name} | " + " | ".join(
-                    "/".join(f"{sum(r[k] for r in rs) / len(rs):.{d}f}" for rs in got) for k, d in keys))
+        make = lambda: SpeakerClusterer(new_seconds=new, fold_threshold=fold)  # noqa: E731
+        for name, columns in groups.items():
+            got = [[late_scores(rows, make()) for rows in sessions] for sessions in columns.values()]
+            out.append(f"{new:g} {fold or 'off'} {name} | " + " | ".join(
+                "/".join(f"{sum(r[k] for r in rs) / len(rs):.{d}f}" for rs in got) for k, d in keys))
     return out
 
 

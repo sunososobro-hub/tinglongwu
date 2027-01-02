@@ -44,22 +44,37 @@ class SherpaEmbedder:
         return list(self._ex.compute(s))
 
 
+class LineLabel(str):
+    """#2409: a label that remembers its line ("spk#N"), so a late correction can find it in the saved transcript."""
+
+    def __new__(cls, text: str, token: str):
+        self = super().__new__(cls, text)
+        self.token = token
+        return self
+
+
 class SpeakerLabeler:
     """label(seg) -> (speaker label, seconds spent on embedding + clustering)."""
+
+    on_late = None  # #2409: on_late(token, label) for a line whose guess changed later
 
     def __init__(self, embed, clusterer: SpeakerClusterer | None = None, clock=time.monotonic):
         self.embed = embed
         self.clusterer = clusterer or SpeakerClusterer()
         self.clock = clock
 
-    def label(self, seg) -> tuple[str, float]:
+    def label(self, seg, on_late=None) -> tuple[str, float]:
         t0 = self.clock()
         secs = len(seg) / SAMPLE_RATE
+        token = None
+        if on_late is None and self.on_late is not None:
+            token, hook = f"spk#{next(_TOKENS)}", self.on_late
+            on_late = lambda late: hook(token, late)  # noqa: E731
         if secs < self.clusterer.min_seconds:  # too short to embed: skip the model, reuse the last speaker
-            name = self.clusterer.assign([], secs)
+            name = self.clusterer.assign([], secs, on_late)
         else:
-            name = self.clusterer.assign(self.embed(seg), secs)
-        return name, self.clock() - t0
+            name = self.clusterer.assign(self.embed(seg), secs, on_late)
+        return (LineLabel(name, token) if token else name), self.clock() - t0
 
 
 def make_labeler(mdir) -> SpeakerLabeler:
@@ -91,9 +106,18 @@ class AsyncSpeakerLabeler:
         self._res: dict[str, str | None] = {}
         self._n = 0
         self._closed = False
+        self._late_hook = [None]  # a list: a late callback must not keep this labeler (and its model) alive
         self.on_ready = on_ready
         self._queue_mod = queue
         threading.Thread(target=self._work, daemon=True, name="tlwu-speaker-id").start()
+
+    @property
+    def on_late(self):
+        return self._late_hook[0]
+
+    @on_late.setter
+    def on_late(self, hook):
+        self._late_hook[0] = hook
 
     def label(self, seg):
         token = f"spk#{next(_TOKENS)}"
@@ -141,8 +165,13 @@ class AsyncSpeakerLabeler:
             if item is None:
                 return
             token, seg = item
+
+            def late(label, token=token, results=self._res, hook=self._late_hook):  # #2409: a better guess
+                results[token] = label
+                if hook[0] is not None:
+                    hook[0](token, label)
             try:
-                who, _s = self._inner.label(seg)
+                who, _s = self._inner.label(seg, late)
             except Exception:  # noqa: BLE001 - speaker ID must never hurt subtitles
                 who = UNKNOWN
             self._res[token] = None if who == UNKNOWN else who
@@ -177,6 +206,19 @@ class LiveSpeakers:
         self._all = [labeler] if labeler is not None else []  # live labelers only (retired ones are dropped)
         self._maps: list[dict] = []  # result dicts of closed labelers: finished / still-arriving results stay readable
         self.closed = False
+        self._on_late = None
+
+    @property
+    def on_late(self):
+        return self._on_late
+
+    @on_late.setter
+    def on_late(self, hook):
+        """#2409: also given to every labeler attached later."""
+        with self._lock:
+            self._on_late = hook
+            for lab in self._all:
+                lab.on_late = hook
 
     def get(self):
         return self._cur
@@ -187,6 +229,7 @@ class LiveSpeakers:
         with self._lock:
             old, self._cur = self._cur, (None if self.closed else labeler)
             if labeler is not None and not self.closed:
+                labeler.on_late = self._on_late
                 self._all.append(labeler)
         for lab in (old, labeler if self.closed else None):
             self._retire(lab)

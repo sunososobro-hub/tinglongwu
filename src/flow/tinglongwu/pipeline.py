@@ -23,6 +23,7 @@ from .mt_context import CONTEXT_DEFAULT_LANGS, LineContext, retry_keeps
 from .mt_pending import live
 from .segment import Segmenter
 from .sink import Result, Sink, pass_source
+from .speaker_embed import LineLabel
 from .speakers import UNKNOWN
 from . import spec_asr
 from .hymt import streaming
@@ -690,7 +691,8 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                 who, spk = speakers.label(seg)  # the label goes to the debug log only (no extra console line)
                 if who != UNKNOWN or spk:
                     say(f"latency: spk {spk:.3f} s ({who})")
-                last_who[0] = None if who == UNKNOWN else who
+                token = getattr(who, "token", None)  # #2409: a "?" line can still be labelled in the saved transcript
+                last_who[0] = who if who != UNKNOWN else LineLabel("", token) if token else None
             seg_n[0] += 1
             start = join_start[0] if join_start[0] is not None else stamp - len(seg) / SAMPLE_RATE
             if recorder is not None:

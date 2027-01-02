@@ -994,6 +994,11 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
                 if hasattr(w, "resolve_speaker"):
                     w.resolve_speaker = labeler.resolve
                 w = getattr(w, "inner", None)
+    w = sink
+    while w is not None and labeler is not None:  # #2409: a guess that changes later also reaches the saved transcript
+        if hasattr(w, "relabel_line"):
+            labeler.on_late = w.relabel_line
+        w = getattr(w, "inner", None)
     if getattr(a, "speakers", False):  # #2411: /name and /last typed in the terminal
         from .console_input import attach_speaker_names
 

@@ -1,4 +1,5 @@
 """#2409: labels that stay on one line. Synthetic unit vectors only."""
+import io
 import math
 
 from tinglongwu.gui.core import SpeakerColors, speaker_initial, speaker_text
@@ -74,3 +75,52 @@ def test_automatic_merge_never_drops_one_of_two_names():
     assert (b.display("說話者2"), b.display("說話者1")) == ("Alice", "Bob")
     b.merge("說話者2", "說話者1")  # the user's own merge still joins them
     assert b.display("說話者2") == "Bob"
+
+
+def test_guess_changes_to_a_better_guess_when_its_speaker_becomes_known():
+    c, got = SpeakerClusterer(new_seconds=5.0), []
+    c.assign([1, 0, 0], LONG)
+    assert c.assign([0.3, 0.9, 0], SHORT, got.append) == "說話者1?"
+    assert c.assign([], 0.5, got.append) == "說話者1?"  # a line too short to embed follows the one it repeats
+    c.assign([0, 1, 0], LONG)  # that person's first long line
+    assert got == ["說話者2?", "說話者2?"]
+    assert c.count == 2 and c._n == {0: 1, 1: 1}  # still a guess: it joined no cluster
+
+
+def test_saved_transcript_gets_the_late_guess_and_a_user_correction_wins(tmp_path):
+    import json
+
+    from tinglongwu.sink import JsonlSaveSink, Result, TextSink
+    from tinglongwu.speaker_embed import SpeakerLabeler
+
+    vectors = iter([[1, 0, 0], [0.3, 0.9, 0], [0, 1, 0]])
+    labeler = SpeakerLabeler(lambda seg: next(vectors), SpeakerClusterer(new_seconds=5.0))
+    sink = JsonlSaveSink(TextSink(io.StringIO()), tmp_path / "t.jsonl")
+    labeler.on_late = sink.relabel_line
+    for seconds, text in ((5, "a"), (2, "b"), (5, "c")):
+        who, _ = labeler.label([0.0] * (16000 * seconds))
+        sink.write(Result("en", text, None, text, "en", speaker=who))
+    records = [json.loads(line) for line in (tmp_path / "t.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [r.get("speaker") for r in records if "src" in r] == ["說話者1", "說話者1?", "說話者2"]
+    assert [r["fix"] for r in records if "fix" in r] == [{"relabel": 1, "speaker": "說話者2?", "auto": True}]
+    book = SpeakerBook()
+    for r in records:
+        book.apply(r["fix"]) if "fix" in r else book.add(r.get("speaker"))
+    assert book.corrected(1) == "說話者2?"
+    book.relabel(1, "說話者3")
+    book.apply({"relabel": 1, "speaker": "說話者1?", "auto": True})
+    assert book.corrected(1) == "說話者3"
+
+
+def test_async_labeler_updates_the_line_already_on_screen():
+    from tinglongwu.speaker_embed import AsyncSpeakerLabeler, LiveSpeakers
+
+    vectors = iter([[1, 0, 0], [0.3, 0.9, 0], [0, 1, 0]])
+    lab = LiveSpeakers(AsyncSpeakerLabeler(lambda seg: next(vectors), SpeakerClusterer(new_seconds=5.0)))
+    late = []
+    lab.on_late = lambda token, label: late.append((token, label))
+    tokens = [lab.label([0.0] * (16000 * seconds))[0] for seconds in (5, 2, 5)]
+    assert lab.resolve(tokens[2], timeout=5) == "說話者2"
+    assert lab.result(tokens[1]) == "說話者2?"
+    assert late == [(tokens[1], "說話者2?")]
+    lab.close()
