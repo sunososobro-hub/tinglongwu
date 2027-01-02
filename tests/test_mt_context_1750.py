@@ -5,7 +5,7 @@ import numpy as np
 from tinglongwu.adapt import Ladder, SwitchableTranslator
 from tinglongwu.asr import Recognizer, Transcript
 from tinglongwu.merge import SentenceMerger
-from tinglongwu.mt_context import CONTEXT_MAX_PAUSE_S, LineContext, last_sentence
+from tinglongwu.mt_context import CONTEXT_MAX_PAUSE_S, LineContext, last_sentence, retry_keeps
 from tinglongwu.mt_pending import PendingTranslator
 from tinglongwu.pipeline import run
 from tinglongwu.segment import Segmenter
@@ -259,3 +259,35 @@ def test_echo_check_of_a_replaced_line_looks_at_the_line_before_it():
     ctx.after(None, "ru", "Кто взял мой степлер?", 2.5, replaces=True, translation="誰拿走了訂書機？")
     assert not ctx.echoed(None, "ru", "zh", "Где он теперь?", "番茄")
     assert ctx.echoed(None, "ru", "zh", "Где он теперь?", "訂書機呢？")
+
+
+# #2407: self-written outputs in the shape of the eval's cases
+def test_retry_that_rewrites_the_line_is_not_used():
+    first, second = "Мы запускаем новую фичу.", "Сначала выкатим на десять процентов."
+
+    class _Rewrite(_Echo):
+        def translate(self, text, src, tgt, draft=False, context=None):
+            self.calls.append((text, src, context))
+            if text == second:
+                return Translation(None, "首先推出10%版本。" if context else "首先把價格提高10%。")
+            return Translation(None, "我們推出新功能。")
+
+    tr, got = _Rewrite({}), _Collect()
+    run(_Src(2), Segmenter(chunk=1.0, use_vad=False), _ASR([(first, "ru"), (second, "ru")]), tr, got, tgt="zh",
+        audio_clock=True, mt_context=True)
+    assert [c[2] for c in tr.calls] == [None, first, None]  # translated twice, once
+    assert got.rows[-1].target == "首先推出10%版本。"
+    assert not retry_keeps("釋出時間定在晚上。", "視窗被安排在晚上使用。")
+
+
+def test_retry_that_only_takes_content_out_is_used():
+    assert retry_keeps("我在商店裡已經有了電腦的密碼。", "我是電腦的密碼。")
+    assert retry_keeps("另外，我理解的是，我們那個釋出很順利。", "另外，我理解的是……")
+    assert not retry_keeps("另外，我理解的是……", "……")  # nothing translated
+
+
+def test_a_repeated_sentence_is_not_retried():
+    line, out = "Кто взял мой степлер?", "誰拿了訂書機？"
+    ctx = LineContext()
+    ctx.after(None, "ru", line, 1.0, translation=out)
+    assert not ctx.echoed(None, "ru", "zh", line, out)  # the speaker really said it twice

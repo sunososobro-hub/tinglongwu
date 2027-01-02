@@ -123,10 +123,11 @@ def test_run_reports_median_seconds_per_condition():
 def test_ru_lines_report_what_the_echo_check_writes():
     case = {"id": "polysemy-ru-x", "kind": "polysemy", "pair": "ru->zh", "prev": "Помидоры уже посадили.",
             "src": "Кто взял мой степлер?", "ref": "誰拿了我的訂書機？", "bad": ["番茄"]}
-    table = {(case["prev"], None): "番茄已經種了。", (case["src"], None): "誰拿了訂書機？",
+    table = {(case["prev"], None): "番茄已經種了。", (case["src"], None): "誰拿走了？",
              (case["src"], case["prev"]): "誰拿了番茄？"}
     rep = fragments.run([case], lambda text, src, tgt, ctx: table[text, ctx])
-    assert rep["cases"][0]["echo"] == {"prev_out": "番茄已經種了。", "retried": True, "out": "誰拿了訂書機？"}
-    assert rep["echo"] == {"n": 1, "retried": ["polysemy-ru-x"], "retried_clean": [],
+    assert rep["cases"][0]["echo"] == {"prev_out": "番茄已經種了。", "retried": True,
+                                       "replaced": True, "out": "誰拿走了？"}
+    assert rep["echo"] == {"n": 1, "retried": ["polysemy-ru-x"], "replaced": ["polysemy-ru-x"], "retried_clean": [],
                            "invented_context": ["polysemy-ru-x"], "invented_checked": []}
-    assert "echo check (#2406) on 1 lines: 1 retried (0 clean)" in fragments.format_report(rep)
+    assert "echo check (#2406) on 1 lines: 1 retried (0 clean), retry used on 1" in fragments.format_report(rep)

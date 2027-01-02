@@ -25,7 +25,7 @@ import statistics
 import time
 from collections import OrderedDict
 
-from tinglongwu.mt_context import ECHO_LANGS, ECHO_TARGETS, LineContext
+from tinglongwu.mt_context import ECHO_LANGS, ECHO_TARGETS, LineContext, retry_keeps
 
 from . import scoring
 
@@ -138,7 +138,8 @@ def run(cases, translate, clock=time.perf_counter) -> dict:
             session = LineContext()
             session.after(None, src, c["prev"], 0.0, translation=prev_out)
             retried = session.echoed(None, src, tgt, c["src"], ctx)
-            row["echo"] = {"prev_out": prev_out, "retried": retried, "out": base if retried else ctx}
+            used = retried and retry_keeps(ctx, base)
+            row["echo"] = {"prev_out": prev_out, "retried": retried, "replaced": used, "out": base if used else ctx}
         rows.append(row)
     return {"conditions": _totals(rows, cases), "kinds": _by_kind(rows, cases), "detector": _detector(rows),
             "echo": _echo(rows, cases), "cases": rows}
@@ -146,13 +147,14 @@ def run(cases, translate, clock=time.perf_counter) -> dict:
 
 def _echo(rows, cases) -> dict | None:
     """The lines the echo check applies to, as a live session writes them (context result, or the line alone when
-    retried). A retried line is "clean" when its context result had no wrong rendering."""
+    retried and retry_keeps). A retried line is "clean" when its context result had no wrong rendering."""
     by_id = {c["id"]: c for c in cases}
     got = [r for r in rows if "echo" in r]
     if not got:
         return None
     retried = [r for r in got if r["echo"]["retried"]]
     return {"n": len(got), "retried": [r["id"] for r in retried],
+            "replaced": [r["id"] for r in retried if r["echo"]["replaced"]],
             "retried_clean": [r["id"] for r in retried if not r["context"]["invented"]],
             "invented_context": [r["id"] for r in got if r["context"]["invented"]],
             "invented_checked": [r["id"] for r in got if invented(r["echo"]["out"], by_id[r["id"]])]}
@@ -205,10 +207,10 @@ def format_report(rep: dict) -> str:
     e = rep.get("echo")
     if e:
         lines += ["", f"echo check (#2406) on {e['n']} lines: {len(e['retried'])} retried "
-                  f"({len(e['retried_clean'])} clean), lines with a wrong rendering {len(e['invented_context'])} with "
+                  f"({len(e['retried_clean'])} clean), retry used on {len(e['replaced'])}, lines with a wrong rendering {len(e['invented_context'])} with "
                   f"context -> {len(e['invented_checked'])} checked",
-                  "", "id | retried | previous line | with context | alone", "---|---|---|---|---"]
-        lines += [f"{r['id']} | {int(r['echo']['retried'])} | {_cell(r['echo']['prev_out'])} | "
+                  "", "id | retried | retry used | previous line | with context | alone", "---|---|---|---|---|---"]
+        lines += [f"{r['id']} | {int(r['echo']['retried'])} | {int(r['echo']['replaced'])} | {_cell(r['echo']['prev_out'])} | "
                   f"{_cell(r['out']['context'])} | {_cell(r['out']['baseline'])}" for r in rep["cases"] if "echo" in r]
     return "\n".join(lines)
 

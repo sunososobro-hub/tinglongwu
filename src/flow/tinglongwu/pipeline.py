@@ -19,7 +19,7 @@ from .langfollow import script_lang
 from .merge import SentenceMerger, Unit
 from .models import ModelNotFound
 from .repeat import filter_hallucination
-from .mt_context import CONTEXT_DEFAULT_LANGS, LineContext
+from .mt_context import CONTEXT_DEFAULT_LANGS, LineContext, retry_keeps
 from .mt_pending import live
 from .segment import Segmenter
 from .sink import Result, Sink, pass_source
@@ -368,8 +368,12 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                 tr = translate_checked(mt, unit_text, lang, tgt, context=context) if context else \
                     translate_checked(mt, unit_text, lang, tgt)
                 if context and echoed is not None and tr is not None and echoed(tgt, tr.text):
-                    say("latency: mt context echoed, line translated alone")
-                    tr = translate_checked(mt, unit_text, lang, tgt) or tr
+                    alone = translate_checked(mt, unit_text, lang, tgt)
+                    if alone is not None and retry_keeps(tr.text, alone.text):
+                        say("latency: mt context echoed, line translated alone")
+                        tr = alone
+                    else:  # #2407: rewritten, not trimmed: the context chose the wording
+                        say("latency: mt context echoed, retry not used")
             except ModelNotFound as e:  # a language turned up whose model is not installed: say so, keep running
                 if (lang, tgt) not in missing:
                     missing.add((lang, tgt))
