@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import math
 import os
 import random
 import sys
@@ -221,8 +222,12 @@ def merge_errors(rows, clusterer) -> tuple[int, int, int]:
 
 def sweep_variants(sessions: dict, new_grid=NEW_GRID, fold_grid=FOLD_GRID) -> str:
     """#2409: one line per (new_seconds, fold_threshold, condition), values for 6 / 8 / 10 speakers."""
+    from tinglongwu import speakers
     from tinglongwu.speakers import SpeakerClusterer
 
+    if hasattr(math, "sumprod"):  # same cosine, about 10x faster: 20 variants replay every session
+        speakers.cosine = lambda a, b: (math.sumprod(a, b) / math.sqrt(math.sumprod(a, a) * math.sumprod(b, b))
+                                        if any(a) and any(b) else 0.0)
     keys = ("ratio", "mixed_share", "wrong_share", "unknown_share", "people_lost")
     out = ["new fold condition | " + " | ".join(keys) + " | merges wrong(one-line)"]
     for new in new_grid:
