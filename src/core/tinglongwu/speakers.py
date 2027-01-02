@@ -21,10 +21,11 @@ LABEL_PREFIX = "說話者"
 SHORT_SECONDS = 2.0
 SHORT_THRESHOLD = 0.4
 MERGE_THRESHOLD = 0.65
-# #2409, from the sweep on the #2408 sessions (eval-diarization run 53300595146). GUESS_FLOOR: guesses below this
-# cosine were right a few % of the time, at or above it 56-81%.
-NEW_SECONDS = 5.0
-FOLD_THRESHOLD = 0.6
+# #2409: both off. 5.0 / 0.6 give 1.03-1.25 labels per speaker on the #2408 sessions, but on the eval-diarization clip
+# the lines showing the right speaker fall from 99% to 81% (its target is 85%). GUESS_FLOOR: a guess below this cosine
+# was right a few % of the time, at or above it 56-81% (eval-diarization run 53300595146).
+NEW_SECONDS = 0.0
+FOLD_THRESHOLD = None
 GUESS_FLOOR = 0.25
 SOLID_LINES = 3
 FOLD_AFTER = 5
@@ -71,14 +72,14 @@ class SpeakerClusterer:
 
     def __init__(self, threshold: float = 0.6, min_seconds: float = 1.0, short_seconds: float = SHORT_SECONDS,
                  short_threshold: float = SHORT_THRESHOLD, merge_threshold: float = MERGE_THRESHOLD,
-                 new_seconds: float | None = None, fold_threshold: float | None = FOLD_THRESHOLD,
+                 new_seconds: float = NEW_SECONDS, fold_threshold: float | None = FOLD_THRESHOLD,
                  solid_lines: int = SOLID_LINES, fold_after: int = FOLD_AFTER):
         self.threshold = threshold
         self.min_seconds = min_seconds
         self.short_seconds = short_seconds
         self.short_threshold = min(short_threshold, threshold)
         self.merge_threshold = merge_threshold
-        self.new_seconds = NEW_SECONDS if new_seconds is None else new_seconds
+        self.new_seconds = new_seconds
         self.fold_threshold = fold_threshold
         self.solid_lines = solid_lines
         self.fold_after = fold_after

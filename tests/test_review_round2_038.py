@@ -11,8 +11,6 @@ from tinglongwu.gui import speaker_pack as sp
 from tinglongwu.speaker_embed import LiveSpeakers
 from tinglongwu.speakers import SpeakerClusterer
 
-pytestmark = pytest.mark.usefixtures("short_lines_open_speakers")
-
 
 def _whl(path, files):
     with zipfile.ZipFile(path, "w") as z:

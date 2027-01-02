@@ -6,7 +6,7 @@ from tinglongwu.speakers import SpeakerClusterer, cosine
 
 SHORT_SECONDS = getattr(speakers, "SHORT_SECONDS", 3.0)
 SHORT_THRESHOLD = getattr(speakers, "SHORT_THRESHOLD", 0.5)
-LONG = speakers.NEW_SECONDS + 1.0  # #2409: long enough to open a new speaker
+LONG = SHORT_SECONDS + 2.0
 SHORT = (1.0 + SHORT_SECONDS) / 2
 
 
@@ -30,11 +30,10 @@ def test_long_sentence_still_opens_a_new_speaker():
     assert c.count == 2
 
 
-def test_short_sentence_far_from_everyone_opens_no_speaker():
+def test_short_sentence_far_from_everyone_is_a_new_speaker():
     c = SpeakerClusterer()
     c.assign([1, 0, 0], LONG)
-    assert c.assign([0, 1, 0], SHORT) == "?"  # #2409: before, this was 說話者2
-    assert c.count == 1
+    assert c.assign([0, 1, 0], SHORT) == "說話者2"
 
 
 def test_split_clusters_that_converge_are_merged_into_the_older_label():
@@ -52,7 +51,7 @@ def test_different_speakers_are_never_merged():
     for _ in range(10):
         c.assign([1, 0, 0], LONG)
         c.assign([0, 1, 0], LONG)
-        c.assign([0, 0, 1], LONG)
+        c.assign([0, 0, 1], SHORT)
     assert c.count == 3
     assert c.merged == {}
     assert cosine([1, 0, 0], [0, 1, 0]) == 0.0

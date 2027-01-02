@@ -12,10 +12,10 @@ def test_same_vector_same_speaker():
 
 def test_orthogonal_new_speaker_and_numbering_increments():
     c = SpeakerClusterer()
-    assert c.assign([1, 0, 0], 6.0) == "說話者1"
-    assert c.assign([0, 1, 0], 6.0) == "說話者2"
-    assert c.assign([0, 0, 1], 6.0) == "說話者3"
-    assert c.assign([0, 1, 0], 6.0) == "說話者2"
+    assert c.assign([1, 0, 0], 2.0) == "說話者1"
+    assert c.assign([0, 1, 0], 2.0) == "說話者2"
+    assert c.assign([0, 0, 1], 2.0) == "說話者3"
+    assert c.assign([0, 1, 0], 2.0) == "說話者2"
     assert c.count == 3
 
 
@@ -32,8 +32,8 @@ def test_threshold_boundary():
 
 def test_short_sentence_reuses_previous_speaker():
     c = SpeakerClusterer(min_seconds=1.0)
-    c.assign([1, 0, 0], 6.0)
-    c.assign([0, 1, 0], 6.0)
+    c.assign([1, 0, 0], 2.0)
+    c.assign([0, 1, 0], 2.0)
     assert c.assign([1, 0, 0], 0.5) == "說話者2"
 
 
@@ -46,11 +46,11 @@ def test_leading_short_sentence_is_unknown():
 
 def test_short_sentence_does_not_update_centroid():
     c = SpeakerClusterer(threshold=0.9, min_seconds=1.0)
-    c.assign([1, 0, 0], 6.0)
+    c.assign([1, 0, 0], 2.0)
     for _ in range(20):  # would drag the centroid toward [0,1,0] if it updated
         c.assign([0, 1, 0], 0.5)
     assert c.count == 1
-    assert c.assign([0, 1, 0], 6.0) == "說話者2"
+    assert c.assign([0, 1, 0], 2.0) == "說話者2"
 
 
 def test_configurable_min_seconds():

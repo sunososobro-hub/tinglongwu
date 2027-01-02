@@ -12,8 +12,6 @@ import pytest
 from tinglongwu.speaker_embed import SpeakerLabeler
 from tinglongwu.speakers import SpeakerClusterer
 
-pytestmark = pytest.mark.usefixtures("short_lines_open_speakers")
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

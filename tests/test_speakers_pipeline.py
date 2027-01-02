@@ -14,9 +14,6 @@ from tinglongwu.segment import Segmenter
 from tinglongwu.sink import TextSink
 from tinglongwu.speaker_embed import SpeakerLabeler
 from pivot_fake import PivotTranslator
-import pytest
-
-pytestmark = pytest.mark.usefixtures("short_lines_open_speakers")
 
 
 class FakeASR(Recognizer):
