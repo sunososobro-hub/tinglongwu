@@ -19,7 +19,6 @@ from pathlib import Path
 from .engines import clean_output, max_tokens_for
 from .engines import load_llama as _load_llama
 from .engines import shared_llama
-from .llm_prompt import CONTEXT_LINES
 from .paths import DATA_DIR
 from .repeat import collapse_repeats
 from .translate import Translation, Translator, strip_unk, zh_convert
@@ -225,8 +224,8 @@ def chat_prompt(llm, msgs) -> tuple[str, str] | None:
 
 class HyMtTranslator(Translator):
     """Direct src -> tgt with a local Hy-MT2 GGUF; OpenCC afterwards when tgt is zh. The prompt is the card's
-    single-message template (no context lines); `history` keeps the previous CONTEXT_LINES (source, translation)
-    pairs of the current language pair only to pick glossary entries, like the other LLM engines (#535)."""
+    single-message template. Nothing is remembered between lines: the glossary terms come from the current line only
+    (#2405), and a previous sentence is used only when the caller passes it as `context`."""
 
     def __init__(self, models_dir: Path, zh_variant: str = "tw", device: str = "cpu", loader=None,
                  size: str = "1.8b"):
@@ -236,8 +235,7 @@ class HyMtTranslator(Translator):
         self.path = require(hymt_path(models_dir, size), f"Hy-MT2 {size.upper()} translation model", setup_flag(size))
         self._loader = loader or _load_llama
         self.llm = None
-        self.history: deque = deque(maxlen=CONTEXT_LINES)
-        self._pair: tuple[str, str] | None = None
+        self.history: deque = deque()  # always empty (#2405); callers save / clear it on every engine alike
         self.glossary = None  # tinglongwu.glossary.Glossary (set by the CLI): `~` fixes on the zh output (#174)
         self._zh_words: dict[str, str] = {}
         self.on_partial = None  # #1771: callback(text) for a finished line's translation so far (see streaming())
@@ -248,23 +246,15 @@ class HyMtTranslator(Translator):
             self._zh_words[w] = zh_convert(w, self.zh_variant)
         return self._zh_words[w]
 
-    def _terms(self, text: str, tgt: str, context=(), src: str = "") -> list[tuple[str, str]]:
-        """Glossary entries occurring in the sentence or the previous `context` source lines, as (source, zh
-        translation); for zh output, and (#2072) for a zh source into any target, whose table cells are already in
-        the target language (zh->en 再重現一次 -> "reproduce"). They enter the prompt through build_prompt's
-        terminology form. Other pairs (ru->en, ...) stay without the term lines."""
+    def _terms(self, text: str, tgt: str, src: str = "") -> list[tuple[str, str]]:
+        """Glossary entries occurring in this line, never in an earlier one (#2405: those pulled the earlier line's
+        content into the translation), as (spelling said, translation); for zh output, and (#2072) for a zh source
+        into any target, whose table cells are already in the target language (zh->en 再重現一次 -> "reproduce").
+        They enter the prompt through build_prompt's terminology form. Other pairs (ru->en, ...) stay without the
+        term lines."""
         if not self.glossary or (tgt != "zh" and src != "zh"):
             return []
-        out = []
-        seen = " ".join((text, *context))
-        for e in self.glossary.relevant(text, *context):
-            if e.target and tgt != "zh":  # the variant actually said, so the model sees the words it must translate
-                out.append((next((s for s in e.sources if s in seen), e.main), e.target))
-            elif e.target:
-                out.append((e.main, self._zh_word(e.target)))
-            elif e.main.isascii():  # plain hint term (#1328): Latin-script ones are kept as written; others never forced into zh
-                out.append((e.main, e.main))
-        return out
+        return self.glossary.prompt_terms(text, self._zh_word if tgt == "zh" else lambda w: w)
 
     def _load(self):
         if self.llm is None:
@@ -278,7 +268,7 @@ class HyMtTranslator(Translator):
 
     def translate(self, text: str, src: str, tgt: str, draft: bool = False, context: str | None = None,
                   prefix: str | None = None) -> Translation:
-        """`draft` (streaming partials): uses the context but never adds to it. `context`: previous source sentence
+        """`draft`: a streaming partial. `context`: previous source sentence
         put into the prompt (card's contextual form); the #1258 eval and live --mt-context (#1750) pass it.
         `prefix` (#2127, drafts only): raw target text forced as the start of the answer, so only the tail is
         generated; the result's `raw` is the model's answer (prefix included) before post-processing."""
@@ -286,14 +276,7 @@ class HyMtTranslator(Translator):
             return Translation(None, text)
         text = collapse_repeats(text)
         self._load()
-        if self._pair != (src, tgt):
-            ctx = []
-            if not draft:
-                self.history.clear()
-                self._pair = (src, tgt)
-        else:
-            ctx = [a for a, _ in self.history]
-        msgs = [{"role": "user", "content": build_prompt(text, src, tgt, self._terms(text, tgt, ctx, src), context,
+        msgs = [{"role": "user", "content": build_prompt(text, src, tgt, self._terms(text, tgt, src), context,
                                                             self.speaker_gender)}]
         cb = None if draft else self.on_partial
         content = self._continue(msgs, prefix, max_tokens_for(text)) if draft and prefix else None
@@ -312,7 +295,6 @@ class HyMtTranslator(Translator):
                 out = self.glossary.fix_output(out, text, convert=self._zh_word)
             out = zh_script_guard(text, out)
         if not draft:
-            self.history.append((text.strip(), out))
             return Translation(None, out)
         return Translation(None, out, raw=raw)
 
