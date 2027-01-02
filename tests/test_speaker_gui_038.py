@@ -9,6 +9,9 @@ from tinglongwu import speaker_embed
 from tinglongwu.gui import core
 from tinglongwu.sink import Result
 from tinglongwu.speakers import SpeakerBook
+import pytest
+
+pytestmark = pytest.mark.usefixtures("short_lines_open_speakers")
 
 
 def _wait(cond, secs=3.0):

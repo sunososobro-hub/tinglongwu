@@ -21,9 +21,11 @@ LABEL_PREFIX = "說話者"
 SHORT_SECONDS = 2.0
 SHORT_THRESHOLD = 0.4
 MERGE_THRESHOLD = 0.65
-# #2409: off until the sweep on the #2408 sessions picks values.
-NEW_SECONDS = 0.0
-FOLD_THRESHOLD = None
+# #2409, from the sweep on the #2408 sessions (eval-diarization run 53300595146). GUESS_FLOOR: guesses below this
+# cosine were right a few % of the time, at or above it 56-81%.
+NEW_SECONDS = 5.0
+FOLD_THRESHOLD = 0.6
+GUESS_FLOOR = 0.25
 SOLID_LINES = 3
 FOLD_AFTER = 5
 GUESS_MARK = "?"  # #2409: "<label>?" = probably that speaker; the line joined no cluster
@@ -60,8 +62,8 @@ class SpeakerClusterer:
                   into the older one; later lines of either get the older label (merged maps old label -> kept one).
     #2409 (labels that stay on one line):
     new_seconds:  a line shorter than this that matches nobody opens no new speaker: it gets the nearest one marked
-                  as a guess ("<label>?") and changes no cluster (the first speaker of a session is still opened).
-                  0 = off.
+                  as a guess ("<label>?"), or "?" when even that one is below GUESS_FLOOR, and changes no cluster
+                  (the first speaker of a session is still opened). 0 = off.
     fold_threshold / solid_lines / fold_after: a cluster with fewer than solid_lines lines that got no line for
                   fold_after lines is compared again and folded into the most similar cluster that has at least
                   solid_lines lines, if their cosine is >= fold_threshold. None = off.
@@ -69,14 +71,14 @@ class SpeakerClusterer:
 
     def __init__(self, threshold: float = 0.6, min_seconds: float = 1.0, short_seconds: float = SHORT_SECONDS,
                  short_threshold: float = SHORT_THRESHOLD, merge_threshold: float = MERGE_THRESHOLD,
-                 new_seconds: float = NEW_SECONDS, fold_threshold: float | None = FOLD_THRESHOLD,
+                 new_seconds: float | None = None, fold_threshold: float | None = FOLD_THRESHOLD,
                  solid_lines: int = SOLID_LINES, fold_after: int = FOLD_AFTER):
         self.threshold = threshold
         self.min_seconds = min_seconds
         self.short_seconds = short_seconds
         self.short_threshold = min(short_threshold, threshold)
         self.merge_threshold = merge_threshold
-        self.new_seconds = new_seconds
+        self.new_seconds = NEW_SECONDS if new_seconds is None else new_seconds
         self.fold_threshold = fold_threshold
         self.solid_lines = solid_lines
         self.fold_after = fold_after
@@ -155,6 +157,8 @@ class SpeakerClusterer:
         while best in self._into:  # a fold may have moved the guessed cluster
             best = self._into[best]
         self._last = self._label(best) + (GUESS_MARK if guess else "")
+        if guess and best_sim < GUESS_FLOOR:
+            self._last = UNKNOWN
         return self._last
 
     def _fold_small(self, current: int) -> None:

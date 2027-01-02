@@ -10,6 +10,8 @@ import pytest
 from tinglongwu.segment import Segmenter
 from tinglongwu.speakers import SpeakerClusterer
 
+pytestmark = pytest.mark.usefixtures("short_lines_open_speakers")
+
 ROOT = Path(__file__).resolve().parents[1]
 SR = 16000
 

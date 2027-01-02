@@ -2,7 +2,7 @@
 import math
 
 from tinglongwu.gui.core import SpeakerColors, speaker_initial, speaker_text
-from tinglongwu.speakers import SpeakerBook, SpeakerClusterer
+from tinglongwu.speakers import UNKNOWN, SpeakerBook, SpeakerClusterer
 
 LONG, SHORT = 5.0, 1.5
 
@@ -18,8 +18,9 @@ def test_short_line_that_matches_nobody_is_a_marked_guess():
     c = SpeakerClusterer(new_seconds=2.0)
     assert c.assign([1, 0, 0], SHORT) == "說話者1"  # the first speaker of a session is still opened
     before = list(c._sums[0])
-    assert c.assign([0, 1, 0], SHORT) == "說話者1?"
+    assert c.assign(_at(0.3), SHORT) == "說話者1?"
     assert c.assign([0, 1, 0], 0.5) == "說話者1?"  # an unembedded line repeats the previous answer
+    assert c.assign([0, 1, 0], SHORT) == UNKNOWN  # too far from everyone to guess
     assert (c.count, c._sums[0]) == (1, before)  # the guess changes no cluster
     assert c.assign([0, 1, 0], LONG) == "說話者2"
 

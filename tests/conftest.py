@@ -304,3 +304,11 @@ def _fresh_echo_guard():  # #1070: the process-wide listen echo guard must not l
 
     shared()._items.clear()
     yield
+
+
+@pytest.fixture
+def short_lines_open_speakers(monkeypatch):
+    """For tests of something else that build speakers from 2-3 s lines (#2409: the default needs 5 s)."""
+    from tinglongwu import speakers
+
+    monkeypatch.setattr(speakers, "NEW_SECONDS", 0.0)
