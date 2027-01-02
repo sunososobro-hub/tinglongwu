@@ -33,6 +33,9 @@ class Transcript:
     lang: str
     no_speech: float = 0.0  # Whisper no_speech_prob (max over kept pieces); feeds the hallucination filter
     avg_logprob: float = 0.0  # Whisper avg_logprob (mean over kept pieces; 0.0 = unknown); speak-side gate (#249)
+    # #2413: mean token log-probability of a recognizer that is not Whisper (None = none); kept apart from avg_logprob,
+    # whose limits in the gates were measured on Whisper
+    token_logprob: float | None = None
 
 
 def _logprob(segs) -> float:
@@ -152,6 +155,8 @@ def make_prompt(prev: str, max_chars: int = PROMPT_MAX_CHARS) -> str | None:
 
 
 class Recognizer(ABC):
+    asr_name = ""  # #2413: "<engine>/<model>" written next to the line's confidence; "" = unknown
+
     @abstractmethod
     def transcribe(self, audio: np.ndarray) -> Transcript | None:
         """float32 mono 16 kHz -> Transcript, or None if no speech."""
@@ -222,6 +227,7 @@ class FasterWhisperRecognizer(Recognizer):
                  threads: int | None = None):
         threads_arg = threads
         self._beam_arg, self._threads_arg = beam, threads_arg
+        self.asr_name = f"faster-whisper/{size}"
         path = require(models_dir / f"whisper-{size}", f"Whisper model '{size}'",
                        f"--whisper {size}")
         from faster_whisper import WhisperModel

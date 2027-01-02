@@ -205,6 +205,7 @@ class WhisperCppVulkanRecognizer(Recognizer):
         self.lang = None if lang == "auto" else lang
         self.auto = lang == "auto"
         self.size = size
+        self.asr_name = f"whisper.cpp/{size}"  # #2413
         self.glossary = glossary
         self.candidates = tuple(candidates) if (candidates and lang == "auto") else None
         self.lang_file = lang_file if self.candidates else None

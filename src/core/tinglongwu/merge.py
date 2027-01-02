@@ -117,6 +117,8 @@ class Unit:
     # #1395: set when this unit is the previous line plus a late fragment: the text of the line it replaces
     replaces: str | None = None
     part: str = ""  # #1395: the late fragment alone (what to show when the caller cannot replace the line)
+    # #2413: (tag, characters) of every segment with text in this unit, oldest first (with `replaces`: the fragment's)
+    parts: tuple = ()
 
 
 def _tail_join(prev: str, frag: str) -> str:
@@ -129,6 +131,15 @@ def _tail_join(prev: str, frag: str) -> str:
         if w != "I" and w[:1].isupper() and not w[1:2].isupper():  # #1562: one-letter "И" / "A" too
             frag = frag[:1].lower() + frag[1:]
     return _join(p, frag)
+
+
+def _skip(buf: str, at: int, text: str) -> int:
+    """#2413: offset in `buf` just after `text`, which starts at or after `at` and may differ from it in spaces only."""
+    left = sum(not c.isspace() for c in text)
+    while left and at < len(buf):
+        left -= not buf[at].isspace()
+        at += 1
+    return at
 
 
 def split_clause_early(text: str, lang: str) -> tuple[str, str]:
@@ -288,7 +299,8 @@ class SentenceMerger:
                 self._a_clause = None
             if self._amendable(u.text, u.lang, arrived, a_arrived):
                 prev = self._last[0]
-                u = Unit(_tail_join(prev, u.text), u.lang, u.forced, u.tag, u.first, replaces=prev, part=u.text)
+                u = Unit(_tail_join(prev, u.text), u.lang, u.forced, u.tag, u.first, replaces=prev, part=u.text,
+                         parts=u.parts)
             # a clause cut from the buffer ends somewhere before the newest segment's end: no audio end, so the next
             # fragment is judged on the wall clock as before #1562
             self._last = (u.text, u.lang, now, self._a_seg[1] if self._a_seg and not clause else None)
@@ -334,7 +346,11 @@ class SentenceMerger:
             rest = sents.pop()
         if self.min_words > 0:
             sents, rest = self._merge_fragments(sents, rest)
-        out += [Unit(s.strip(), lang, False, tag, self._first() if i == 0 else tag) for i, s in enumerate(sents)]
+        at = 0
+        for i, s in enumerate(sents):
+            end = _skip(self.buf, at, s)
+            out.append(Unit(s.strip(), lang, False, tag, self._first() if i == 0 else tag, parts=self._parts(at, end)))
+            at = end
         self._rebase(len(self.buf) - len(rest))
         self.buf = rest
         if not rest:
@@ -416,10 +432,11 @@ class SentenceMerger:
         """Release `head` (a clause at the start of the buffer) and keep `rest` buffered with a fresh wait."""
         # #435: the clause carries the tag of the newest segment it holds text of, not the buffer's
         tag, first = self._tag_before(len(head)), self._first()
+        parts = self._parts(0, len(self.buf) - len(rest))
         self._rebase(len(self.buf) - len(rest))
         self.buf, self.since = rest, (now if rest else None)
         self._a_since = (self._a_seg[0] if self._a_seg else None) if rest else None
-        self._a_clause = Unit(head, self.lang, True, tag, first)
+        self._a_clause = Unit(head, self.lang, True, tag, first, parts=parts)
         return self._a_clause
 
     def _first(self) -> object:
@@ -431,6 +448,16 @@ class SentenceMerger:
         tags = [t for off, t in self._marks if off < end]
         return tags[-1] if tags else self.tag
 
+    def _parts(self, start: int, end: int) -> tuple:
+        """#2413: (tag, characters) of each segment with text in buf[start:end]; spaces do not count."""
+        out = []
+        for k, (off, tag) in enumerate(self._marks):
+            stop = self._marks[k + 1][0] if k + 1 < len(self._marks) else len(self.buf)
+            n = sum(not c.isspace() for c in self.buf[max(start, off):min(end, stop)])
+            if n:
+                out.append((tag, n))
+        return tuple(out)
+
     def _rebase(self, start: int) -> None:
         """The buffer now begins at old offset `start`: shift the marks; the segment holding that offset starts at 0."""
         kept = [(off - start, t) for off, t in self._marks if off > start]
@@ -438,7 +465,8 @@ class SentenceMerger:
         self._marks = ([(0, older[-1])] if older else []) + kept
 
     def _take(self, forced: bool) -> Unit:
-        u = Unit(self.buf.strip(), self.lang, forced, self.tag, self._first())
+        u = Unit(self.buf.strip(), self.lang, forced, self.tag, self._first(),
+                 parts=self._parts(0, len(self.buf)))
         self.buf, self.since, self._a_since = "", None, None
         self._marks = []
         return u
