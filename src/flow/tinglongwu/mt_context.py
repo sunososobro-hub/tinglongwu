@@ -11,6 +11,11 @@ the model card's contextual prompt (`hymt.build_prompt(context=...)`). Rules:
   - never across a long pause: when this line starts CONTEXT_MAX_PAUSE_S or more after the previous line ended
     (audio clock), there is no context;
   - the context is only part of the prompt: it is never shown, saved or counted as part of the current line.
+#2406: with the previous line in the prompt the model sometimes writes that line's content into this line. Such a
+translation (ru -> zh only, the one pair measured) is made again without the context when it shares two Chinese
+characters in a row with the previous line's translation and the two source lines have no word in common that would
+explain it (`echoed`). Rules on the line itself (length, missing sentence end) were measured too and did worse.
+
 On by default for a Russian source (CONTEXT_DEFAULT_LANGS: the language it was measured on, #1795); `--no-mt-context`
 turns it off, `--mt-context` turns it on for every language. Numbers: docs/benchmarks.md ("Previous sentence as MT
 context, live", #1394, and the Vulkan re-measurement, #1795)."""
@@ -27,7 +32,31 @@ CONTEXT_MAX_PAUSE_S = 4.0
 # (ru polysemy wrong-sense 30.4% -> 8.7% on Vulkan, +1.8% MT time). `--mt-context` forces every language.
 CONTEXT_DEFAULT_LANGS = frozenset({"ru"})
 
+# #2406: where the echo check was measured (eval/adjacent_cases.jsonl, docs/benchmarks.md), and its size: a run of
+# 1 character is common between unrelated lines (83 of 348), runs of 3 caught 2 of the 5 leaks, runs of 2 caught 3.
+ECHO_LANGS, ECHO_TARGETS, ECHO_CHARS = frozenset({"ru"}), frozenset({"zh"}), 2
+
 _SENT = re.compile(r"[^.!?。！？…]+[.!?。！？…]*")
+_HAN = re.compile(r"[\u3400-\u9fff]+")
+_WORD = re.compile(r"[^\W\d_]{4,}")
+
+
+def _han_runs(text: str) -> set:
+    return {run[i:i + ECHO_CHARS] for run in _HAN.findall(text) for i in range(len(run) - ECHO_CHARS + 1)}
+
+
+def _share_word(a: str, b: str) -> bool:
+    """Do the two source lines have a word in common, inflection aside (a shared start of 4+ letters and at most 3
+    letters after it on both sides)?"""
+    words = [_WORD.findall(t.casefold().replace("ё", "е")) for t in (a, b)]
+    for x in words[0]:
+        for y in words[1]:
+            n = 0
+            while n < min(len(x), len(y)) and x[n] == y[n]:
+                n += 1
+            if n >= 4 and max(len(x), len(y)) - n <= 3:
+                return True
+    return False
 
 
 def last_sentence(text: str) -> str:
@@ -42,13 +71,13 @@ class LineContext:
     def __init__(self, max_pause: float = CONTEXT_MAX_PAUSE_S, langs: frozenset | None = None):
         self.max_pause = max_pause
         self.langs = langs  # None = every language; else only lines in these languages get context (#1795)
-        # who -> (lang, sentence, end on the audio clock, the entry it followed: for a #1395 replacement line)
+        # who -> (lang, sentence, end on the audio clock, the entry it followed: for a #1395 replacement line, translation)
         self._last: dict = {}
 
     def _ok(self, entry, lang: str, start: float | None) -> str | None:
         if entry is None or start is None:
             return None
-        e_lang, text, end, _prev = entry
+        e_lang, text, end = entry[:3]
         if e_lang != lang or not text or end is None or start - end >= self.max_pause:
             return None
         return text
@@ -59,17 +88,30 @@ class LineContext:
         before the one it replaces."""
         if self.langs is not None and lang not in self.langs:
             return None
+        return self._ok(self._entry(who, replaces), lang, start)
+
+    def _entry(self, who, replaces: bool):
         entry = self._last.get(who)
         if replaces:
             entry = entry[3] if entry is not None else None
-        return self._ok(entry, lang, start)
+        return entry
+
+    def echoed(self, who, lang: str, tgt: str, line: str, out: str, replaces: bool = False) -> bool:
+        """#2406: `out`, translated with the context `before` gave for `line`, repeats the previous line's translation
+        although the two source lines share no word: translate `line` again, alone."""
+        entry = self._entry(who, replaces)
+        if lang not in ECHO_LANGS or tgt not in ECHO_TARGETS or entry is None:
+            return False
+        return bool(_han_runs(out) & _han_runs(entry[4])) and not _share_word(entry[1], line)
 
     def after(self, who, lang: str, text: str, end: float | None, finished: bool = True,
-              replaces: bool = False) -> None:
-        """Record the line just handled (translated, skipped or shown as is). An unfinished (forced) line clears it."""
+              replaces: bool = False, translation: str = "") -> None:
+        """Record the line just handled (translated, skipped or shown as is). An unfinished (forced) line clears it.
+        translation (#2406): what was written for it; "" when it was not translated."""
         entry = self._last.get(who)
         prev = (entry[3] if entry is not None else None) if replaces else entry
         if not finished or not text.strip():
             self._last.pop(who, None)
             return
-        self._last[who] = (lang, last_sentence(text), end, prev[:3] + (None,) if prev is not None else None)
+        older = prev[:3] + (None, prev[4]) if prev is not None else None
+        self._last[who] = (lang, last_sentence(text), end, older, translation or "")

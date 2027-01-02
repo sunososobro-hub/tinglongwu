@@ -64,12 +64,13 @@ def test_each_variant_puts_only_its_own_earlier_content_in_the_prompt(engine):
     tr.glossary = small_glossary("ru", "zh")
     seen, own = {}, {**CASE, "src": "Ветка тоже, я так понял, что..."}
     for v in adjacent.VARIANTS:
+        n = len(llm.prompts)
         adjacent.play(tr, CASE, v)
-        p = llm.prompts[-1]
-        assert CASE["src"] in p
-        seen[v] = (CASE["earlier"][1] in p, "ветка 翻译成 分支" in p)
-    assert seen == {"previous": (True, False), "neither": (False, False)}  # #2405: never an earlier line's term
-    assert len(llm.prompts) == 3 * len(adjacent.VARIANTS)  # the earlier lines are translated too, like live
+        seen[v] = [(CASE["earlier"][1] in p, "ветка 翻译成 分支" in p) for p in llm.prompts[n:] if CASE["src"] in p]
+    assert seen == {"previous": [(True, False)], "neither": [(False, False)],  # #2405: never an earlier line's term
+                    "checked": [(True, False), (False, False)]}  # #2406: the echo is translated again, alone
+    # the earlier lines are translated too, like live; in "checked" the second of them echoes the first once
+    assert len(llm.prompts) == 3 * len(adjacent.VARIANTS) + 2
     for v in adjacent.VARIANTS:  # control: the same term is listed when the line under test has it
         adjacent.play(tr, own, v)
         assert "ветка 翻译成 分支" in llm.prompts[-1]
@@ -77,9 +78,9 @@ def test_each_variant_puts_only_its_own_earlier_content_in_the_prompt(engine):
 
 def test_run_counts_leaks_and_times_only_the_line_under_test(engine):
     tr, _ = engine
-    ticks = iter(t for i in range(12) for t in (100.0 * i, 100.0 * i + (i % 3 + 1)))  # calls of 1, 2, 3 s
+    ticks = iter(t for i in range(18) for t in (100.0 * i, 100.0 * i + (i % 3 + 1)))  # calls of 1, 2, 3 s
     rep = adjacent.run([CASE], tr, small_glossary, clock=lambda: next(ticks))
-    assert {v: t["leaks"] for v, t in rep["variants"].items()} == {"previous": 1, "neither": 0}
+    assert {v: t["leaks"] for v, t in rep["variants"].items()} == {"previous": 1, "checked": 0, "neither": 0}
     assert rep["variants"]["previous"]["leak_pct"] == 100.0
     assert all(t["median_s"] == 3.0 for t in rep["variants"].values())
     assert rep["cases"][0]["variants"]["previous"]["leak"] == ["釋出", "順利"]  # not 分支, the earlier line's term

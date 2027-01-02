@@ -341,7 +341,9 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
             partial_sink(r)
 
     def emit(unit_text: str, lang: str, ep, queued: float, who: str | None = None, replaces: str | None = None,
-             context: str | None = None, score: Score = NO_SCORE) -> None:
+             context: str | None = None, score: Score = NO_SCORE, echoed=None) -> str | None:
+        """Translate and write one line; returns the translation when MT ran. echoed (#2406): called with (tgt,
+        translation made with `context`); True = translate the line again without it."""
         tgt = route(lang) if route is not None else tgt0
         mt = live(translator)  # #1357: None while a PendingTranslator's model is still downloading
         if mt is None:  # transcript-only (or MT not ready yet: this line goes out as source text)
@@ -365,6 +367,9 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
             try:
                 tr = translate_checked(mt, unit_text, lang, tgt, context=context) if context else \
                     translate_checked(mt, unit_text, lang, tgt)
+                if context and echoed is not None and tr is not None and echoed(tgt, tr.text):
+                    say("latency: mt context echoed, line translated alone")
+                    tr = translate_checked(mt, unit_text, lang, tgt) or tr
             except ModelNotFound as e:  # a language turned up whose model is not installed: say so, keep running
                 if (lang, tgt) not in missing:
                     missing.add((lang, tgt))
@@ -376,6 +381,7 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
             steps = step_times(mt)
         say(f"latency: mt {dt * 1000:.0f} ms{steps} (waited {(t0 - queued) * 1000:.0f} ms in queue)")
         write(Result(lang, unit_text, tr.pivot, tr.text, tgt, speaker=who, replaces=replaces, score=score), ep)
+        return tr.text
 
     missing: set = set()  # (src, tgt) pairs already reported as not installed
     mtq: queue.Queue = queue.Queue()  # units waiting for MT + output; unbounded (short text)
@@ -442,6 +448,7 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                 if draft is not None:
                     draft.last_first_draft = None  # #511: final_written() fills it while emit() writes the line
                 skip = stale(item)
+                written = None  # #2406: this line's translation, for the next line's echo check
                 if skip:  # #1369: catch up; the source text stays in the transcript
                     tgt = route(item[1]) if route is not None else tgt0
                     write(Result(item[1], item[0], None, _msg("mt_skipped"), tgt, speaker=item[8], replaces=item[10],
@@ -450,15 +457,17 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                     if on_catchup is not None:
                         on_catchup(skipped[0])
                 else:
-                    ctx = None
+                    ctx = echo = None
                     if line_ctx is not None:
                         ctx = line_ctx.before(item[8], item[1], item[11][0], replaces=item[10] is not None)
                         if ctx:
                             say(f"latency: mt context {len(ctx)} chars")
-                    emit(*item[:4], who=item[8], replaces=item[10], context=ctx, score=item[12])
+                            echo = (lambda tgt, out, it=item:  # noqa: E731
+                                    line_ctx.echoed(it[8], it[1], tgt, it[0], out, replaces=it[10] is not None))
+                    written = emit(*item[:4], who=item[8], replaces=item[10], context=ctx, score=item[12], echoed=echo)
                 if line_ctx is not None:  # a skipped line is still the previous line of the stream
                     line_ctx.after(item[8], item[1], item[0], item[11][1], finished=not item[11][2],
-                                   replaces=item[10] is not None)
+                                   replaces=item[10] is not None, translation=written or "")
                 if on_record is not None and item[6] is not None:
                     t_shown = time.monotonic()
                     rec = _record(item, t_shown)
