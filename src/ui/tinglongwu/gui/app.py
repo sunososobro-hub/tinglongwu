@@ -2669,6 +2669,9 @@ class App(GpuOfferMixin, UpdateMixin, ListenLangsMixin):
         in this session (SpeakerBook) and goes into the saved transcript (#2212). An empty name goes back to "Speaker N"."""
         from tkinter import simpledialog
 
+        from ..speakers import split_guess
+
+        raw = split_guess(raw)[0]  # #2409: a name typed on a "N?" line is speaker N's
         cur = speaker_text(self.spk_book, raw, lambda n: t("gui_speaker", n=n)) or raw
         name = simpledialog.askstring(t("gui_chat_other"), t("gui_speaker_rename", name=cur), initialvalue=cur,
                                       parent=self.root)

@@ -146,14 +146,14 @@ def strip_silent_hint(text: str) -> str:
 def speaker_text(book, label, fmt):
     """0.3.8: what a 對方 bubble's label shows: the user's name for that speaker, else "Speaker N" (fmt(n) in the UI
     language). None = no label. `book` is the session's speakers.SpeakerBook."""
-    from ..speakers import LABEL_PREFIX
+    from ..speakers import LABEL_PREFIX, split_guess
 
-    shown = book.display(label) if label else None
+    shown, mark = split_guess(book.display(label) if label else None)  # #2409: "Speaker 2?" = only a guess
     if not shown:
         return None
     if shown.startswith(LABEL_PREFIX) and shown[len(LABEL_PREFIX):].isdigit():
-        return fmt(int(shown[len(LABEL_PREFIX):]))
-    return shown
+        return fmt(int(shown[len(LABEL_PREFIX):])) + mark
+    return shown + mark
 
 
 PENDING_MARK = " …"  # #1532: a heard line whose translation is still running: dim source text + this mark

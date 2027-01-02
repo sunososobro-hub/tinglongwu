@@ -1,7 +1,8 @@
 """#2409: labels that stay on one line. Synthetic unit vectors only."""
 import math
 
-from tinglongwu.speakers import UNKNOWN, SpeakerBook, SpeakerClusterer
+from tinglongwu.gui.core import SpeakerColors, speaker_initial, speaker_text
+from tinglongwu.speakers import SpeakerBook, SpeakerClusterer
 
 LONG, SHORT = 5.0, 1.5
 
@@ -13,13 +14,26 @@ def _at(cos: float, axis: int = 1) -> list[float]:
     return v
 
 
-def test_short_line_that_matches_nobody_opens_no_speaker():
+def test_short_line_that_matches_nobody_is_a_marked_guess():
     c = SpeakerClusterer(new_seconds=2.0)
     assert c.assign([1, 0, 0], SHORT) == "說話者1"  # the first speaker of a session is still opened
-    assert c.assign([0, 1, 0], SHORT) == UNKNOWN
-    assert c.assign([0, 1, 0], 0.5) == UNKNOWN  # an unembedded line repeats the previous answer
-    assert c.count == 1
+    before = list(c._sums[0])
+    assert c.assign([0, 1, 0], SHORT) == "說話者1?"
+    assert c.assign([0, 1, 0], 0.5) == "說話者1?"  # an unembedded line repeats the previous answer
+    assert (c.count, c._sums[0]) == (1, before)  # the guess changes no cluster
     assert c.assign([0, 1, 0], LONG) == "說話者2"
+
+
+def test_guess_follows_its_speaker_through_names_merges_and_colours():
+    b, colors = SpeakerBook(), SpeakerColors()
+    b.rename("說話者2?", "Alice")  # typed on a guessed line
+    assert (b.display("說話者2"), b.display("說話者2?")) == ("Alice", "Alice?")
+    b.merge("說話者2", "說話者1", auto=True)
+    assert b.resolve("說話者2?") == "說話者1?"
+    assert speaker_text(b, "說話者2?", "Speaker {}".format) == "Alice?"
+    assert speaker_text(b, "說話者3?", "Speaker {}".format) == "Speaker 3?"
+    assert speaker_initial(b, "說話者3?") == "3"
+    assert colors.color("說話者3?") == colors.color("說話者3")
 
 
 def test_idle_one_line_cluster_is_folded_into_the_solid_one():

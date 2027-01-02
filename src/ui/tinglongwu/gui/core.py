@@ -1453,6 +1453,9 @@ class SpeakerColors:
         self._idx: dict[str, int] = {}
 
     def color(self, raw: str) -> str:
+        from ..speakers import split_guess
+
+        raw = split_guess(raw)[0]  # #2409: a guess has its speaker's colour
         if raw not in self._idx:
             self._idx[raw] = len(self._idx)
         return self.palette[self._idx[raw] % len(self.palette)]
@@ -1471,9 +1474,9 @@ def speaker_prefix(book, colors, raw, fmt):
 
 def speaker_initial(book, raw: str) -> str:
     """The avatar text: the speaker number for the default "Speaker N" label, else the first character of the name."""
-    from ..speakers import LABEL_PREFIX
+    from ..speakers import LABEL_PREFIX, split_guess
 
-    shown = book.display(raw) if raw else None
+    shown = split_guess(book.display(raw) if raw else None)[0]  # #2409: the avatar of "N?" is N's
     if not shown:
         return ""
     if shown.startswith(LABEL_PREFIX) and shown[len(LABEL_PREFIX):].isdigit():
