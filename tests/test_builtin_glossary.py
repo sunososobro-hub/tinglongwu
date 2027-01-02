@@ -42,10 +42,7 @@ def test_prompt_has_terms_only_on_hit(tmp_path):
     tr.translate("The daemon crashed after the merge.", "en", "zh")
     p, _ = llm.calls[-1]
     assert "daemon 翻译成 常駐程式" in p and "merge 翻译成 合併" in p
-    tr.translate("Hello there my friend.", "en", "zh")  # #535: the previous 2 lines also count
-    assert "daemon 翻译成 常駐程式" in llm.calls[-1][0]
-    tr.translate("Nice weather today.", "en", "zh")
-    tr.translate("See you soon.", "en", "zh")
+    tr.translate("See you soon.", "en", "zh")  # #2405: an earlier line's terms are not listed
     assert llm.calls[-1][0] == build_prompt("See you soon.", "en", "zh")
     tr.glossary = None
     tr.translate("The daemon crashed.", "en", "zh")
