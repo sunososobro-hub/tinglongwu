@@ -77,7 +77,7 @@ class SpeakerClusterer:
     def __init__(self, threshold: float = 0.6, min_seconds: float = 1.0, short_seconds: float = SHORT_SECONDS,
                  short_threshold: float = SHORT_THRESHOLD, merge_threshold: float = MERGE_THRESHOLD,
                  new_seconds: float = NEW_SECONDS, fold_threshold: float | None = FOLD_THRESHOLD,
-                 solid_lines: int = SOLID_LINES, fold_after: int = FOLD_AFTER, reguess: bool = False):
+                 solid_lines: int = SOLID_LINES, fold_after: int = FOLD_AFTER, reguess: bool = False, confirm: float = 0.0):
         self.threshold = threshold
         self.min_seconds = min_seconds
         self.short_seconds = short_seconds
@@ -88,6 +88,7 @@ class SpeakerClusterer:
         self.solid_lines = solid_lines
         self.fold_after = fold_after
         self.reguess = reguess
+        self.confirm = confirm
         self._pending: list[list] = []  # [unit embedding, need, label shown, on_late callbacks], oldest first
         self._open: list | None = None  # the pending line whose answer shorter lines are repeating
         self._n: dict[int, int] = {}  # #2409: lines per live cluster
@@ -121,7 +122,7 @@ class SpeakerClusterer:
         for line in list(self._pending):
             unit, need, shown, callbacks = line
             sim, i = max(((cosine(unit, s), i) for i, s in live), default=(-2.0, -1))
-            if sim >= need:
+            if sim >= max(need, self.confirm):
                 new = self._label(i)
                 self._pending.remove(line)
             elif self.reguess and sim >= GUESS_FLOOR:
