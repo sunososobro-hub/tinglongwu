@@ -74,6 +74,10 @@ M_ASK_KOKORO='英語の音声（Kokoro、約 120 MB）がインストールさ�
 M_VOSK_LICENSE='ロシア語音声モデルのライセンスは配布元で明記されていません。自己責任でダウンロードしてください'
 M_ASK_VOSK='ロシア語の音声モデルを今ダウンロードしますか（任意）？ [y/N] '
 M_ASK_PIPER_RU='Piper のロシア語音声を今ダウンロードしますか（CC0・推奨）？ [y/N] '
+# #2418 Linux menu: GigaAM for a Russian source
+M_OPT_RU_ASR='  R) ロシア語を強化、聞き間違いが減ります：%s （R で切り替え）'
+M_ASK_RU_ASR='ロシア語の強化には約 %s MB のダウンロードが必要です。ネット接続はこの一回だけです。今ダウンロードしますか？ [y/N] '
+M_RU_ASR_KEEP='変更はありません：ロシア語はこれまでどおり認識します（Whisper）。'
 M_VOSK_OPTIN='ロシア語の音声モデルは未インストールです（任意・オプトイン）：ロシア語は字幕のみになります。後で有効にするには：tlwu-setup --vosk-tts-ru'
 M_UPD_PKG_ASK='依存関係が変わりました。今すぐ "python -m pip install -e ." を実行しますか？ [y/N] '
 M_OFFLINE_BANNER='[オフラインモード] TLWU_OFFLINE=1：更新もダウンロードも行いません。'
