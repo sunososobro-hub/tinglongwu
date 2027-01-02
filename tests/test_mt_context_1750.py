@@ -204,3 +204,58 @@ def test_true_forces_every_language_and_false_turns_off():
     assert [c[2] for c in calls] == [None, en[0][0]]
     calls, _ = _run(LINES, mt_context=False)
     assert [c[2] for c in calls] == [None, None]
+
+
+# ---- #2406: a translation that repeats the previous line is made again without the context ----
+class _Echo(_Ctx):
+    """Writes the previous line's words into any line that got it as context."""
+
+    def __init__(self, own):
+        super().__init__()
+        self.own = own  # source line -> its translation alone
+
+    def translate(self, text, src, tgt, draft=False, context=None):
+        self.calls.append((text, src, context))
+        return Translation(None, self.own[text] + (self.own[context] if context else ""))
+
+
+def _echo_run(first, second, lang="ru", tgt="zh", translations=("番茄已經種了。", "誰拿走了？")):
+    tr, got = _Echo(dict(zip((first, second), translations))), _Collect()
+    items = [(first, lang), (second, lang)]
+    run(_Src(len(items)), Segmenter(chunk=1.0, use_vad=False), _ASR(items), tr, got, tgt=tgt, audio_clock=True,
+        mt_context=True)
+    return [c[2] for c in tr.calls], [r.target for r in got.rows]
+
+
+def test_echo_of_the_previous_line_is_translated_alone():
+    first, second = "Помидоры уже посадили.", "Кто взял мой степлер?"
+    contexts, written = _echo_run(first, second)
+    assert contexts == [None, first, None]
+    assert written == ["番茄已經種了。", "誰拿走了？"]
+
+
+def test_shared_source_word_explains_the_overlap():
+    first, second = "Для этой функции нужен ключ API.", "Где лежит ключ?"
+    contexts, written = _echo_run(first, second, translations=("此功能需要金鑰。", "金鑰放在哪裡？"))
+    assert contexts == [None, first] and written[-1] == "金鑰放在哪裡？此功能需要金鑰。"
+
+
+def test_echo_check_only_where_it_was_measured():
+    first, second = "The tomatoes are planted.", "Who took my stapler?"
+    assert _echo_run(first, second, lang="en")[0] == [None, first]  # forced context, unmeasured language
+    ctx = LineContext()
+    ctx.after(None, "ru", "Помидоры уже посадили.", 1.0, translation="番茄已經種了。")
+    assert ctx.echoed(None, "ru", "zh", "Кто взял мой степлер?", "誰拿了我的番茄呢？")
+    assert not ctx.echoed(None, "ru", "en", "Кто взял мой степлер?", "番茄")  # another target
+    assert not ctx.echoed(None, "ru", "zh", "Кто взял мой степлер?", "誰拿了番外篇？")  # one character in common
+    assert not ctx.echoed("B", "ru", "zh", "Кто взял мой степлер?", "番茄")  # another speaker: no previous line
+
+
+def test_echo_check_of_a_replaced_line_looks_at_the_line_before_it():
+    ctx = LineContext()
+    ctx.after(None, "ru", "Помидоры уже посадили.", 1.0, translation="番茄已經種了。")
+    ctx.after(None, "ru", "Кто взял мой", 2.0, translation="誰拿了")
+    assert ctx.echoed(None, "ru", "zh", "Кто взял мой степлер?", "番茄", replaces=True)
+    ctx.after(None, "ru", "Кто взял мой степлер?", 2.5, replaces=True, translation="誰拿走了訂書機？")
+    assert not ctx.echoed(None, "ru", "zh", "Где он теперь?", "番茄")
+    assert ctx.echoed(None, "ru", "zh", "Где он теперь?", "訂書機呢？")

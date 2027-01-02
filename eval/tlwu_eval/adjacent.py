@@ -6,7 +6,9 @@ lines are translated first and a `LineContext` chooses the previous-line context
 `tlwu --builtin-glossary`. The translator remembers nothing between lines and lists glossary terms of the current
 line only (#2405), so a term of an earlier line cannot reach the prompt; the one piece of earlier content the product
 can add is the previous source line. Variants:
-  previous  the previous source line is in the prompt (today's live behaviour for ru)
+  previous  the previous source line is in the prompt, with no check of the result
+  checked   as previous, then the line is translated again alone when the result repeats the previous line's
+            translation (#2406, LineContext.echoed): what a live session writes for ru
   neither   no earlier content at all. Its leak rate is the false-positive rate of the `leak` lists
 Case kinds: short, unfinished (cut off mid-sentence), topic (a finished line about something else), asr_error
 (words split or misheard by the recognizer; `ref` translates what was said).
@@ -24,7 +26,7 @@ from argparse import Namespace
 from . import scoring
 
 KINDS = ("short", "unfinished", "topic", "asr_error")
-VARIANTS = {"previous": True, "neither": False}  # name -> is the previous source line passed as context
+VARIANTS = {"previous": True, "checked": True, "neither": False}  # name -> is the previous source line passed
 LINE_S, PAUSE_S = 2.0, 1.0  # made-up audio clock: an ordinary sentence gap, well below CONTEXT_MAX_PAUSE_S
 _END = ".!?…"
 
@@ -92,10 +94,12 @@ def play(tr, case: dict, variant: str, clock=time.perf_counter) -> tuple[str, fl
         before = ctx.before(None, src, start) if ctx is not None else None
         t0 = clock()
         got = translate_checked(tr, line, src, tgt, context=before)
+        if variant == "checked" and before and got is not None and ctx.echoed(None, src, tgt, line, got.text):
+            got = translate_checked(tr, line, src, tgt, context=None) or got
         secs = clock() - t0
         out = got.text if got is not None else ""
         if ctx is not None:
-            ctx.after(None, src, line, start + LINE_S)
+            ctx.after(None, src, line, start + LINE_S, translation=got.text if got is not None else "")
         start += LINE_S + PAUSE_S
     return out.strip(), secs
 
