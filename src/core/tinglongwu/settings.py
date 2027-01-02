@@ -25,6 +25,7 @@ DEFAULTS = {
     "gpu_pack_auto_off": False,  # #1736: the user cancelled the automatic GPU pack download (gpu_offer.AUTO_OFF_KEY)
     "vulkan_offer_never_ask": False,  # #1775: "Don't ask again" on the Vulkan pack banner (vulkan_offer.DISMISS_KEY)
     "tour_seen": False,  # #314: the first-launch "3 steps" overlay was closed with "Got it"
+    "listen_asked": False,  # #2424: the first-run "which languages do you want to understand?" was answered or skipped
     "usage_asked": False,  # #680: the one-time "what do you mainly use it for?" question was answered or skipped
     "usage_use": "",  # #680: the answer (one of USAGE_CHOICES, "" = none); local only, never sent anywhere
     "scene": "video",  # 0.3.8: the 情境 row: "meeting" (listen + speak) or "video" (listen only); last choice kept
@@ -104,6 +105,8 @@ def load_settings(path=None, gpu=_gpu_usable) -> dict:
     except Exception:  # noqa: BLE001 - missing/corrupt file: just use defaults
         _diag.swallowed(__name__)
         pass
+    if not fresh and "listen_asked" not in data:
+        out["listen_asked"] = True  # #2424: settings from before the question: an existing user is not asked
     out["font_size"] = clamp_font(out["font_size"])
     if out["quality"] not in QUALITIES:
         out["quality"] = DEFAULTS["quality"]

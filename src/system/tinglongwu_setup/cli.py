@@ -226,13 +226,14 @@ def main(argv=None) -> int:
         _pip("install", "-r", str(ROOT / "requirements/requirements-gpu.txt"))
     if a.ask_lang:
         langs = ""
-        if not (os.environ.get("TLWU_PACKS") or os.environ.get("TLWU_YES") == "1"):
+        unattended = bool(os.environ.get("TLWU_PACKS") or os.environ.get("TLWU_YES") == "1")
+        if not unattended:
             langs = packs.saved_langs(mdir)  # #1673: an update run never re-asks
             if langs:
                 print(msg.t("setup_langs_prev", langs=langs))
         if not langs:
             langs = packs.choose_langs()
-            packs.save_langs(mdir, langs)
+            packs.save_langs(mdir, langs, keep_listen=unattended)
         print(msg.t("setup_langs_pack", langs=langs, mb=packs.total_size_mb(langs)))
         rest = [*rest, "--packs", langs]
     if rest or not (a.deps or a.bundle or a.gpu):
