@@ -14,7 +14,7 @@ def esc(s):
 def emit(title, lines):
     chunk, n = [], 0
     for line in lines + [None]:
-        if chunk and (line is None or sum(len(x) + 1 for x in chunk) + len(line) > 3500):
+        if chunk and (line is None or len("\n".join(chunk + [line]).encode()) > 3400):
             print(f"::notice title={title}-{n}::" + esc("\n".join(chunk)))
             chunk, n = [], n + 1
         if line is not None:
@@ -40,5 +40,5 @@ for c in adjacent.load_cases("eval/adjacent_cases.jsonl"):
         translate_checked(tr, key[0], src, tgt, context=None)
         got = translate_checked(tr, key[1], src, tgt, context=key[0])
         done[key] = got.text.replace("\n", " ") if got is not None else ""
-    rows.append(c["id"] + "\t" + done[key])
+        rows.append(c["id"] + "\t" + done[key])
 emit("adjprev", rows)

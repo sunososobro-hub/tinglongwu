@@ -3,7 +3,7 @@ def esc(s): return s.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A
 def emit(title, lines):
     chunk, n = [], 0
     for line in lines + [None]:
-        if chunk and (line is None or sum(len(x) + 1 for x in chunk) + len(line) > 3500):
+        if chunk and (line is None or len("\n".join(chunk + [line]).encode()) > 3400):
             print(f"::notice title={title}-{n}::" + esc("\n".join(chunk))); chunk, n = [], n + 1
         if line is not None:
             chunk.append(line)
