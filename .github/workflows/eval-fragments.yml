@@ -3,6 +3,8 @@ name: eval-fragments
 # finished controls): chrF + invented-content rate for the line alone, with the previous line as context, and with
 # cut-off lines marked "…". eval/tlwu_eval/fragments.py has the rules. Runs on GitHub-hosted CPU runners because the cloud
 # agent sandbox cannot reach the model hosts. The step summary has the table; the JSON report is an artifact.
+# Job `adjacent` (#2404): eval/adjacent_cases.jsonl, how often a ru line's translation contains the two earlier lines'
+# content, for four prompt variants (eval/tlwu_eval/adjacent.py). Its numbers are a report, not a gate.
 # Only runs when this workflow, the set, the eval code, the Hy-MT2 prompt code or the term tables change, or by hand.
 on:
   pull_request:
@@ -11,6 +13,9 @@ on:
       - .github/workflows/eval-fragments.yml
       - eval/fragment_cases.jsonl
       - eval/tlwu_eval/fragments.py
+      - eval/adjacent_cases.jsonl
+      - eval/tlwu_eval/adjacent.py
+      - src/flow/tinglongwu/mt_context.py
       - src/core/tinglongwu/hymt.py
       # #1799: the term tables and their matcher change the ru tables off/on comparison below
       - src/core/tinglongwu/glossary.py
@@ -37,6 +42,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
@@ -55,25 +61,60 @@ jobs:
         run: tlwu-setup --hymt --models-dir "$TLWU_MODELS"
       # #1898: the same set twice, built-in term tables off (`none`) and on (`default` = the app default for the
       # source language, e.g. tech for ru), so the summary shows what the tables change per kind (polysemy, idiom, ...).
-      - name: Baseline / context / mark, term tables off and on (CPU)
+      - name: A/B same runner, A B A B
         run: |
           set -o pipefail
           mkdir -p out
-          for scen in none default; do
-            case "$scen" in none) label="tech off (--term-scenario none)" ;; *) label="tech on (--term-scenario default)" ;; esac
-            python -m tlwu_eval --fragment-cases eval/fragment_cases.jsonl --term-scenario "$scen" --device cpu --models-dir "$TLWU_MODELS" --out "out/fragments_$scen.json" | tee "out/report_$scen.md"
-            { echo "### $label"; echo; cat "out/report_$scen.md"; echo; } >> "$GITHUB_STEP_SUMMARY"
-          done
-          # #2072: the zh->en debugging verbs case by case, so a glossary PR shows the measured MT before / after.
-          python -m tlwu_eval --fragments-diff out/fragments_none.json out/fragments_default.json --case-prefix polysemy-zh | tee out/diff_polysemy_zh.md
-          { echo "### zh->en polysemy, term tables off -> on"; echo; cat out/diff_polysemy_zh.md; echo; } >> "$GITHUB_STEP_SUMMARY"
-          # #1799: ru source only (the tech tables are on by default for ru): per-kind chrF / wrong-sense off -> on
-          # and every everyday (non-polysemy) ru line the tables changed, with the count made worse.
-          python -m tlwu_eval --fragments-diff out/fragments_none.json out/fragments_default.json --source-lang ru | tee out/compare_ru.md
-          { echo "### ru source, term tables off -> on (#1799)"; echo; cat out/compare_ru.md; echo; } >> "$GITHUB_STEP_SUMMARY"
+          for r in 1 2; do for v in dev new; do
+            [ $v = dev ] && c=21a22bdc1dbd6b9e2aba0ef488f20967efba44dd || c=77333a2ae6ec247edda07a0239836257d0c33293
+            git checkout -q $c -- src
+            python -m tlwu_eval --fragment-cases eval/fragment_cases.jsonl --term-scenario default --device cpu --models-dir "$TLWU_MODELS" --out "out/fragments_$v$r.json" | tee "out/report_$v$r.md"
+            { echo "### $v $r"; echo; cat "out/report_$v$r.md"; echo; } >> "$GITHUB_STEP_SUMMARY"
+          done; done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: fragments-report
+          path: out/
+          if-no-files-found: warn
+
+  adjacent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install tlwu + Hy-MT2 CPU engine
+        run: |
+          pip install -e .
+          pip install -r requirements/requirements-llama-cpu.txt --only-binary=:all:
+      - name: Paths
+        run: echo "TLWU_MODELS=$HOME/tlwu-models" >> "$GITHUB_ENV"
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/tlwu-models
+          key: eval-fragments-models-v1-${{ hashFiles('src/system/tinglongwu_setup/manifest.json', 'src/system/tinglongwu_setup/downloader.py') }}
+      - name: Model (Hy-MT2 1.8B)
+        run: tlwu-setup --hymt --models-dir "$TLWU_MODELS"
+      - name: A/B same runner
+        run: |
+          set -o pipefail
+          mkdir -p out
+          for v in dev new; do
+            [ $v = dev ] && c=21a22bdc1dbd6b9e2aba0ef488f20967efba44dd || c=77333a2ae6ec247edda07a0239836257d0c33293
+            git checkout -q $c -- src
+            python -m tlwu_eval --adjacent-cases eval/adjacent_cases.jsonl --device cpu --models-dir "$TLWU_MODELS" --out out/adjacent_$v.json | tee out/adjacent_$v.md
+            { echo "### $v"; echo; cat out/adjacent_$v.md; } >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: adjacent-report
           path: out/
           if-no-files-found: warn
