@@ -174,3 +174,33 @@ def format_report(rep: dict) -> str:
     lines += [f"{r['id']} | " + " | ".join(_cell(r["variants"][v]["earlier_out"][-1]) for v in ("previous", "neither"))
               for r in rep["cases"]]
     return "\n".join(lines)
+
+
+# TEMPORARY (#2407, throwaway branch): dump what the echo check sees, one line per case
+def run(cases, tr, glossary=live_glossary, clock=time.perf_counter) -> dict:
+    from tinglongwu.mt_context import LineContext
+    from tinglongwu.translate import translate_checked
+    rows = []
+    for c in cases:
+        src, tgt = (x.strip() for x in c["pair"].split("->", 1))
+        tr.glossary = glossary(src, tgt)
+        def t(line, context=None):
+            t0 = clock()
+            got = translate_checked(tr, line, src, tgt, context=context)
+            return (got.text.strip() if got is not None else ""), round(clock() - t0, 3)
+        e0, e1 = c["earlier"]
+        ctx = LineContext()
+        o0 = t(e0)[0]
+        ctx.after(None, src, e0, 2.0, translation=o0)
+        before = ctx.before(None, src, 3.0)
+        o1 = t(e1, before)[0]
+        o1a = t(e1)[0] if ctx.echoed(None, src, tgt, e1, o1) else None
+        ctx.after(None, src, e1, 5.0, translation=o1)
+        out, s = t(c["src"], ctx.before(None, src, 6.0))
+        alone, sa = t(c["src"])
+        rows.append({"id": c["id"], "o0": o0, "o1": o1, "o1a": o1a, "ctx": out, "alone": alone, "s": s, "sa": sa})
+    return {"rows": rows}
+
+
+def format_report(rep: dict) -> str:
+    return "\n".join("ROW " + json.dumps(r, ensure_ascii=False) for r in rep["rows"])
