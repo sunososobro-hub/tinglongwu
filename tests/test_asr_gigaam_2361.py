@@ -42,11 +42,10 @@ def whisper(*a, **k):
     return SimpleNamespace(device="cpu"), "cpu"
 
 
-def test_default_is_whisper_and_never_loads_sherpa(mdir, monkeypatch):
+def test_whisper_choice_never_loads_sherpa(mdir, monkeypatch):
     monkeypatch.setattr(g, "make", no_whisper)
     monkeypatch.delitem(sys.modules, "sherpa_onnx", raising=False)
-    a = args()
-    assert a.asr_engine == "whisper"
+    a = args("--asr-engine", "whisper")
     assert cli.live_recognizer(a, mdir, "cpu", select=whisper, vulkan=lambda: False, env={}, say=lambda m: None)[1] == "cpu"
     assert "sherpa_onnx" not in sys.modules
 

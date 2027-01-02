@@ -1,6 +1,7 @@
-"""#2361: GigaAM v3 (Russian only, MIT) through sherpa-onnx on the CPU: `tlwu --lang ru --asr-engine gigaam`.
+"""#2361: GigaAM v3 (Russian only, MIT) through sherpa-onnx on the CPU: `tlwu --lang ru`.
 
-Opt-in: Whisper stays the default and sherpa-onnx is imported only when this recognizer is built. The model comes from
+#2431: the default for a Russian source, with Whisper as the fallback (`--asr-engine whisper` keeps Whisper). The model
+is never downloaded without consent, and sherpa-onnx is imported only when this recognizer is built. The model comes from
 `tlwu-setup --gigaam-ru` (models/gigaam-v3-ru/), the runtime is the one the speaker pack uses. Offline.
 """
 from __future__ import annotations
@@ -164,7 +165,7 @@ class GigaAMRecognizer(Recognizer):
 
 
 def make(a, mdir, glossary=None, say=print, loader=None) -> GigaAMRecognizer | None:
-    """The recognizer for `--asr-engine gigaam`, or None after one plain line saying why this session uses Whisper."""
+    """The GigaAM recognizer (the caller decided it is wanted), or None after one plain line saying why this session uses Whisper."""
     if a.lang != LANG:
         say("tlwu: GigaAM only understands Russian (--lang ru), so this session uses Whisper")
         return None

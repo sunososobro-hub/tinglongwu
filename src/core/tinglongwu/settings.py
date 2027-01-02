@@ -30,7 +30,7 @@ DEFAULTS = {
     "usage_use": "",  # #680: the answer (one of USAGE_CHOICES, "" = none); local only, never sent anywhere
     "scene": "video",  # 0.3.8: the 情境 row: "meeting" (listen + speak) or "video" (listen only); last choice kept
     "speaker_id": True,  # 0.3.8: 標示說話者; #2240: default-on (eval-diarization gate passed 10 of 10); off or pack missing = sherpa-onnx and the speaker model are never loaded
-    "ru_asr": False,  # #2363: better Russian = GigaAM v3 for a Russian source (opt-in; ignored for other languages)
+    "ru_asr": None,  # #2363, #2431: Russian source: None = the default (GigaAM v3 if installed), True / False = chosen (False = Whisper)
     "notes_float": False,  # #1705: meeting notes popped out into their own floating window (False = side panel)
     "notes_x": None, "notes_y": None, "notes_w": None, "notes_h": None,  # #1705: that window's place and size
     "topics": None,  # #611: topic notes side panel; None = default (on with CUDA, off on CPU-only), True/False = chosen
@@ -92,7 +92,7 @@ def load_settings(path=None, gpu=_gpu_usable) -> dict:
                 v = data.get(k)
                 if v is None:
                     continue
-                if k == "topics":  # #611: None (default) / True / False
+                if k in ("topics", "ru_asr"):  # #611, #2431: None (default) / True / False
                     if isinstance(v, bool):
                         out[k] = v
                 elif dv is None:  # x / y
