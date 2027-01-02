@@ -45,7 +45,9 @@ def small_glossary(src, tgt):
 
 def test_checked_in_set():
     cases = adjacent.load_cases(SET)
-    assert len(cases) >= 40
+    assert len(cases) >= 340  # #2421: 48 lines gave only 2 leaks, too few to see a halved leak rate
+    assert len({c["src"] for c in cases}) == len(cases)  # every line under test is counted once
+    assert max(Counter(tuple(c["earlier"]) for c in cases).values()) <= 2  # the same earlier lines at most twice
     kinds = Counter(c["kind"] for c in cases)
     assert set(kinds) == set(adjacent.KINDS) and min(kinds.values()) >= 8
     assert any(c["earlier"] == CASE["earlier"] and c["src"] == CASE["src"] for c in cases)  # the issue's reproduction
