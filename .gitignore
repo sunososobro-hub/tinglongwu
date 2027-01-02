@@ -23,6 +23,7 @@ dist/
 docs/_*_draft.md
 *.jsonl
 !eval/fragment_cases.jsonl
+!eval/adjacent_cases.jsonl
 *.vtt
 *.srt
 *.gguf

@@ -7,7 +7,7 @@ import json
 import os
 import sys
 
-from . import disfluency, fragments, gate, history, langfloor, lowend, scoring, textcases, tierchart, tiers
+from . import adjacent, disfluency, fragments, gate, history, langfloor, lowend, scoring, textcases, tierchart, tiers
 from . import noise as noise_mod
 from .runner import CLIPS_PER_LANG, FOCUS_PAIRS, TOTAL_BUDGET_S, Engines, load_extra, load_manifest, run_smoke
 
@@ -167,14 +167,20 @@ def term_glossary(scenario, src, tgt):
 _TERMS: dict = {}
 
 
-def hymt_translate(a):
-    """translate(text, src, tgt, context) -> str with the local Hy-MT2 (no glossary). Every call starts from an
-    empty history, so the only context a line gets is the one passed in."""
+def hymt_engine(a):
+    """The local Hy-MT2, loaded."""
     from tinglongwu.hymt import HyMtTranslator
     from tinglongwu.models import models_dir
 
     tr = HyMtTranslator(models_dir(a.models_dir), "tw", a.device if a.device in ("cpu", "cuda") else "cpu")
     tr.preload()
+    return tr
+
+
+def hymt_translate(a):
+    """translate(text, src, tgt, context) -> str with the local Hy-MT2 (no glossary). Every call starts from an
+    empty history, so the only context a line gets is the one passed in."""
+    tr = hymt_engine(a)
     scenario = getattr(a, "term_scenario", None)
 
     def translate(text, src, tgt, context):
@@ -248,6 +254,23 @@ def fragment_cases_main(a, translate=None) -> int:
     return 0
 
 
+def adjacent_cases_main(a, translator=None) -> int:
+    """#2404: how often a line's translation contains the earlier lines' content, for four prompt variants."""
+    try:
+        cases = adjacent.load_cases(a.adjacent_cases)
+        if not cases:
+            raise ValueError(f"{a.adjacent_cases} has no cases")
+        rep = adjacent.run(cases, translator or hymt_engine(a))
+    except (FileNotFoundError, ValueError, RuntimeError) as e:
+        print(f"tlwu-eval: {e}", file=sys.stderr)
+        return 2
+    with open(a.out, "w", encoding="utf-8") as f:
+        json.dump(rep, f, ensure_ascii=False, indent=2)
+    print(adjacent.format_report(rep))
+    print(f"report: {a.out}")
+    return 0
+
+
 def main(argv=None, engines: Engines | None = None, totals=None, comet_model=None, translate=None, **run_kw) -> int:
     """engines / totals / comet_model / translate (--fragment-cases MT) / run_kw (clock, ram, vram) are injected by
     tests; defaults measure this machine."""
@@ -309,6 +332,9 @@ def main(argv=None, engines: Engines | None = None, totals=None, comet_model=Non
     p.add_argument("--fragment-cases", metavar="FILE.jsonl",
                    help="Hy-MT2 on cut-off lines / idioms / split numbers: chrF + invented-content rate for the "
                         "line alone, with the previous line as context, and with cut-off lines marked (#1258)")
+    p.add_argument("--adjacent-cases", metavar="FILE.jsonl",
+                   help="#2404: Hy-MT2 on lines that follow two earlier lines, as in a live session: leak rate of the "
+                        "earlier lines' content, chrF and median MT time for four prompt variants")
     p.add_argument("--fragments-diff", nargs=2, metavar=("OFF.json", "ON.json"),
                    help="#2072: per-case MT output of two --fragment-cases reports (term tables off / on), as a table")
     p.add_argument("--case-prefix", default="", metavar="ID",
@@ -333,6 +359,8 @@ def main(argv=None, engines: Engines | None = None, totals=None, comet_model=Non
         return text_cases_main(a, engines)
     if a.disfluency_cases:
         return disfluency_cases_main(a, translate)
+    if a.adjacent_cases:
+        return adjacent_cases_main(a)
     if a.fragments_diff:
         return fragments_diff_main(a)
     if a.fragment_cases:

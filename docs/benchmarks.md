@@ -121,6 +121,20 @@ Fixes tried (ru -> zh-Hant / ru -> en, COMET / chrF / median s per sentence, CPU
 - Shipped as opt-in (#1750, owner decision: ~0.1 s end-to-end on the owner's laptop): `tlwu --mt-context` (default off) uses this wiring; the GUI checkbox is a follow-up.
 - Shipped as opt-in (#1750), then **default on for a Russian source** (#1795, after the Vulkan re-measurement below): `tlwu --no-mt-context` turns it off, `--mt-context` turns it on for every language. Only ru is on by default because it is the only language measured.
 
+#### Content of earlier lines in the translation (#2404)
+
+`eval/adjacent_cases.jsonl`: 48 self-written ru lines (12 short, 12 unfinished, 12 topic changes, 12 with recognition errors), each after two earlier lines. Every case is played as a short session through `HyMtTranslator` (earlier lines translated first, `LineContext`, the built-in tables of `--builtin-glossary`); a line leaks when its translation contains a listed rendering of the earlier lines. Hy-MT2-1.8B Q4_K_M, greedy, 4 vCPU GitHub runner, run [53274427646](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53274427646) (commit 448b9e3).
+
+| in the prompt | lines with a leak | chrF | median MT s/line |
+|---|---|---|---|
+| previous source line + terms of the earlier lines (today) | 2 of 48 (4.2%) | 34.6 | 1.110 |
+| only the terms | 0 of 48 | 33.9 | 0.651 |
+| only the previous source line | 2 of 48 (4.2%) | 38.4 | 1.062 |
+| neither | 0 of 48 | 35.3 | 0.711 |
+
+- Both leaking lines need the previous source line; on this set the terms alone never leak. 2 of 48 is a small count (95% interval about 0.5% to 14%), so the set shows that the error exists but cannot show that a change halves it.
+- Reproduce: `python -m tlwu_eval --adjacent-cases eval/adjacent_cases.jsonl --device cpu --out adjacent.json`, or `gh workflow run eval-fragments.yml --ref <ref>` (job `adjacent`).
+
 #### Same eval on a Vulkan iGPU (#1795)
 
 The overhead above is prompt reading on a CPU. Same 79 lines, `eval-fragments` with context off vs on, on a Linux laptop with an AMD Radeon iGPU (Mesa 25.2.8, RADV Vulkan), on battery in performance mode, 3 runs each, median reported.
