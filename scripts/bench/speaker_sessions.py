@@ -15,7 +15,8 @@ Conditions, each alone, then together ("all"), then together with quick turn cha
   quick     0.2-1 s between turns: the Segmenter often puts two people on one line
 Seeds are fixed: the same archive gives the same sessions.
 
-    python scripts/bench/speaker_sessions.py --model-dir M --npz lines.npz     # build, embed, report (CI)
+    python scripts/bench/speaker_sessions.py --fetch readers                   # download only (CI)
+    python scripts/bench/speaker_sessions.py --readers readers --model-dir M --npz lines.npz  # build, embed, report
     python scripts/bench/speaker_sessions.py --from-npz lines.npz              # score the clustering again, no audio
 
 The npz holds speaker id, seconds and embedding per line (no audio), so a clustering change is measured in seconds on
@@ -209,6 +210,26 @@ def load_sessions(path) -> dict:
     return out
 
 
+def fetch(out: Path, n_speakers: int, **kw) -> int:
+    """Readers' FLAC files to OUT/<speaker>/NNN.flac. A step of its own that never imports tinglongwu: the package is
+    offline-only and its network guard blocks downloads in any process that loaded it."""
+    import diarization_clip as dc
+
+    raw = dc.fetch_speakers(n_speakers, per_speaker=TURNS_MAIN, max_bytes=300 << 20, **kw)
+    for s, files in raw.items():
+        (out / s).mkdir(parents=True, exist_ok=True)
+        for i, data in enumerate(files):
+            (out / s / f"{i:03d}.flac").write_bytes(data)
+    return len(raw)
+
+
+def load_readers(path: Path) -> dict:
+    import diarization_clip as dc
+
+    return {d.name: [dc.decode(f.read_bytes()) for f in sorted(d.glob("*.flac"))]
+            for d in sorted(path.iterdir()) if d.is_dir()}
+
+
 _UTTS: dict = {}  # shared with the forked workers
 
 
@@ -240,23 +261,25 @@ def build(utts: dict, mdir, sizes=SIZES, seeds=SEEDS, conditions=tuple(CONDITION
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--model-dir", help="models dir holding speaker/ (tlwu-setup --speaker-model)")
+    ap.add_argument("--fetch", type=Path, metavar="DIR", help="only download the LibriSpeech readers into DIR")
+    ap.add_argument("--readers", type=Path, metavar="DIR", help="build the sessions from a --fetch DIR")
+    ap.add_argument("--model-dir", default="models", help="models dir holding speaker/ (tlwu-setup --speaker-model)")
     ap.add_argument("--npz", help="save the lines (speaker id, seconds, embedding; no audio)")
     ap.add_argument("--from-npz", help="score the lines of an earlier --npz instead of building sessions")
     ap.add_argument("--pool", type=int, default=20, help="LibriSpeech readers the sessions draw their people from")
     ap.add_argument("--jobs", type=int, default=1)
     a = ap.parse_args(argv)
+    if a.fetch:
+        print(f"{fetch(a.fetch, a.pool)} readers -> {a.fetch}")
+        return 0
     from tinglongwu.speakers import SpeakerClusterer
 
     if a.from_npz:
         sessions = load_sessions(a.from_npz)
-    elif a.model_dir:
-        import diarization_clip as dc
-
-        raw = dc.fetch_speakers(a.pool, per_speaker=TURNS_MAIN, max_bytes=300 << 20)
-        sessions = build({s: [dc.decode(b) for b in v] for s, v in raw.items()}, a.model_dir, jobs=a.jobs)
+    elif a.readers:
+        sessions = build(load_readers(a.readers), a.model_dir, jobs=a.jobs)
     else:
-        ap.error("--model-dir or --from-npz is required")
+        ap.error("--fetch, --readers or --from-npz is required")
     if a.npz:
         save_sessions(a.npz, sessions)
     cur = SpeakerClusterer()

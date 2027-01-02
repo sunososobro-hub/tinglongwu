@@ -186,7 +186,8 @@ jobs:
         run: |
           if [ ! -f sessions.npz ]; then
             tlwu-setup --speaker-model --models-dir "$HOME/tlwu-models"
-            python scripts/bench/speaker_sessions.py --model-dir "$HOME/tlwu-models" --npz sessions.npz --jobs 4; fi
+            python scripts/bench/speaker_sessions.py --fetch "$RUNNER_TEMP/readers"
+            python scripts/bench/speaker_sessions.py --readers "$RUNNER_TEMP/readers" --model-dir "$HOME/tlwu-models" --npz sessions.npz --jobs 4; fi
       - name: Report
         run: |
           set -o pipefail

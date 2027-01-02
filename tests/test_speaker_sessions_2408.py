@@ -142,6 +142,36 @@ def test_score_and_report_follow_the_threshold(tmp_path, capsys):
     assert "| all | 6 | 13 | 1.25 | 2.5 |" in out and "1.00-1.50" in out and "threshold 0.5" in out
 
 
+def test_fetched_readers_load_back(tmp_path):
+    import io
+    import tarfile
+
+    import soundfile as sf
+
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode="w:gz") as t:
+        for spk in ("11", "22", "33"):
+            for i in range(2):
+                wav = io.BytesIO()
+                sf.write(wav, tone(300, 0.2 + i), SR, format="FLAC")
+                info = tarfile.TarInfo(f"LibriSpeech/test-clean/{spk}/1/{spk}-1-{i:04d}.flac")
+                info.size = len(wav.getvalue())
+                t.addfile(info, io.BytesIO(wav.getvalue()))
+    assert ss.fetch(tmp_path, 2, fetch=lambda _url: io.BytesIO(b.getvalue()), urls=("u",)) == 2
+    got = ss.load_readers(tmp_path)
+    assert {s: [len(x) for x in v] for s, v in got.items()} == {s: [3200, 19200] for s in ("11", "22")}
+
+
+def test_fetch_step_works_without_the_offline_package():
+    """The package's network guard blocks downloads once it is loaded, so the download step must not load it."""
+    import subprocess
+
+    code = (f"import sys; sys.path.insert(0, {str(ROOT / 'scripts' / 'bench')!r}); import speaker_sessions as ss; "
+            "from pathlib import Path; ss.fetch = lambda out, n: n; rc = ss.main(['--fetch', 'x']); "
+            "sys.exit(rc or 'tinglongwu' in sys.modules)")
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True).returncode == 0
+
+
 def test_main_needs_a_source():
     with pytest.raises(SystemExit):
         ss.main([])
