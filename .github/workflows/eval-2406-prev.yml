@@ -1,8 +1,8 @@
-name: eval-2406
+name: eval-2406-prev
 # Throw-away (#2406), never merged: both MT outputs of every line, published as annotations.
 on:
   push:
-    branches: [eval/2406-ab]
+    branches: [eval/2406-prev]
 permissions:
   contents: read
 env:
@@ -13,10 +13,6 @@ jobs:
   eval:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, frag]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -34,12 +30,6 @@ jobs:
           path: ~/tlwu-models
           key: eval-fragments-models-v1-${{ hashFiles('src/system/tinglongwu_setup/manifest.json', 'src/system/tinglongwu_setup/downloader.py') }}
       - run: tlwu-setup --hymt --models-dir "$TLWU_MODELS"
-      - if: matrix.shard != 'frag'
-        run: |
-          awk 'NF' eval/adjacent_cases.jsonl | awk 'NR % 7 == ${{ matrix.shard }}' > slice.jsonl
-          python -m tlwu_eval --adjacent-cases slice.jsonl --device cpu --models-dir "$TLWU_MODELS" --out out.json > /dev/null
-          python .github/eval2406/dump.py out.json adj${{ matrix.shard }}
-      - if: matrix.shard == 'frag'
-        run: |
-          python -m tlwu_eval --fragment-cases eval/fragment_cases.jsonl --term-scenario default --device cpu --models-dir "$TLWU_MODELS" --out out.json
-          python .github/eval2406/dump.py out.json frag
+      - run: python .github/eval2406/prev.py
+        env:
+          PYTHONPATH: eval
