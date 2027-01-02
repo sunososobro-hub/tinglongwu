@@ -29,6 +29,7 @@ FOLD_THRESHOLD = None
 GUESS_FLOOR = 0.25
 SOLID_LINES = 3
 FOLD_AFTER = 5
+MAX_PENDING = 60  # #2409 late labelling: guessed lines kept in memory to be checked again
 GUESS_MARK = "?"  # #2409: "<label>?" = probably that speaker; the line joined no cluster
 
 
@@ -68,12 +69,15 @@ class SpeakerClusterer:
     fold_threshold / solid_lines / fold_after: a cluster with fewer than solid_lines lines that got no line for
                   fold_after lines is compared again and folded into the most similar cluster that has at least
                   solid_lines lines, if their cosine is >= fold_threshold. None = off.
+    late labelling: a guessed or "?" line assigned with on_late is checked again after later lines; on_late(label) is
+                  called when a cluster matches it at the level it first missed (reguess: also when the nearest
+                  cluster, and so the guess, changes). Embeddings stay in memory, the newest MAX_PENDING only.
     """
 
     def __init__(self, threshold: float = 0.6, min_seconds: float = 1.0, short_seconds: float = SHORT_SECONDS,
                  short_threshold: float = SHORT_THRESHOLD, merge_threshold: float = MERGE_THRESHOLD,
                  new_seconds: float = NEW_SECONDS, fold_threshold: float | None = FOLD_THRESHOLD,
-                 solid_lines: int = SOLID_LINES, fold_after: int = FOLD_AFTER):
+                 solid_lines: int = SOLID_LINES, fold_after: int = FOLD_AFTER, reguess: bool = False):
         self.threshold = threshold
         self.min_seconds = min_seconds
         self.short_seconds = short_seconds
@@ -83,6 +87,9 @@ class SpeakerClusterer:
         self.fold_threshold = fold_threshold
         self.solid_lines = solid_lines
         self.fold_after = fold_after
+        self.reguess = reguess
+        self._pending: list[list] = []  # [unit embedding, need, label shown, on_late callbacks], oldest first
+        self._open: list | None = None  # the pending line whose answer shorter lines are repeating
         self._n: dict[int, int] = {}  # #2409: lines per live cluster
         self._seen: dict[int, int] = {}  # #2409: line counter when the cluster last got a line
         self._line = 0
@@ -100,9 +107,33 @@ class SpeakerClusterer:
         """Distinct speakers now (clusters merged into another are not counted)."""
         return sum(1 for s in self._sums if s is not None)
 
-    def assign(self, embedding: Sequence[float], seconds: float) -> str:
+    def assign(self, embedding: Sequence[float], seconds: float, on_late=None) -> str:
         with self._lock:
-            return self._assign(embedding, seconds)
+            label = self._assign(embedding, seconds, on_late)
+            fired = self._relabel_pending()
+        for callback, late in fired:  # outside the lock: a callback may call back in
+            callback(late)
+        return label
+
+    def _relabel_pending(self) -> list[tuple]:
+        fired: list[tuple] = []
+        live = [(i, s) for i, s in enumerate(self._sums) if s is not None] if self._pending else []
+        for line in list(self._pending):
+            unit, need, shown, callbacks = line
+            sim, i = max(((cosine(unit, s), i) for i, s in live), default=(-2.0, -1))
+            if sim >= need:
+                new = self._label(i)
+                self._pending.remove(line)
+            elif self.reguess and sim >= GUESS_FLOOR:
+                new = self._label(i) + GUESS_MARK
+            else:
+                continue
+            if new != shown:
+                line[2] = new
+                if self._open is line:
+                    self._last = new
+                fired += [(callback, new) for callback in callbacks]
+        return fired
 
     def kept(self, label: str | None) -> str | None:
         """#1256: the label a merged speaker now has (any thread; the GUI resolves past lines through it)."""
@@ -124,11 +155,11 @@ class SpeakerClusterer:
     def _label(self, i: int) -> str:
         return f"{LABEL_PREFIX}{i + 1}"
 
-    def _assign(self, embedding: Sequence[float], seconds: float) -> str:
-        if seconds < self.min_seconds:
-            return self._last
-        norm = math.sqrt(sum(x * x for x in embedding))
-        if norm == 0.0:
+    def _assign(self, embedding: Sequence[float], seconds: float, on_late=None) -> str:
+        norm = math.sqrt(sum(x * x for x in embedding)) if seconds >= self.min_seconds else 0.0
+        if norm == 0.0:  # too short (or empty) to embed: repeat the last answer, and follow it when it changes
+            if on_late is not None and self._open is not None and self._open in self._pending:
+                self._open[3].append(on_late)
             return self._last
         unit = [x / norm for x in embedding]
         best, best_sim = -1, -2.0
@@ -160,6 +191,10 @@ class SpeakerClusterer:
         self._last = self._label(best) + (GUESS_MARK if guess else "")
         if guess and best_sim < GUESS_FLOOR:
             self._last = UNKNOWN
+        self._open = None
+        if guess and on_late is not None:
+            self._open = [unit, need, self._last, [on_late]]
+            self._pending = [*self._pending, self._open][-MAX_PENDING:]
         return self._last
 
     def _fold_small(self, current: int) -> None:

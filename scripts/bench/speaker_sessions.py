@@ -404,14 +404,21 @@ def main(argv=None) -> int:
     print(report(sessions, SpeakerClusterer))
     print("\nSame lines, threshold 0.5 (how sensitive the count is; not a proposal)\n")
     print(report(sessions, lambda: SpeakerClusterer(threshold=0.5)))
-    table = sweep_variants(sessions)
-    print("\nSweep (#2409): 6/8/10 speakers\n")
-    print(table)
-    if os.environ.get("GITHUB_ACTIONS"):  # annotations are readable over the API
-        lines = table.split("\n")
-        for i in range(0, len(lines), 30):  # the API cuts a long annotation at about 4 KB
-            part = "%0A".join(x.replace("%", "%25") for x in lines[i:i + 30])
-            print(f"::notice title=speaker sweep {i // 30 + 1}::{part}", file=sys.stderr)
+    from eval_diarization import annotate, late_table
+
+    groups = {c: {n: [rows for (cond, size, _seed), rows in sessions.items() if (cond, size) == (c, n)]
+                  for n in SIZES} for c in SWEEP_CONDITIONS}
+    groups = {c: {n: v for n, v in g.items() if v} for c, g in groups.items()}
+    if hasattr(math, "sumprod"):  # same cosine, about 10x faster: every setting replays every session
+        from tinglongwu import speakers
+
+        speakers.cosine = lambda a, b: (math.sumprod(a, b) / math.sqrt(math.sumprod(a, a) * math.sumprod(b, b))
+                                        if any(a) and any(b) else 0.0)
+    table = late_table({c: g for c, g in groups.items() if g})
+    print("\nLate labelling (#2409): 6/8/10 speakers\n")
+    print("\n".join(table))
+    if os.environ.get("GITHUB_ACTIONS"):
+        annotate("late labelling sessions", table)
     return 0
 
 
