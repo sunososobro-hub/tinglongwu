@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import os
 import random
 import sys
 from pathlib import Path
@@ -165,6 +166,7 @@ def score(rows, clusterer) -> dict:
             sums[lab] = (n + 1, [a + b for a, b in zip(c, emb)])
     main = [c for n, c in sums.values() if n >= 5]
     once = {lab for lab, n in collections.Counter(seen).items() if n == 1}
+    r["unknown_share"] = round(100.0 * sum(1 for x in seen if x == "?") / len(seen), 2) if seen else 0.0
     r["one_line_near_main"] = sum(1 for lab, (_s, secs, emb) in zip(seen, rows) if lab in once and secs >= 1.0
                                   and any(cosine(emb, c) >= 0.6 for c in main))
     return r
@@ -173,7 +175,8 @@ def score(rows, clusterer) -> dict:
 COLUMNS = (("ratio", "labels / speakers", "{:.2f}"), ("labels", "labels", "{:.1f}"),
            ("one_line", "one-line labels", "{:.1f}"), ("one_line_near_main", "of them near a main label", "{:.1f}"),
            ("mixed_share", "lines under a mixed label %", "{:.1f}"), ("wrong_share", "wrong-person lines %", "{:.1f}"),
-           ("people_lost", "people without a label", "{:.1f}"))
+           ("people_lost", "people without a label", "{:.1f}"),
+           ("unknown_share", "lines shown as ? %", "{:.1f}"))
 
 
 def report(sessions: dict, make_clusterer) -> str:
@@ -187,6 +190,56 @@ def report(sessions: dict, make_clusterer) -> str:
         mean = lambda k: sum(r[k] for r in rs) / len(rs)  # noqa: E731
         out.append(f"| {cond} | {size} | {mean('lines'):.0f} | " + " | ".join(f.format(mean(k)) for k, _t, f in COLUMNS)
                    + f" | {min(r['ratio'] for r in rs):.2f}-{max(r['ratio'] for r in rs):.2f} |")
+    return "\n".join(out)
+
+
+NEW_GRID, FOLD_GRID = (0.0, 1.5, 2.0, 3.0), (None, 0.55, 0.5, 0.45, 0.4)
+SWEEP_CONDITIONS = ("short", "channel", "all", "all+quick")
+
+
+def merge_errors(rows, clusterer) -> tuple[int, int, int]:
+    """#2409: (merges, merges of clusters whose main speakers differ, such merges while a side had one line)."""
+    members, done, total, wrong, single = collections.defaultdict(collections.Counter), 0, 0, 0, 0
+    for who, secs, emb in rows:
+        got = clusterer.assign(emb, secs)
+        edges = clusterer.merge_edges()
+        # this line joined its cluster before any merge of this step, under the label that survived or was retired
+        if secs >= clusterer.min_seconds and got != "?":
+            members[got][who] += 1
+        for old, kept in edges[done:]:
+            a, b = members.pop(old, None), members[kept]
+            if a and b:
+                total += 1
+                if a.most_common(1)[0][0] != b.most_common(1)[0][0]:
+                    wrong += 1
+                    single += min(sum(a.values()), sum(b.values())) == 1
+            if a:
+                members[kept] += a
+        done = len(edges)
+    return total, wrong, single
+
+
+def sweep_variants(sessions: dict, new_grid=NEW_GRID, fold_grid=FOLD_GRID) -> str:
+    """#2409: one line per (new_seconds, fold_threshold, condition), values for 6 / 8 / 10 speakers."""
+    from tinglongwu.speakers import SpeakerClusterer
+
+    keys = ("ratio", "mixed_share", "wrong_share", "unknown_share", "people_lost")
+    out = ["new fold condition | " + " | ".join(keys) + " | merges wrong(one-line)"]
+    for new in new_grid:
+        for fold in fold_grid:
+            make = lambda: SpeakerClusterer(new_seconds=new, fold_threshold=fold)  # noqa: E731
+            for cond in SWEEP_CONDITIONS:
+                sizes = collections.defaultdict(list)
+                merges = [0, 0, 0]
+                for (c, size, _seed), rows in sessions.items():
+                    if c == cond:
+                        sizes[size].append(score(rows, make()))
+                        merges = [a + b for a, b in zip(merges, merge_errors(rows, make()))]
+                if sizes:
+                    cols = ["/".join(f"{sum(r[k] for r in sizes[n]) / len(sizes[n]):.{2 if k == 'ratio' else 1}f}"
+                                     for n in sorted(sizes)) for k in keys]
+                    out.append(f"{new:g} {fold or 'off'} {cond} | " + " | ".join(cols)
+                               + f" | {merges[0]} {merges[1]}({merges[2]})")
     return "\n".join(out)
 
 
@@ -296,6 +349,11 @@ def main(argv=None) -> int:
     print(report(sessions, SpeakerClusterer))
     print("\nSame lines, threshold 0.5 (how sensitive the count is; not a proposal)\n")
     print(report(sessions, lambda: SpeakerClusterer(threshold=0.5)))
+    table = sweep_variants(sessions)
+    print("\nSweep (#2409): 6/8/10 speakers\n")
+    print(table)
+    if os.environ.get("GITHUB_ACTIONS"):  # annotations are readable over the API
+        print("::notice title=speaker sweep::" + table.replace("%", "%25").replace("\n", "%0A"), file=sys.stderr)
     return 0
 
 
