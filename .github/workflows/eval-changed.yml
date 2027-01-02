@@ -1,6 +1,6 @@
 name: eval-changed
 # Quality evaluations run at night instead of on every dev PR (20 hosted runners are shared by all of the owner's repos). Starts, on dev, the ones
-# whose product code changed in the last day. A PR still runs an evaluation when it edits that evaluation itself. What was red the night before is
+# whose product code changed since the last scan that worked. A PR still runs an evaluation when it edits that evaluation itself. What was red the night before is
 # told in one issue. mini-eval stays on dev PRs (the merge gate waits for it); low-end-cpu also runs on every release PR.
 on:
   schedule:
@@ -35,18 +35,24 @@ jobs:
           R: repos/${{ github.repository }}
           TITLE: "[eval] a nightly evaluation on dev is red"
         run: |
-          git diff --name-only "$(git rev-list -1 --first-parent --before='24 hours ago' HEAD)" HEAD > changed.txt
+          # A scan can start late or be dropped, so count from the last one that worked, not from 24 hours ago
+          since=$(gh api "$R/actions/workflows/eval-changed.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].run_started_at // empty') || since=""
+          export since="${since:-$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)}"
+          base=$(git rev-list -1 --first-parent --before="$since" HEAD)
+          git diff --name-only "$base" HEAD > changed.txt
           red=""
           while read -r wf paths; do
             url=$(gh api "$R/actions/workflows/$wf/runs?branch=dev&event=workflow_dispatch&status=failure&per_page=1" \
-              --jq '.workflow_runs[0] | select(. != null and (.created_at | fromdate) > now - 100000) | .html_url') || url=""
+              --jq '.workflow_runs[0] | select(. != null and .created_at > env.since) | .html_url') || url=""
             if [ -n "$url" ]; then red="$red- $wf: $url"$'\n'; fi
             if grep -qE "^($paths)" changed.txt; then
               echo "start $wf" | tee -a "$GITHUB_STEP_SUMMARY"
-              gh api -X POST "$R/actions/workflows/$wf/dispatches" -f ref=dev || echo "::warning::$wf could not be started"
+              # low-end-cpu measures speed against a base on the same runner: the last scan, or an earlier change of the day would hide in both
+              extra=(); if [ "$wf" = eval.yml ]; then extra=(-f "inputs[base]=$base"); fi
+              gh api -X POST "$R/actions/workflows/$wf/dispatches" -f ref=dev "${extra[@]}" || echo "::warning::$wf could not be started"
             fi
           done <<'EOF'
-          eval.yml src/[^/]+/tinglongwu/|eval/|requirements/|pyproject\.toml$|src/system/tinglongwu_setup/manifest\.json$
+          eval.yml src/[^/]+/tinglongwu/|eval/|requirements/|pyproject\.toml$|src/system/tinglongwu_setup/manifest\.json$|scripts/(eval_livelag|bench/make_ci_smoke)\.py$|\.github/workflows/eval\.yml$
           eval-fragments.yml src/flow/tinglongwu/mt_context\.py|src/core/tinglongwu/(hymt|glossary)\.py|src/core/tinglongwu/data/terms/
           eval-gender.yml src/core/tinglongwu/hymt\.py|shared/mt_spec\.json
           eval-terms.yml src/core/tinglongwu/glossary\.py|src/core/tinglongwu/data/(hotwords|tech)-ru\.txt
