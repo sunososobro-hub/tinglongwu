@@ -126,6 +126,14 @@ class JsonlSaveSink(Sink):
         self.now = now or (lambda: datetime.datetime.now().astimezone())
         self.t0 = self.clock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        # #2409 late labelling: a "relabel" fix counts the result lines of the file, earlier sessions' included
+        self._count = 0
+        if self.path.exists():
+            with open(self.path, encoding="utf-8", errors="replace") as old:
+                self._count = sum(1 for line in old if '"src":' in line)
+        self._labelled: dict[str, list] = {}  # line token -> [line index, label in the file]
+        self._early: dict[str, str] = {}  # a correction that came before its line was written
+        self._after: list[str] = []  # automatic fix lines that follow the last result line
         self.f = open(self.path, "a", encoding="utf-8")
         self._lock = threading.Lock()  # #373: meeting mode records both sides (listen thread + speak thread)
         self.resolve_speaker = None  # async labeler token ("spk#N") -> real label (AsyncSpeakerLabeler.resolve)
@@ -151,6 +159,7 @@ class JsonlSaveSink(Sink):
         rec = {"t": round(self.clock() - self.t0, 2), "wall": self.now().isoformat(timespec="seconds"),
                "side": r.side, "lang": r.src, "src": r.original, "dst": r.target if r.src != r.tgt else ""}
         who = r.speaker
+        token = getattr(who, "token", None) or (who if who and who.startswith("spk#") else None)
         if who and self.resolve_speaker is not None:
             try:
                 who = self.resolve_speaker(who)
@@ -170,10 +179,21 @@ class JsonlSaveSink(Sink):
                 self.f.seek(self._undo[0])
                 self.f.truncate()
                 rec["t"] = self._undo_t
+                self._count -= 1
+                self._labelled = {k: v for k, v in self._labelled.items() if v[0] != self._count}
             pos = self.f.tell()
             self.f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            if amend:
+                self.f.writelines(self._after)
+            else:
+                self._after = []
             self.f.flush()
             self._undo, self._undo_t = (pos, r.original), rec["t"]
+            if token:
+                self._labelled[token] = [self._count, rec.get("speaker")]
+            self._count += 1
+            if token and token in self._early:
+                self._relabel(token, self._early.pop(token))
         if amend:
             return  # topic notes already have this line's start; the tail adds nothing to a topic
         if self.on_line is not None:
@@ -181,6 +201,27 @@ class JsonlSaveSink(Sink):
                 self.on_line(rec)
             except Exception as e:  # noqa: BLE001 - topic notes must never break the transcript
                 print(f"tlwu: topic notes: {e}", file=sys.stderr)
+
+    def relabel_line(self, token: str, label: str) -> None:
+        """#2409 (any thread): the speaker guess of line `token` changed; append it as an automatic "fix" line."""
+        with self._lock:
+            if token in self._labelled:
+                self._relabel(token, label)
+            else:
+                self._early[token] = label
+
+    def _relabel(self, token: str, label: str) -> None:
+        import json
+
+        index, written = self._labelled[token]
+        if label == written or self.f.closed:
+            return
+        event = {"relabel": index, "speaker": str(label), "auto": True}
+        line = json.dumps({"t": round(self.clock() - self.t0, 2), "fix": event}, ensure_ascii=False) + "\n"
+        self.f.write(line)
+        self.f.flush()
+        self._after.append(line)  # #1395: an amended line keeps the fixes that followed it
+        self._labelled[token][1] = label
 
     def finish(self) -> None:
         """#2212: append the `{"done": true}` end marker once (the history page's 已完成 filter); a session cut by Ctrl+C never gets one."""

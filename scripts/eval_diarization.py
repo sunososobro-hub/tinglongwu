@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import statistics
 import struct
 import sys
@@ -173,6 +174,64 @@ def load_rows(path):
             for lab, secs, emb in zip(z["labels"], z["seconds"], z["embeddings"])]
 
 
+# (new_seconds, fold_threshold) of the late labelling table (#2409); (0, None) = before #2409
+LATE_GRID = ((0.0, None), *((n, f) for n in (4.0, 5.0) for f in (None, 0.6)))
+
+
+def late_replay(rows, clusterer) -> tuple[list[str], list[str]]:
+    """#2409: (each line's label when first shown, its label after late labelling); merges applied to both."""
+    first, now = [], [None] * len(rows)
+    for i, (_who, secs, emb) in enumerate(rows):
+        got = clusterer.assign(emb, secs, on_late=lambda lab, i=i: now.__setitem__(i, lab))
+        first.append(got)
+        now[i] = now[i] or got
+    return [clusterer.kept(x) for x in first], [clusterer.kept(x) for x in now]
+
+
+def late_scores(rows, clusterer) -> dict:
+    """#2409: one session's numbers as first shown and after late labelling. A "N?" line counts as speaker N for
+    right %, and as no label for labels per speaker and mixing (as on the #2408 sessions)."""
+    from tinglongwu.speakers import UNKNOWN, split_guess
+
+    true = [r[0] for r in rows]
+    first, after = late_replay(rows, clusterer)
+    base = lambda labels: [split_guess(x)[0] for x in labels]  # noqa: E731
+    solid = lambda labels: [UNKNOWN if split_guess(x)[1] else x for x in labels]  # noqa: E731
+    errors = label_errors(true, solid(after))
+    share = lambda n: 100.0 * n / len(rows) if rows else 0.0  # noqa: E731
+    return {"right_first": best_mapping_accuracy(true, base(first)),
+            "right": best_mapping_accuracy(true, base(after)), "ratio": errors["ratio"],
+            "mixed_first": label_errors(true, solid(first))["mixed_share"], "mixed": errors["mixed_share"],
+            "wrong": label_errors(true, base(after))["wrong_share"],
+            "mixed_incl": label_errors(true, base(after))["mixed_share"],  # if "N?" counted as N for mixing too
+            "guess": share(sum(1 for x in after if split_guess(x)[1])),
+            "unknown": share(sum(1 for x in after if x == UNKNOWN))}
+
+
+def late_table(groups: dict, grid=LATE_GRID) -> list[str]:
+    """#2409: groups {name: {column: [rows of one session, ...]}}. One line per setting and name; the values of the
+    columns (numbers of speakers) are joined with "/", each the mean over its sessions."""
+    from tinglongwu.speakers import SpeakerClusterer
+
+    keys = (("right_first", 1), ("right", 1), ("ratio", 2), ("mixed_first", 1), ("mixed", 1), ("wrong", 1), ("mixed_incl", 1),
+            ("guess", 1), ("unknown", 1))
+    out = ["new fold set | " + " | ".join(k for k, _d in keys)]
+    for new, fold in grid:
+        make = lambda: SpeakerClusterer(new_seconds=new, fold_threshold=fold)  # noqa: E731
+        for name, columns in groups.items():
+            got = [[late_scores(rows, make()) for rows in sessions] for sessions in columns.values()]
+            out.append(f"{new:g} {fold or 'off'} {name} | " + " | ".join(
+                "/".join(f"{sum(r[k] for r in rs) / len(rs):.{d}f}" for rs in got) for k, d in keys))
+    return out
+
+
+def annotate(title: str, lines: list[str]) -> None:
+    """GitHub annotations (readable over the API); the API cuts a long one at about 4 KB."""
+    for i in range(0, len(lines), 30):
+        part = "%0A".join(x.replace("%", "%25") for x in lines[i:i + 30])
+        print(f"::notice title={title} {i // 30 + 1}::{part}", file=sys.stderr)
+
+
 def format_report(r: dict) -> str:
     out = (f"sentences >= {MIN_SECONDS:g}s: {r['n']} (skipped shorter: {r['skipped']})\n"
            f"accuracy x100: {r['accuracy']:.2f}  (target >= {TARGET_ACC:.2f})\n"
@@ -311,6 +370,11 @@ def main(argv=None) -> int:
             save_rows(a.dump_embeddings, rows)
             print(f"embeddings: {a.dump_embeddings}")
         if a.sweep:
+            table = late_table({"clip": {len({x[0] for x in rows}): [rows]}})
+            print("late labelling (#2409)")
+            print("\n".join(table))
+            if os.environ.get("GITHUB_ACTIONS"):
+                annotate("late labelling clip", table)
             print(format_sweep(rows, sweep(rows, max_ratio=a.max_label_ratio or 1.5), max_ratio=a.max_label_ratio or 1.5))
     if a.max_label_ratio:
         why = None

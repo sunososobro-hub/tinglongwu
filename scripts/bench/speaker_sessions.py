@@ -153,42 +153,6 @@ def label_lines(rows, clusterer) -> list[str]:
     return [clusterer.kept(g) for g in got]
 
 
-def guess_stats(rows, clusterer) -> dict:
-    """#2409: the "N?" lines of one session as counts. right: the guessed label belongs mostly to that person at the
-    end. late: a guessed line that a later state of a cluster matches at the level it first missed (a simulation of
-    labelling earlier lines afterwards; the app does not do this), late_right of them correct. near / near_right: the
-    guesses whose cosine to the guessed cluster was at least 0.25."""
-    from eval_diarization import label_errors
-    from tinglongwu.speakers import cosine, split_guess
-
-    got, pending, late, near = [], [], {}, set()
-    for i, (_who, secs, emb) in enumerate(rows):
-        got.append(clusterer.assign(emb, secs))
-        base, mark = split_guess(got[-1])
-        live = [(k, c) for k, c in enumerate(clusterer._sums) if c is not None]
-        for j, e, need in list(pending):
-            sim, k = max((cosine(e, c), k) for k, c in live)
-            if sim >= need:
-                late[j] = clusterer._label(k)
-                pending.remove((j, e, need))
-        if mark and secs >= clusterer.min_seconds:
-            pending.append((i, emb, clusterer.short_threshold if secs < clusterer.short_seconds
-                            else clusterer.threshold))
-            if cosine(emb, clusterer._sums[int(base[len("說話者"):]) - 1]) >= 0.25:
-                near.add(i)
-    end = [split_guess(clusterer.kept(g)) for g in got]
-    own = collections.defaultdict(collections.Counter)
-    for (who, *_), (lab, mark) in zip(rows, end):
-        if not mark and lab != "?":
-            own[lab][who] += 1
-    main = {lab: c.most_common(1)[0][0] for lab, c in own.items()}
-    right = [i for i, (lab, mark) in enumerate(end) if mark and main.get(lab) == rows[i][0]]
-    return {"guess": sum(1 for _l, m in end if m), "guess_right": len(right), "near": len(near),
-            "near_right": len(near & set(right)), "late": len(late),
-            "late_right": sum(1 for i, lab in late.items() if main.get(clusterer.kept(lab)) == rows[i][0]),
-            "wrong_all": label_errors([w for w, *_ in rows], [lab for lab, _m in end])["wrong_share"]}
-
-
 def score(rows, clusterer) -> dict:
     """What the user sees for one session: eval_diarization.label_errors plus the closeness of the one-line labels."""
     from eval_diarization import label_errors
@@ -232,70 +196,7 @@ def report(sessions: dict, make_clusterer) -> str:
     return "\n".join(out)
 
 
-NEW_GRID, FOLD_GRID = (0.0, 4.0, 5.0, 6.0), (None, 0.6)  # new 0 = what ships today
-SWEEP_CONDITIONS = ("all", "all+quick")
-
-
-def merge_errors(rows, clusterer) -> tuple[int, int, int]:
-    """#2409: (merges, merges of clusters whose main speakers differ, such merges while a side had one line)."""
-    members, done, total, wrong, single = collections.defaultdict(collections.Counter), 0, 0, 0, 0
-    for who, secs, emb in rows:
-        got = clusterer.assign(emb, secs)
-        edges = clusterer.merge_edges()
-        # this line joined its cluster before any merge of this step, under the label that survived or was retired
-        if secs >= clusterer.min_seconds and not got.endswith("?"):
-            members[got][who] += 1
-        for old, kept in edges[done:]:
-            a, b = members.pop(old, None), members[kept]
-            if a and b:
-                total += 1
-                if a.most_common(1)[0][0] != b.most_common(1)[0][0]:
-                    wrong += 1
-                    single += min(sum(a.values()), sum(b.values())) == 1
-            if a:
-                members[kept] += a
-        done = len(edges)
-    return total, wrong, single
-
-
-def sweep_variants(sessions: dict, new_grid=NEW_GRID, fold_grid=FOLD_GRID) -> str:
-    """#2409: one line per (new_seconds, fold_threshold, condition), values for 6 / 8 / 10 speakers."""
-    from tinglongwu import speakers
-    from tinglongwu.speakers import SpeakerClusterer
-
-    if hasattr(math, "sumprod"):  # same cosine, about 10x faster: 20 variants replay every session
-        speakers.cosine = lambda a, b: (math.sumprod(a, b) / math.sqrt(math.sumprod(a, a) * math.sumprod(b, b))
-                                        if any(a) and any(b) else 0.0)
-    keys = ("ratio", "mixed_share", "wrong_share", "guess_share", "unknown_share", "people_lost")
-    out = ["new fold condition | " + " | ".join(keys)
-           + " | guess right % | right % / share % of guesses at cos>=.25 | late % / right % | wrong incl. guesses %"
-           + " | merges wrong(one-line)"]
-    pct = lambda k, n: f"{100.0 * k / n:.0f}" if n else "-"  # noqa: E731
-    for new in new_grid:
-        for fold in fold_grid:
-            if fold and not new:
-                continue
-            make = lambda: SpeakerClusterer(new_seconds=new, fold_threshold=fold)  # noqa: E731
-            for cond in SWEEP_CONDITIONS:
-                sizes, extra = collections.defaultdict(list), collections.defaultdict(list)
-                merges, g = [0, 0, 0], collections.Counter()
-                for (c, size, _seed), rows in sessions.items():
-                    if c == cond:
-                        sizes[size].append(score(rows, make()))
-                        merges = [a + b for a, b in zip(merges, merge_errors(rows, make()))]
-                        st = guess_stats(rows, make())
-                        extra[size].append(st.pop("wrong_all"))
-                        g.update(st)
-                if sizes:
-                    cols = ["/".join(f"{sum(r[k] for r in sizes[n]) / len(sizes[n]):.{2 if k == 'ratio' else 1}f}"
-                                     for n in sorted(sizes)) for k in keys]
-                    out.append(f"{new:g} {fold or 'off'} {cond} | " + " | ".join(cols)
-                               + f" | {pct(g['guess_right'], g['guess'])}"
-                               + f" | {pct(g['near_right'], g['near'])} / {pct(g['near'], g['guess'])}"
-                               + f" | {pct(g['late'], g['guess'])} / {pct(g['late_right'], g['late'])}"
-                               + " | " + "/".join(f"{sum(extra[n]) / len(extra[n]):.1f}" for n in sorted(extra))
-                               + f" | {merges[0]} {merges[1]}({merges[2]})")
-    return "\n".join(out)
+SWEEP_CONDITIONS = ("all", "all+quick")  # #2409: the late labelling table
 
 
 def save_sessions(path, sessions: dict) -> None:
@@ -404,14 +305,21 @@ def main(argv=None) -> int:
     print(report(sessions, SpeakerClusterer))
     print("\nSame lines, threshold 0.5 (how sensitive the count is; not a proposal)\n")
     print(report(sessions, lambda: SpeakerClusterer(threshold=0.5)))
-    table = sweep_variants(sessions)
-    print("\nSweep (#2409): 6/8/10 speakers\n")
-    print(table)
-    if os.environ.get("GITHUB_ACTIONS"):  # annotations are readable over the API
-        lines = table.split("\n")
-        for i in range(0, len(lines), 30):  # the API cuts a long annotation at about 4 KB
-            part = "%0A".join(x.replace("%", "%25") for x in lines[i:i + 30])
-            print(f"::notice title=speaker sweep {i // 30 + 1}::{part}", file=sys.stderr)
+    from eval_diarization import annotate, late_table
+
+    groups = {c: {n: [rows for (cond, size, _seed), rows in sessions.items() if (cond, size) == (c, n)]
+                  for n in SIZES} for c in SWEEP_CONDITIONS}
+    groups = {c: {n: v for n, v in g.items() if v} for c, g in groups.items()}
+    if hasattr(math, "sumprod"):  # same cosine, about 10x faster: every setting replays every session
+        from tinglongwu import speakers
+
+        speakers.cosine = lambda a, b: (math.sumprod(a, b) / math.sqrt(math.sumprod(a, a) * math.sumprod(b, b))
+                                        if any(a) and any(b) else 0.0)
+    table = late_table({c: g for c, g in groups.items() if g})
+    print("\nLate labelling (#2409): 6/8/10 speakers\n")
+    print("\n".join(table))
+    if os.environ.get("GITHUB_ACTIONS"):
+        annotate("late labelling sessions", table)
     return 0
 
 
