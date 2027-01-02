@@ -6,7 +6,7 @@
 - Ready: base `dev`, not draft, `mergeable_state` `clean` or `unstable` (`unstable` = only a non-required check is red, #1984; fix `dirty` first, section 7; `behind`, `blocked` and others are not ready), green, g1-g7 pass, no hard stop.
 - Gates:
   - g1 link: body has `Closes #N` or `Refs #N` for an open or just-closed issue here.
-  - g2 usage: the body's last line is `tlwu-usage: ... tool_calls=N minutes=N` (merger repairs g1 / g2 body gaps, section 3).
+  - g2 usage: the body's last line is `tlwu-usage: ... tool_calls=N minutes=N` (merger repairs g1 / g2 body gaps, section 3). Outside (fork / non-collaborator) PRs need no usage line (#2396): skip g2 for them.
   - g3 base: `dev` (see Base).
   - g4 sensitive paths: protected paths, dependency pins (`pyproject.toml`, `requirements*.txt`), offline / netguard code (`tinglongwu/offline.py`, `scripts/*offline*`), model pins / downloads (`scripts/download_models.py`, `scripts/make_model_pins.py`): Opus PASS before merge. Install / update scripts are not g4 (CI covers them).
   - g5 tests: an added skip / skipif / xfail marker or a deleted test file -> `needs-opus`. Off on dev (section 17). Diff size is never a gate.
