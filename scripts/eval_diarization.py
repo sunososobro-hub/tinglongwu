@@ -40,6 +40,30 @@ def best_mapping_accuracy(true, pred) -> float:
     return 100.0 * m[r, c].sum() / len(true)
 
 
+def label_errors(true, seen) -> dict:
+    """#2408: both label errors over all lines of a session (the real speaker and the label shown, per line).
+    Too many labels: labels, ratio = labels / real speakers, one_line = labels shown on a single line only.
+    People mixed: mixed_share = % of lines whose label holds lines of two or more people (one stray line is enough),
+    wrong_share = % of lines under a label that belongs mostly to somebody else, people_lost = real speakers who are
+    not the main person of any label. A line without a label ("?") counts as a line only."""
+    from collections import Counter, defaultdict
+
+    from tinglongwu.speakers import UNKNOWN
+
+    by = defaultdict(Counter)
+    for t, p in zip(true, seen):
+        if p and p != UNKNOWN:
+            by[p][t] += 1
+    n, people = len(true), set(true)
+    share = lambda k: round(100.0 * k / n, 2) if n else 0.0  # noqa: E731
+    return {"lines": n, "speakers": len(people), "labels": len(by),
+            "ratio": len(by) / len(people) if people else 0.0,
+            "one_line": sum(1 for c in by.values() if sum(c.values()) == 1),
+            "mixed_share": share(sum(sum(c.values()) for c in by.values() if len(c) > 1)),
+            "wrong_share": share(sum(sum(c.values()) - max(c.values()) for c in by.values())),
+            "people_lost": len(people - {c.most_common(1)[0][0] for c in by.values()})}
+
+
 def evaluate(items, labeler, clock=None):
     """items: [(true_label, float32 mono 16 kHz seg)] in order. Returns dict(accuracy, p50_s, n, skipped, speakers,
     labels, labels_raw). #1256: labels = distinct labels a user sees at the end (a label merged into an older one by
