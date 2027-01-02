@@ -194,7 +194,7 @@ def report(sessions: dict, make_clusterer) -> str:
     return "\n".join(out)
 
 
-NEW_GRID, FOLD_GRID = (0.0, 1.5, 2.0, 3.0), (None, 0.55, 0.5, 0.45, 0.4)
+NEW_GRID, FOLD_GRID = (3.0, 4.0, 5.0, 6.0), (None, 0.6, 0.55, 0.5)
 SWEEP_CONDITIONS = ("short", "channel", "all", "all+quick")
 
 
@@ -358,7 +358,10 @@ def main(argv=None) -> int:
     print("\nSweep (#2409): 6/8/10 speakers\n")
     print(table)
     if os.environ.get("GITHUB_ACTIONS"):  # annotations are readable over the API
-        print("::notice title=speaker sweep::" + table.replace("%", "%25").replace("\n", "%0A"), file=sys.stderr)
+        lines = table.split("\n")
+        for i in range(0, len(lines), 30):  # the API cuts a long annotation at about 4 KB
+            part = "%0A".join(x.replace("%", "%25") for x in lines[i:i + 30])
+            print(f"::notice title=speaker sweep {i // 30 + 1}::{part}", file=sys.stderr)
     return 0
 
 
