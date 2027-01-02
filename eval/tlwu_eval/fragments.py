@@ -25,6 +25,8 @@ import statistics
 import time
 from collections import OrderedDict
 
+from tinglongwu.mt_context import ECHO_LANGS, ECHO_TARGETS, LineContext
+
 from . import scoring
 
 REQUIRED = ("id", "kind", "pair", "prev", "src", "ref")
@@ -118,6 +120,8 @@ def run(cases, translate, clock=time.perf_counter) -> dict:
     rows = []
     for c in cases:
         src, tgt = (x.strip() for x in c["pair"].split("->", 1))
+        # the echo check (#2406) needs what was written for the previous line; translated before the timed calls
+        prev_out = translate(c["prev"], src, tgt, None).strip() if src in ECHO_LANGS and tgt in ECHO_TARGETS else None
         t0 = clock()
         base = translate(c["src"], src, tgt, None).strip()
         t1 = clock()
@@ -130,9 +134,28 @@ def run(cases, translate, clock=time.perf_counter) -> dict:
         for k, o in outs.items():
             row[k] = {"chrf": round(scoring.chrf([(c["ref"], o.replace(MARK, ""))]), 1),
                       "invented": invented(o, c), "marked": o.endswith(MARK)}
+        if prev_out is not None:
+            session = LineContext()
+            session.after(None, src, c["prev"], 0.0, translation=prev_out)
+            retried = session.echoed(None, src, tgt, c["src"], ctx)
+            row["echo"] = {"prev_out": prev_out, "retried": retried, "out": base if retried else ctx}
         rows.append(row)
     return {"conditions": _totals(rows, cases), "kinds": _by_kind(rows, cases), "detector": _detector(rows),
-            "cases": rows}
+            "echo": _echo(rows, cases), "cases": rows}
+
+
+def _echo(rows, cases) -> dict | None:
+    """The lines the echo check applies to, as a live session writes them (context result, or the line alone when
+    retried). A retried line is "clean" when its context result had no wrong rendering."""
+    by_id = {c["id"]: c for c in cases}
+    got = [r for r in rows if "echo" in r]
+    if not got:
+        return None
+    retried = [r for r in got if r["echo"]["retried"]]
+    return {"n": len(got), "retried": [r["id"] for r in retried],
+            "retried_clean": [r["id"] for r in retried if not r["context"]["invented"]],
+            "invented_context": [r["id"] for r in got if r["context"]["invented"]],
+            "invented_checked": [r["id"] for r in got if invented(r["echo"]["out"], by_id[r["id"]])]}
 
 
 def _agg(rows, cases_by_id, cond) -> dict:
@@ -179,6 +202,14 @@ def format_report(rep: dict) -> str:
                          f"{t['median_s']}")
     d = rep["detector"]
     lines += ["", f"detector: cut-off lines marked {d['cut_marked']}, complete lines marked {d['complete_marked']}"]
+    e = rep.get("echo")
+    if e:
+        lines += ["", f"echo check (#2406) on {e['n']} lines: {len(e['retried'])} retried "
+                  f"({len(e['retried_clean'])} clean), lines with a wrong rendering {len(e['invented_context'])} with "
+                  f"context -> {len(e['invented_checked'])} checked",
+                  "", "id | retried | previous line | with context | alone", "---|---|---|---|---"]
+        lines += [f"{r['id']} | {int(r['echo']['retried'])} | {_cell(r['echo']['prev_out'])} | "
+                  f"{_cell(r['out']['context'])} | {_cell(r['out']['baseline'])}" for r in rep["cases"] if "echo" in r]
     return "\n".join(lines)
 
 
