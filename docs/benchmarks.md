@@ -123,16 +123,15 @@ Fixes tried (ru -> zh-Hant / ru -> en, COMET / chrF / median s per sentence, CPU
 
 #### Content of earlier lines in the translation (#2404)
 
-`eval/adjacent_cases.jsonl`: 48 self-written ru lines (12 short, 12 unfinished, 12 topic changes, 12 with recognition errors), each after two earlier lines. Every case is played as a short session through `HyMtTranslator` (earlier lines translated first, `LineContext`, the built-in tables of `--builtin-glossary`); a line leaks when its translation contains a listed rendering of the earlier lines. Hy-MT2-1.8B Q4_K_M, greedy, 4 vCPU GitHub runner, run [53274427646](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53274427646) (commit 448b9e3).
+`eval/adjacent_cases.jsonl`: 48 self-written ru lines (12 short, 12 unfinished, 12 topic changes, 12 with recognition errors), each after two earlier lines. Every case is played as a short session through `HyMtTranslator` (earlier lines translated first, `LineContext`, the built-in tables of `--builtin-glossary`); a line leaks when its translation contains a listed rendering of the earlier lines. Since #2405 the translator lists glossary terms of the current line only, so the one piece of earlier content the product can put in the prompt is the previous source line (default on for ru): the eval has these two variants. Hy-MT2-1.8B Q4_K_M, greedy, 4 vCPU GitHub runner, run [53277633959](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53277633959) (`src` of commit cfad0a4, the #2423 change).
 
 | in the prompt | lines with a leak | chrF | median MT s/line |
 |---|---|---|---|
-| previous source line + terms of the earlier lines (today) | 2 of 48 (4.2%) | 34.6 | 1.110 |
-| only the terms | 0 of 48 | 33.9 | 0.651 |
-| only the previous source line | 2 of 48 (4.2%) | 38.4 | 1.062 |
-| neither | 0 of 48 | 35.3 | 0.711 |
+| previous source line (today) | 2 of 48 (4.2%) | 38.5 | 1.059 |
+| neither | 0 of 48 | 35.3 | 0.688 |
 
-- Both leaking lines need the previous source line; on this set the terms alone never leak. 2 of 48 is a small count (95% interval about 0.5% to 14%), so the set shows that the error exists but cannot show that a change halves it.
+- Both leaking lines need the previous source line. 2 of 48 is a small count (95% interval about 0.5% to 14%), so the set shows that the error exists but cannot show that a change halves it.
+- Before #2405 the terms of the two earlier lines were also listed, which the product can no longer do (run [53274427646](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53274427646), commit 448b9e3): previous line + those terms 2 of 48, chrF 34.6, 1.110 s; those terms without the previous line 0 of 48, chrF 33.9, 0.651 s.
 - Reproduce: `python -m tlwu_eval --adjacent-cases eval/adjacent_cases.jsonl --device cpu --out adjacent.json`, or `gh workflow run eval-fragments.yml --ref <ref>` (job `adjacent`).
 
 #### Same eval on a Vulkan iGPU (#1795)
