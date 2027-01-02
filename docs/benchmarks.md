@@ -140,6 +140,26 @@ Fixes tried (ru -> zh-Hant / ru -> en, COMET / chrF / median s per sentence, CPU
 - Older 48-line runs: [53277633959](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53277633959) (2 vs 0 of 48, chrF 38.5 / 35.3). Before #2405 the terms of the two earlier lines were also listed, which the product can no longer do (run [53274427646](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53274427646), commit 448b9e3).
 - Reproduce: `python -m tlwu_eval --adjacent-cases eval/adjacent_cases.jsonl --device cpu --out adjacent.json`, or `gh workflow run eval-fragments.yml --ref <ref>` (job `adjacent`).
 
+#### Echo check: translate alone when the result repeats the previous line (#2406)
+
+A ru -> zh translation made with the previous line is made again without it when it shares 2 Chinese characters in a row with that line's translation and the two source lines share no word. Same 348 lines, both on one runner per line (`previous` / `checked` in the eval), run [53302612316](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53302612316): lines with a leak 5 -> 2 (`asr-error-ru-19`, `asr-error-ru-61` remain), no new leak, chrF 30.5 -> 30.4, median MT time 1.33 -> 1.34 s. The sample is small. Polysemy lines: wrong-sense 2 of 23 both ways on that runner, but 3 outputs changed and by eye all 3 are worse (`polysemy-ru-08`, `-19`, `-23`), which the `bad` lists do not catch.
+
+Variants tried, scored from the outputs of runs 53301455518 / 53301455553 (a rule on the line alone picks one of the two outputs; polysemy 1 of 23 today in that run):
+
+| line is translated alone when | leaks of 348 | lines affected | chrF | polysemy wrong-sense of 23 |
+|---|---|---|---|---|
+| never (before) | 5 | 0 | 30.5 | 1 |
+| no sentence end | 4 | 130 | 29.9 | 1 |
+| 3 words or fewer | 5 | 70 | 30.2 | 2 |
+| 5 words or fewer | 2 | 191 | 29.0 | 3 |
+| no sentence end or 7 words or fewer | 0 | 346 | 28.8 | 3 |
+| echo of 1 character | 0 | 83 | 30.2 | 2 |
+| echo of 2 characters | 2 | 8 | 30.4 | 2 |
+| **echo of 2 characters, no shared source word (shipped)** | 2 | 8 | 30.4 | 1 |
+| echo of 3 characters | 3 | 2 | 30.5 | 1 |
+
+Recognizer confidence was not tried: the set is text, so it has none.
+
 #### Same eval on a Vulkan iGPU (#1795)
 
 The overhead above is prompt reading on a CPU. Same 79 lines, `eval-fragments` with context off vs on, on a Linux laptop with an AMD Radeon iGPU (Mesa 25.2.8, RADV Vulkan), on battery in performance mode, 3 runs each, median reported.
