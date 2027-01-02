@@ -10,6 +10,7 @@ soon as it is synthesized, so sentence 1 plays while the rest is still in TTS (#
 """
 from __future__ import annotations
 
+from .. import console_input
 from .. import diag as _diag
 from . import sendmode as _sm
 
@@ -161,8 +162,9 @@ class ConfirmSession:
         self.synth, self.send, self.preview, self.out = synth, send, preview, out
         self.enter_sends = enter_sends_env() if enter_sends is None else bool(enter_sends)  # #1193
         self.set_voice = set_voice  # "v<N>"+Enter switches voice and re-synthesises the current utterance
-        self.readline = readline or (lambda: input())
-        self.flush = flush or flush_input
+        owner = console_input.owner()  # #2411: speaker-name commands share stdin: answers come from its one reader
+        self.readline = readline or (owner.readline if owner else lambda: input())
+        self.flush = flush or (owner.flush if owner else flush_input)
         self._q: queue.Queue = queue.Queue()
         self._pool = ThreadPoolExecutor(max_workers=1)  # TTS pipe is serial
         self.items: list[Utterance] = []

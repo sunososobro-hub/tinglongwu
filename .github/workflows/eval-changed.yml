@@ -1,0 +1,70 @@
+name: eval-changed
+# Quality evaluations run at night instead of on every dev PR (20 hosted runners are shared by all of the owner's repos). Starts, on dev, the ones
+# whose product code changed since the last scan that worked. A PR still runs an evaluation when it edits that evaluation itself. What was red the night before is
+# told in one issue. mini-eval stays on dev PRs (the merge gate waits for it); low-end-cpu also runs on every release PR.
+on:
+  schedule:
+    - cron: "7 18 * * *"   # 02:07 Asia/Taipei
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: eval-changed
+  cancel-in-progress: false
+
+jobs:
+  start:
+    if: github.repository == 'sunososobro-hub/tinglongwu'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write    # workflow_dispatch
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: dev
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Start what changed, tell what was red
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: repos/${{ github.repository }}
+          TITLE: "[eval] a nightly evaluation on dev is red"
+        run: |
+          # A scan can start late or be dropped, so count from the last one that worked, not from 24 hours ago
+          since=$(gh api "$R/actions/workflows/eval-changed.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].run_started_at // empty') || since=""
+          export since="${since:-$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)}"
+          base=$(git rev-list -1 --first-parent --before="$since" HEAD)
+          git diff --name-only "$base" HEAD > changed.txt
+          red=""
+          while read -r wf paths; do
+            url=$(gh api "$R/actions/workflows/$wf/runs?branch=dev&event=workflow_dispatch&status=failure&per_page=1" \
+              --jq '.workflow_runs[0] | select(. != null and .created_at > env.since) | .html_url') || url=""
+            if [ -n "$url" ]; then red="$red- $wf: $url"$'\n'; fi
+            if grep -qE "^($paths)" changed.txt; then
+              echo "start $wf" | tee -a "$GITHUB_STEP_SUMMARY"
+              # low-end-cpu measures speed against a base on the same runner: the last scan, or an earlier change of the day would hide in both
+              extra=(); if [ "$wf" = eval.yml ]; then extra=(-f "inputs[base]=$base"); fi
+              gh api -X POST "$R/actions/workflows/$wf/dispatches" -f ref=dev "${extra[@]}" || echo "::warning::$wf could not be started"
+            fi
+          done <<'EOF'
+          eval.yml src/[^/]+/tinglongwu/|eval/|requirements/|pyproject\.toml$|src/system/tinglongwu_setup/manifest\.json$|scripts/(eval_livelag|bench/make_ci_smoke)\.py$|\.github/workflows/eval\.yml$
+          eval-fragments.yml src/flow/tinglongwu/mt_context\.py|src/core/tinglongwu/(hymt|glossary)\.py|src/core/tinglongwu/data/terms/
+          eval-gender.yml src/core/tinglongwu/hymt\.py|shared/mt_spec\.json
+          eval-terms.yml src/core/tinglongwu/glossary\.py|src/core/tinglongwu/data/(hotwords|tech)-ru\.txt
+          eval-diarization.yml src/core/tinglongwu/(speakers|speaker_embed)\.py|requirements/requirements-speaker\.txt|src/system/tinglongwu_setup/(manifest\.json|downloader\.py)
+          eval-disfluency.yml src/core/tinglongwu/disfluency\.py
+          eval-tts-acronyms.yml src/core/tinglongwu/data/tts-acronyms-en\.txt|src/flow/tinglongwu/reverse/tts_acronyms\.py
+          speak-cut-2083.yml src/flow/tinglongwu/reverse/fragments\.py
+          ru-gigaam-bench.yml src/core/tinglongwu/asr_gigaam\.py
+          ru-confidence-bench.yml src/core/tinglongwu/confidence\.py
+          EOF
+          if [ -n "$red" ]; then
+            open=$(gh api "$R/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" --jq '[.[] | select(.title == env.TITLE) | .number][0] // empty')
+            if [ -n "$open" ]; then gh api "$R/issues/$open/comments" -f body="$red" > /dev/null
+            else gh api "$R/issues" -f title="$TITLE" -f body="$red" > /dev/null; fi
+          fi

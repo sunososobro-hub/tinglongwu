@@ -74,6 +74,10 @@ class TextSink(Sink):
         return f"{self.rec} {text}" if self.rec else text
 
     def _who(self, speaker):
+        """The name shown for `speaker`, called for each line as it goes on screen."""
+        shown = getattr(self.names, "shown", None)  # #2411: /last needs the newest label on screen
+        if shown is not None:
+            shown(speaker)
         return self.names.display(speaker) if self.names is not None and speaker else speaker
 
     def write_source(self, src: str, original: str, speaker: str | None = None) -> None:

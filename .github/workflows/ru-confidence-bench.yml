@@ -9,7 +9,6 @@ on:
     paths:
       - .github/workflows/ru-confidence-bench.yml
       - scripts/bench/ru_confidence_bench.py
-      - src/core/tinglongwu/confidence.py
 
 permissions:
   contents: read

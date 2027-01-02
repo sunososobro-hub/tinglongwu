@@ -2,11 +2,11 @@
 
 `python -m tlwu_eval --adjacent-cases eval/adjacent_cases.jsonl [--out adjacent.json]` plays every case (two earlier
 lines, then the line under test) through one `HyMtTranslator` the way a live session's MT worker does: the earlier
-lines are translated first (so they fill the translator's `history`, whose source lines pick glossary terms) and a
-`LineContext` chooses the previous-line context. Same built-in term tables as `tlwu --builtin-glossary`. Variants:
-  both      previous source line + glossary terms of the earlier lines (today's live behaviour for ru)
-  terms     only the terms: no previous line in the prompt
-  previous  only the previous line: `history` emptied before each line, so only the line's own terms are listed
+lines are translated first and a `LineContext` chooses the previous-line context. Same built-in term tables as
+`tlwu --builtin-glossary`. The translator remembers nothing between lines and lists glossary terms of the current
+line only (#2405), so a term of an earlier line cannot reach the prompt; the one piece of earlier content the product
+can add is the previous source line. Variants:
+  previous  the previous source line is in the prompt (today's live behaviour for ru)
   neither   no earlier content at all. Its leak rate is the false-positive rate of the `leak` lists
 Case kinds: short, unfinished (cut off mid-sentence), topic (a finished line about something else), asr_error
 (words split or misheard by the recognizer; `ref` translates what was said).
@@ -24,7 +24,7 @@ from argparse import Namespace
 from . import scoring
 
 KINDS = ("short", "unfinished", "topic", "asr_error")
-VARIANTS = {"both": (True, True), "terms": (False, True), "previous": (True, False), "neither": (False, False)}
+VARIANTS = {"previous": True, "neither": False}  # name -> is the previous source line passed as context
 LINE_S, PAUSE_S = 2.0, 1.0  # made-up audio clock: an ordinary sentence gap, well below CONTEXT_MAX_PAUSE_S
 _END = ".!?…"
 
@@ -85,15 +85,10 @@ def play(tr, case: dict, variant: str, clock=time.perf_counter) -> tuple[str, fl
     from tinglongwu.mt_context import CONTEXT_DEFAULT_LANGS, LineContext
     from tinglongwu.translate import translate_checked  # the live worker's entry to the engine
 
-    use_prev, use_terms = VARIANTS[variant]
     src, tgt = (x.strip() for x in case["pair"].split("->", 1))
-    tr.history.clear()
-    tr._pair = None
-    ctx = LineContext(langs=CONTEXT_DEFAULT_LANGS) if use_prev else None
+    ctx = LineContext(langs=CONTEXT_DEFAULT_LANGS) if VARIANTS[variant] else None
     out, secs, start = "", 0.0, 0.0
     for line in (*case["earlier"], case["src"]):
-        if not use_terms:
-            tr.history.clear()
         before = ctx.before(None, src, start) if ctx is not None else None
         t0 = clock()
         got = translate_checked(tr, line, src, tgt, context=before)
@@ -144,13 +139,15 @@ def _cell(text: str) -> str:
 
 
 def format_report(rep: dict) -> str:
-    lines = ["in the prompt | lines with a leak | leak % | chrF | median MT s/line", "---|---|---|---|---"]
+    lines = ["Glossary terms in the prompt come from the current line only (#2405); the variants differ in the previous "
+             "source line alone.", "",
+             "in the prompt | lines with a leak | leak % | chrF | median MT s/line", "---|---|---|---|---"]
     for v, t in rep["variants"].items():
         lines.append(f"{v} | {t['leaks']} of {t['n']} | {t['leak_pct']} | {t['chrf']} | {t['median_s']}")
     lines += ["", "leaking lines per group | n | " + " | ".join(VARIANTS), "---|---|" + "|".join(["---"] * len(VARIANTS))]
     for name, t in [*rep["kinds"].items(), ("earlier lines have glossary terms", rep["with_earlier_terms"])]:
         if t:
-            lines.append(f"{name} | {t['both']['n']} | " + " | ".join(str(t[v]["leaks"]) for v in VARIANTS))
+            lines.append(f"{name} | {t['previous']['n']} | " + " | ".join(str(t[v]["leaks"]) for v in VARIANTS))
     lines += ["", "leaking output | variant | leak strings | translation", "---|---|---|---"]
     for r in rep["cases"]:
         for v, g in r["variants"].items():

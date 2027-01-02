@@ -45,7 +45,9 @@ def small_glossary(src, tgt):
 
 def test_checked_in_set():
     cases = adjacent.load_cases(SET)
-    assert len(cases) >= 40
+    assert len(cases) >= 340  # #2421: 48 lines gave only 2 leaks, too few to see a halved leak rate
+    assert len({c["src"] for c in cases}) == len(cases)  # every line under test is counted once
+    assert max(Counter(tuple(c["earlier"]) for c in cases).values()) <= 2  # the same earlier lines at most twice
     kinds = Counter(c["kind"] for c in cases)
     assert set(kinds) == set(adjacent.KINDS) and min(kinds.values()) >= 8
     assert any(c["earlier"] == CASE["earlier"] and c["src"] == CASE["src"] for c in cases)  # the issue's reproduction
@@ -60,33 +62,36 @@ def test_leak_check_on_one_leaking_and_one_clean_output():
 def test_each_variant_puts_only_its_own_earlier_content_in_the_prompt(engine):
     tr, llm = engine
     tr.glossary = small_glossary("ru", "zh")
-    seen = {}
+    seen, own = {}, {**CASE, "src": "Ветка тоже, я так понял, что..."}
     for v in adjacent.VARIANTS:
         adjacent.play(tr, CASE, v)
         p = llm.prompts[-1]
         assert CASE["src"] in p
         seen[v] = (CASE["earlier"][1] in p, "ветка 翻译成 分支" in p)
-    assert seen == {"both": (True, True), "terms": (False, True), "previous": (True, False), "neither": (False, False)}
+    assert seen == {"previous": (True, False), "neither": (False, False)}  # #2405: never an earlier line's term
     assert len(llm.prompts) == 3 * len(adjacent.VARIANTS)  # the earlier lines are translated too, like live
+    for v in adjacent.VARIANTS:  # control: the same term is listed when the line under test has it
+        adjacent.play(tr, own, v)
+        assert "ветка 翻译成 分支" in llm.prompts[-1]
 
 
 def test_run_counts_leaks_and_times_only_the_line_under_test(engine):
     tr, _ = engine
     ticks = iter(t for i in range(12) for t in (100.0 * i, 100.0 * i + (i % 3 + 1)))  # calls of 1, 2, 3 s
     rep = adjacent.run([CASE], tr, small_glossary, clock=lambda: next(ticks))
-    assert {v: t["leaks"] for v, t in rep["variants"].items()} == {"both": 1, "terms": 1, "previous": 1, "neither": 0}
-    assert rep["variants"]["both"]["leak_pct"] == 100.0
+    assert {v: t["leaks"] for v, t in rep["variants"].items()} == {"previous": 1, "neither": 0}
+    assert rep["variants"]["previous"]["leak_pct"] == 100.0
     assert all(t["median_s"] == 3.0 for t in rep["variants"].values())
-    assert rep["cases"][0]["variants"]["terms"]["leak"] == ["分支"]
+    assert rep["cases"][0]["variants"]["previous"]["leak"] == ["釋出", "順利"]  # not 分支, the earlier line's term
     assert rep["cases"][0]["earlier_terms"] == ["ветка"]
-    assert rep["variants"]["neither"]["chrf"] > rep["variants"]["both"]["chrf"]
+    assert rep["variants"]["neither"]["chrf"] > rep["variants"]["previous"]["chrf"]
 
 
 def test_a_session_does_not_reach_the_next_one(engine):
     tr, llm = engine
     tr.glossary = small_glossary("ru", "zh")
-    adjacent.play(tr, CASE, "both")
-    adjacent.play(tr, {**CASE, "earlier": ["Тесты прошли.", "Отчёт готов."]}, "both")
+    adjacent.play(tr, CASE, "previous")
+    adjacent.play(tr, {**CASE, "earlier": ["Тесты прошли.", "Отчёт готов."]}, "previous")
     assert "分支" not in "".join(llm.prompts[3:]) and "релиз" not in "".join(llm.prompts[3:])
 
 
@@ -104,7 +109,7 @@ def test_bad_cases_are_refused(tmp_path, change, error, capsys):
     assert error in capsys.readouterr().err
 
 
-def test_command_prints_the_four_variants_with_the_live_tables(tmp_path, engine, capsys):
+def test_command_prints_both_variants_with_the_live_tables(tmp_path, engine, capsys):
     f, out = tmp_path / "c.jsonl", tmp_path / "r.json"
     f.write_text(json.dumps(CASE, ensure_ascii=False), encoding="utf-8")
     from argparse import Namespace
@@ -112,7 +117,8 @@ def test_command_prints_the_four_variants_with_the_live_tables(tmp_path, engine,
     assert adjacent_cases_main(Namespace(adjacent_cases=str(f), out=str(out)), engine[0]) == 0
     shown = capsys.readouterr().out
     assert all(f"\n{v} | " in shown for v in adjacent.VARIANTS)
+    assert "current line only" in shown and "\nboth | " not in shown and "\nterms | " not in shown
     assert "\nt-1 | 另外，我的理解是，釋出很順利" in shown.split("all outputs")[1]
     rep = json.loads(out.read_text(encoding="utf-8"))
-    assert rep["variants"]["both"]["leaks"] == 1
+    assert rep["variants"]["previous"]["leaks"] == 1
     assert "ветка" in rep["cases"][0]["earlier_terms"]  # from the built-in ru tables, no test glossary here
