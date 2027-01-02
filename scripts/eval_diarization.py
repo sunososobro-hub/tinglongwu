@@ -80,7 +80,10 @@ def evaluate(items, labeler, clock=None):
         times.append(dt)
     clusterer = getattr(labeler, "clusterer", None)
     seen = [clusterer.kept(p) if clusterer is not None else p for p in pred]
-    from tinglongwu.speakers import UNKNOWN
+    from tinglongwu.speakers import UNKNOWN, split_guess
+
+    # #2409: a "N?" line is shown as speaker N (marked), so it is scored as N, and N? is not one more label
+    pred, seen = [split_guess(p)[0] for p in pred], [split_guess(p)[0] for p in seen]
 
     return {"accuracy": round(best_mapping_accuracy(true, seen), 2),
             "p50_s": round(statistics.median(times), 4) if times else 0.0,

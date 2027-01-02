@@ -9,7 +9,7 @@ import sys
 import threading
 
 from .sink import TextSink
-from .speakers import LABEL_PREFIX, UNKNOWN, SpeakerBook
+from .speakers import LABEL_PREFIX, UNKNOWN, SpeakerBook, split_guess
 
 USAGE = (f"tlwu: to name speakers type  /name N NAME  ({LABEL_PREFIX}N)  or  /last NAME  (who spoke last), "
          "then Enter")
@@ -155,7 +155,7 @@ class SpeakerNamer:
             else:
                 return USAGE
             self._sync()
-            label = self.book.resolve(label)
+            label = split_guess(self.book.resolve(label))[0]  # #2409: "/last" after a "N?" line names N
             self.book.rename(label, name)
             if self.save is not None:  # the same "fix" line as a GUI rename (#2212)
                 self.save({"rename": label, "name": name})
