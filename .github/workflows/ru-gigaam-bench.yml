@@ -9,7 +9,6 @@ on:
     paths:
       - .github/workflows/ru-gigaam-bench.yml
       - scripts/bench/ru_gigaam_bench.py
-      - src/core/tinglongwu/asr_gigaam.py
 
 permissions:
   contents: read

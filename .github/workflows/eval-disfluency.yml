@@ -12,7 +12,6 @@ on:
       - .github/workflows/eval-disfluency.yml
       - eval/disfluency_cases.jsonl
       - eval/tlwu_eval/disfluency.py
-      - src/core/tinglongwu/disfluency.py
   workflow_dispatch:
 
 permissions:

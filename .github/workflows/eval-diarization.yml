@@ -22,11 +22,6 @@ on:
       - scripts/bench/diarization_clip.py
       - scripts/bench/speaker_sessions.py
       - scripts/bench_speaker_options.py
-      - src/core/tinglongwu/speakers.py
-      - src/core/tinglongwu/speaker_embed.py
-      - requirements/requirements-speaker.txt
-      - src/system/tinglongwu_setup/manifest.json
-      - src/system/tinglongwu_setup/downloader.py
   workflow_dispatch:
     inputs:
       runs:

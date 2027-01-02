@@ -13,9 +13,6 @@ on:
       - scripts/bench/term_eval.py
       - scripts/bench/acronym_eval.py
       - eval/matrix_pins.json
-      - src/core/tinglongwu/glossary.py
-      - src/core/tinglongwu/data/hotwords-ru.txt
-      - src/core/tinglongwu/data/tech-ru.txt
       - scripts/bench/slang_eval.py
       - scripts/bench/ru_meeting_ab.py
   workflow_dispatch:

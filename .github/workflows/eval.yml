@@ -121,6 +121,7 @@ jobs:
           if-no-files-found: warn
 
   low-end-cpu:
+    if: github.base_ref != 'dev'  # dev PRs: eval-changed.yml runs it at night; release PRs and manual runs always
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:

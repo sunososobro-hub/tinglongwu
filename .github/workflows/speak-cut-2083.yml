@@ -14,7 +14,6 @@ on:
     paths:
       - .github/workflows/speak-cut-2083.yml
       - eval/tlwu_eval/speak_cut_2083.py
-      - src/flow/tinglongwu/reverse/fragments.py
   workflow_dispatch:
     inputs:
       runs:
