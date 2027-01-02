@@ -117,31 +117,33 @@ def test_no_option_and_no_flag_for_other_sources_even_when_saved(tmp_path, lang)
     assert m.ran("RUN tlwu") and "--asr-engine" not in m.ran("RUN tlwu")[0], out
 
 
-def test_whisper_stays_the_default(tmp_path):
+def test_without_the_model_whisper_is_named_explicitly(tmp_path):
     m = Menu(tmp_path)
-    m.model()
     out = m.run(*LISTEN)
-    assert m.ran("RUN tlwu") and "--asr-engine" not in m.ran("RUN tlwu")[0], out
+    assert "--asr-engine whisper" in m.ran("RUN tlwu")[0], out
     assert "ru_asr" not in m.saved()
 
 
-def test_installed_model_switches_on_without_asking_and_is_remembered(tmp_path):
+def test_installed_model_is_the_default_and_r_switches_it_off(tmp_path):
     m = Menu(tmp_path)
     m.model()
-    out = m.run("r", *LISTEN)
-    assert "Download now?" not in out.split("Better Russian", 1)[1] and not m.ran("SETUP --gigaam-ru")
+    m.runtime(True)
+    out = m.run(*LISTEN)
     assert "--lang ru --asr-engine gigaam" in m.ran("RUN tlwu")[0], out
-    assert "ru_asr=gigaam" in m.saved()
+    assert "ru_asr" not in m.saved() and not m.ran("SETUP --gigaam-ru")
+    m.run("r", *LISTEN)
+    assert "--asr-engine whisper" in m.ran("RUN tlwu")[0] and "ru_asr=whisper" in m.saved()
     m.run(*LISTEN)  # next start: remembered
-    assert "--asr-engine gigaam" in m.ran("RUN tlwu")[0]
-    m.run("r", *LISTEN)  # and R switches it off again
-    assert "--asr-engine" not in m.ran("RUN tlwu")[0] and "ru_asr=whisper" in m.saved()
+    assert "--asr-engine whisper" in m.ran("RUN tlwu")[0]
+    m.run("r", *LISTEN)
+    assert "--asr-engine gigaam" in m.ran("RUN tlwu")[0] and "ru_asr=gigaam" in m.saved()
 
 
 def test_meeting_mode_gets_the_flag_on_the_listen_side_only(tmp_path):
     m = Menu(tmp_path)
     m.model()
-    out = m.run("r", *MEETING)
+    m.runtime(True)
+    out = m.run(*MEETING)
     assert m.ran("RUN proto"), out
     speak, listen = m.ran("RUN proto")[0].split(" --listen ", 1)
     assert "--asr-engine" not in speak and "--lang ru --asr-engine gigaam" in listen
@@ -163,7 +165,7 @@ def test_missing_pieces_say_the_size_and_yes_runs_the_setup(tmp_path, model, run
 def test_declined_failed_or_offline_stays_on_whisper(tmp_path, answers, env):
     m = Menu(tmp_path)
     out = m.run(*answers, *LISTEN, **env)
-    assert "ru_asr" not in m.saved() and "--asr-engine" not in m.ran("RUN tlwu")[0], out
+    assert "ru_asr" not in m.saved() and "--asr-engine whisper" in m.ran("RUN tlwu")[0], out
     assert len(m.ran("SETUP --gigaam-ru")) == (1 if env.get("FAKE_SETUP_FAILS") else 0)
 
 

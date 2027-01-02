@@ -123,8 +123,11 @@ tlwu_pick_ui_lang() {
 }
 
 # #2418 "better Russian" (key R, Linux menu, Russian source only): ru_asr=gigaam in the config = GigaAM v3 instead of
-# Whisper for what the other side says; unset = Whisper. Size and file checks are the window version's (gui/ru_asr.py).
-tlwu_ru_asr_on() { [ "$(tlwu_cfg_get ru_asr)" = "gigaam" ]; }
+# Whisper for what the other side says; unset = GigaAM once it is installed (#2431). Size and file checks are the window version's (gui/ru_asr.py).
+tlwu_ru_asr_on() {
+  local v; v="$(tlwu_cfg_get ru_asr)"
+  [ "$v" = "gigaam" ] || { [ -z "$v" ] && [ "$(tlwu_ru_asr_mb)" = "0" ]; }
+}
 tlwu_ru_asr_mb() {  # MB still to download (model + runtime); 0 = ready
   python -c "from tinglongwu.gui import ru_asr as r; from tinglongwu.models import models_dir; d = models_dir(None); a, b = not r.model_installed(d), r.runtime_missing(d); print(r.size_mb(d, a, b) if a or b else 0)"
 }

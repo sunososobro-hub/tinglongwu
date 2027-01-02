@@ -208,8 +208,9 @@ if [ "$mode" = "2" ] && { [ "$SPEAK" = "ru" ] || { [ "$SPEAK" = "follow" ] && pr
 fi
 LISTEN_LANG=(--lang "$L"); [ "$L" = "auto" ] && LISTEN_LANG=(--lang auto --lang-candidates "$CANDS")
 # #2418: the remembered R choice, listen side only; a model that is gone is offered again, else Whisper
-if [ "$IS_MAC" != "1" ] && [ "$L" = "ru" ] && { [ "$mode" = "1" ] || [ "$BOTH" = "1" ]; } && tlwu_ru_asr_on && tlwu_ru_asr_ready; then
-  LISTEN_LANG+=(--asr-engine gigaam)
+if [ "$IS_MAC" != "1" ] && [ "$L" = "ru" ] && { [ "$mode" = "1" ] || [ "$BOTH" = "1" ]; }; then
+  if tlwu_ru_asr_on && tlwu_ru_asr_ready; then LISTEN_LANG+=(--asr-engine gigaam)
+  else LISTEN_LANG+=(--asr-engine whisper); fi   # off must be explicit: the CLI default for ru is GigaAM (#2431)
 fi
 HY_NOTE="$(mp M_HY_NOTE)"
 # Subtitles and audio are never stored unless asked: default N, asked every start (#239: audio only with --record)
