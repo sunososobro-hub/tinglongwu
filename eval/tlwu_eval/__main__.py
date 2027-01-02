@@ -255,7 +255,7 @@ def fragment_cases_main(a, translate=None) -> int:
 
 
 def adjacent_cases_main(a, translator=None) -> int:
-    """#2404: how often a line's translation contains the earlier lines' content, for four prompt variants."""
+    """#2404: how often a line's translation contains the earlier lines' content, with and without the previous line."""
     try:
         cases = adjacent.load_cases(a.adjacent_cases)
         if not cases:
@@ -334,7 +334,7 @@ def main(argv=None, engines: Engines | None = None, totals=None, comet_model=Non
                         "line alone, with the previous line as context, and with cut-off lines marked (#1258)")
     p.add_argument("--adjacent-cases", metavar="FILE.jsonl",
                    help="#2404: Hy-MT2 on lines that follow two earlier lines, as in a live session: leak rate of the "
-                        "earlier lines' content, chrF and median MT time for four prompt variants")
+                        "earlier lines' content, chrF and median MT time with and without the previous source line")
     p.add_argument("--fragments-diff", nargs=2, metavar=("OFF.json", "ON.json"),
                    help="#2072: per-case MT output of two --fragment-cases reports (term tables off / on), as a table")
     p.add_argument("--case-prefix", default="", metavar="ID",
