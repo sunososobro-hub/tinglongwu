@@ -220,7 +220,8 @@ def parse_args(argv=None):
                    help="with --probe --speed: ignore the remembered result and measure again")
     p.add_argument("--speakers", action="store_true",
                    help="label each sentence Speaker N in the log (local sherpa-onnx; needs requirements/requirements-speaker.txt "
-                        "and tlwu-setup --speaker-model). Off by default")
+                        "and tlwu-setup --speaker-model). Off by default. In a terminal, name a speaker while it runs: "
+                        "type /name N NAME (speaker N) or /last NAME (who spoke last), then Enter")
     p.add_argument("--force", action="store_true",
                    help="run even on a CPU without AVX2 (below the minimum spec, see README)")
     a = p.parse_args(argv)
@@ -993,6 +994,10 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
                 if hasattr(w, "resolve_speaker"):
                     w.resolve_speaker = labeler.resolve
                 w = getattr(w, "inner", None)
+    if getattr(a, "speakers", False):  # #2411: /name and /last typed in the terminal
+        from .console_input import attach_speaker_names
+
+        attach_speaker_names(a, sink, inner, labeler)
     lat =(lambda m: print(m, file=sys.stderr, flush=True)) if getattr(a, "debug_latency", False) else None
     on_record, rec_file = latency_recorder(getattr(a, "latency_jsonl", None), lat, getattr(a, "listen_side", False)) if not audio_clock else (None, None)
     close_voice, interrupted = None, False

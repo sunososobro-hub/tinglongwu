@@ -66,6 +66,9 @@ class ListenSide:
                 print(f"tlwu: listen side stopped: {describe_error(e)}", file=sys.stderr, flush=True)
 
     def start(self) -> ListenSide:
+        from ..console_input import claim_for
+
+        claim_for(self.args)  # #2411: one stdin reader, before the speak side's confirm prompt can open its own
         if getattr(self.args, "stream", False) and self._unguard is None:  # #2123: ▶ lines step around ◀ drafts
             from ..stream import guard_console
 
