@@ -37,9 +37,11 @@ def parse_args(argv=None):
     p.add_argument("--model", default=None,
                    help="Whisper size (default: 'small' if downloaded, else the best downloaded one)",
                    choices=["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"])
-    p.add_argument("--asr-engine", default="whisper", choices=["whisper", "gigaam"],
-                   help="speech recognizer: whisper (default) or gigaam = GigaAM v3, Russian only (--lang ru), on the "
-                        "CPU; needs `tlwu-setup --gigaam-ru`, else the session uses Whisper (#2361)")
+    p.add_argument("--asr-engine", default=None, choices=["auto", "whisper", "gigaam"],
+                   help="speech recognizer: auto (default) = the one recommended for --lang: GigaAM v3 for Russian, "
+                        "Whisper for everything else; whisper = always Whisper (also when only --model is given); "
+                        "gigaam = GigaAM v3, Russian only, on the CPU. GigaAM needs `tlwu-setup --gigaam-ru`, else "
+                        "the session uses Whisper (#2361, #2431)")
     p.add_argument("--quality", default="auto", choices=["auto", "fast", "balanced", "quality"],
                    help="speech model picked for this machine when --model is not given: auto (default) = "
                         "balanced = recommended for the detected hardware (see --probe); fast = smaller model, "
@@ -224,6 +226,8 @@ def parse_args(argv=None):
     p.add_argument("--force", action="store_true",
                    help="run even on a CPU without AVX2 (below the minimum spec, see README)")
     a = p.parse_args(argv)
+    if a.asr_engine is None:  # #2431: --model names a Whisper size, so on its own it is a choice of Whisper
+        a.asr_engine = "whisper" if a.model else "auto"
     if a.paced and not a.file:
         p.error("--paced needs --file (live capture is always real time)")
     if a.latency_jsonl and a.file and not a.paced:
@@ -456,6 +460,14 @@ def _cpu_fallback_model(model: str, mdir, was_vulkan: bool, say) -> str:
     return model
 
 
+def wants_gigaam(a) -> bool:
+    """#2431: --asr-engine gigaam, or auto with a source language whose recommended recognizer is GigaAM."""
+    from .listen_langs import GIGAAM, recognizers_for
+
+    engine = getattr(a, "asr_engine", "whisper")
+    return engine == GIGAAM or (engine == "auto" and recognizers_for(a.lang).recommended == GIGAAM)
+
+
 def live_recognizer(a, mdir, dev: str, glossary=None, cands=None, *, select=None, ready=None, vulkan=None,
                     env=None, say=None, allowed=None, shared_load=None):
     """#1759: the live session's speech engine. CUDA (dev "cuda") -> faster-whisper on the GPU, unchanged. No CUDA:
@@ -471,7 +483,7 @@ def live_recognizer(a, mdir, dev: str, glossary=None, cands=None, *, select=None
     say = say or (lambda m: print(m, file=sys.stderr, flush=True))
     kw = dict(glossary=glossary, candidates=cands, lang_file=getattr(a, "lang_file", None),
               beam=getattr(a, "cpu_beam", None), threads=getattr(a, "cpu_threads", None))
-    if getattr(a, "asr_engine", "whisper") == "gigaam":  # #2361: opt-in, Russian only; None = said why, go on with Whisper
+    if wants_gigaam(a):  # #2361: Russian only, #2431: its default; None = said why, go on with Whisper
         from . import asr_gigaam
 
         rec = asr_gigaam.make(a, mdir, glossary, say)
@@ -865,6 +877,10 @@ def _run_session(a, sink=None, draft_factory=None, stop=None, status=None, notic
         cands = parse_candidates(a.lang_candidates)
         print(f"tlwu: language follows the speaker among {','.join(cands)}", file=sys.stderr)
     asr, asr_backend = live_recognizer(a, mdir, dev, glossary, cands)  # #1759: cuda > vulkan > cpu
+    if notice is not None and asr_backend != "gigaam" and a.lang == "ru" and wants_gigaam(a):  # #2431: the window
+        from .i18n import t
+
+        notice(t("ru_asr_fallback"))
     if thread_budget.both():  # #2103: meeting mode names each side's ASR backend
         print(f"tlwu: listen ASR = {asr_backend if asr_backend == 'vulkan' else asr.device}", file=sys.stderr,
               flush=True)

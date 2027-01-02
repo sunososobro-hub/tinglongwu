@@ -12,9 +12,10 @@ def install(mdir):
         (d / n).write_bytes(b"x")
 
 
-def test_off_by_default_and_only_for_russian():
+def test_default_follows_the_table_and_only_for_russian():
     s = dict(core.DEFAULTS, lang="ru")
-    assert "--asr-engine" not in core.settings_to_argv(s)
+    argv = core.settings_to_argv(s)
+    assert argv[argv.index("--asr-engine") + 1] == "auto"
     s["ru_asr"] = True
     argv = core.settings_to_argv(s)
     assert argv[argv.index("--asr-engine") + 1] == "gigaam"
@@ -88,4 +89,4 @@ def test_window_shows_it_for_russian_and_finishes_a_download(app, tmp_path, monk
     warned = []
     monkeypatch.setattr(ga.messagebox, "showwarning", lambda *x, **k: warned.append(x))
     a._pack_done("gigaam", 1)
-    assert a.settings["ru_asr"] is False and not a.v_ru_asr.get() and warned
+    assert a.settings["ru_asr"] is None and not a.v_ru_asr.get() and warned

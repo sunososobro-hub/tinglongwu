@@ -1288,7 +1288,7 @@ def settings_to_argv(s: dict, outputs: list[str] | None = None, notice=None) -> 
         argv += ["--quality", quality]
     from . import ru_asr
 
-    argv += ru_asr.argv(s)  # #2363: opt-in, Russian source only
+    argv += ru_asr.argv(s)  # #2363: Russian source only; #2431: on by default
     if s.get("gpu_use") == "off":  # #1531: the manual switch, only under Advanced; auto = the CLI falls back to CPU itself
         argv += ["--device", "cpu"]
     argv += ["--mt-pending"]  # #1375: Hy-MT2 still downloading -> source-text subtitles, translation switches on later

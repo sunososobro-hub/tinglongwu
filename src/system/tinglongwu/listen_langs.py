@@ -1,7 +1,8 @@
 """#2424: the languages the user wants to understand, and the recognizer recommended for each of them.
 
 Standard library only and no package imports, so tlwu-setup (which never imports `tinglongwu`) can load this file by
-path, as tinglongwu_setup/msg.py does with i18n_setup.py. Recommendation only: nothing here picks an engine or downloads.
+path, as tinglongwu_setup/msg.py does with i18n_setup.py. Nothing here downloads; `tlwu --asr-engine auto` (the default)
+follows the table (#2431).
 
 The answer shares chosen_langs.json in the models folder with the installer's language question:
   "langs"   packs the user agreed to download in tlwu-setup; written by setup only

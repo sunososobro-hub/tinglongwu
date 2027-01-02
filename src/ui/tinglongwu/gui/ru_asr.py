@@ -1,6 +1,6 @@
 """#2363: the "better Russian" switch: GigaAM v3 instead of Whisper for Russian speech, offered only while the source
-language is Russian. Off by default. No tkinter here (the GUI passes `ask` / `start`); the switch only adds
-`--asr-engine gigaam` to the listen command, and the CLI goes on with Whisper when the add-on is missing."""
+language is Russian. #2431: on by default once the add-on is installed. No tkinter here (the GUI passes `ask` / `start`);
+the switch only sets `--asr-engine`, and the CLI goes on with Whisper when the add-on is missing."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -29,7 +29,20 @@ def runtime_missing(mdir) -> bool:
 
 
 def argv(s: dict) -> list[str]:
-    return ["--asr-engine", "gigaam"] if s.get(SETTING) is True and s.get("lang") == LANG else []
+    """Always explicit for Russian: with --model (manual quality) an absent --asr-engine would mean Whisper."""
+    if s.get("lang") != LANG:
+        return []
+    return ["--asr-engine", {True: "gigaam", False: "whisper"}.get(s.get(SETTING), "auto")]
+
+
+def saved_choice(value, mdir, model_ok=model_installed):
+    """#2431: the saved setting at start. Before it, False was written for everybody, chosen or not. Without the add-on
+    there was nothing to switch off, so that False is no choice (None = the default); with it, False is kept."""
+    return None if value is False and not model_ok(mdir) else value
+
+
+def switch_on(value, mdir, model_ok=model_installed) -> bool:
+    return value is not False and model_ok(mdir)
 
 
 def size_mb(mdir, no_model: bool, no_runtime: bool) -> int:

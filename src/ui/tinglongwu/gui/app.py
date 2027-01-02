@@ -1282,7 +1282,8 @@ class App(GpuOfferMixin, UpdateMixin, ListenLangsMixin):
         # #2363: its own row under the others, on screen only while the source language is Russian
         from . import ru_asr
 
-        self.v_ru_asr = tk.BooleanVar(value=self.settings.get(ru_asr.SETTING) is True and ru_asr.model_installed(models_dir()))
+        self.settings[ru_asr.SETTING] = ru_asr.saved_choice(self.settings.get(ru_asr.SETTING), models_dir())
+        self.v_ru_asr = tk.BooleanVar(value=ru_asr.switch_on(self.settings[ru_asr.SETTING], models_dir()))
         self.chk_ru_asr = self._tx(ttk.Checkbutton(b, variable=self.v_ru_asr, command=self._ru_asr_toggled), "gui_ru_asr")
         self.v_lang.trace_add("write", lambda *_: self._ru_asr_sync())
         self._ru_asr_sync()
@@ -1387,8 +1388,9 @@ class App(GpuOfferMixin, UpdateMixin, ListenLangsMixin):
         else:
             self.chk_ru_asr.grid_remove()
 
-    def _ru_asr_set(self, on: bool):
-        self.v_ru_asr.set(on)
+    def _ru_asr_set(self, on: bool | None):
+        """None = no choice: a declined or failed download is not a choice of Whisper (#2431)."""
+        self.v_ru_asr.set(bool(on))
         self.settings["ru_asr"] = on
         save_settings(self.settings)
 
@@ -1416,7 +1418,7 @@ class App(GpuOfferMixin, UpdateMixin, ListenLangsMixin):
             _diag.swallowed(__name__)
             res = "off"
         if res != "downloading":  # else saved when the download succeeded (_ru_asr_done)
-            self._ru_asr_set(res == "on")
+            self._ru_asr_set(True if res == "on" else None if want else False)
 
     def _ru_asr_done(self, rc: int):
         from ..models import models_dir
@@ -1428,7 +1430,7 @@ class App(GpuOfferMixin, UpdateMixin, ListenLangsMixin):
         self._sync_quick()
         ok = rc == 0 and ru_asr.model_installed(models_dir()) and not ru_asr.runtime_missing(models_dir())
         wanted = bool(self.v_ru_asr.get())  # it may have been switched off during the download
-        self._ru_asr_set(ok and wanted)
+        self._ru_asr_set(wanted if ok else None)
         self._status_text(t("gui_ru_asr_ok") if ok and wanted else "")
         if wanted and not ok:
             messagebox.showwarning(core.ui_text("gui_ru_asr"), t("gui_ru_asr_fail"), parent=self.root)
