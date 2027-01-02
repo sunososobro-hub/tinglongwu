@@ -127,7 +127,7 @@ macOS：`pf` 規則（`block drop out quick all user $USER`，以 `pfctl -f` 載
 自動更新（預設開啟）每天檢查一次 GitHub 是否有新版，不傳送任何 ID 或個人資料；安裝時取消勾選或設定 `TLWU_OFFLINE=1` 即完全不連網（[細節](privacy.md)）。翻譯、音訊和字幕從不連網。
 
 ## 主題詞庫（`--glossary PATH`）
-用純文字檔讓 tlwu 適應特定主題：`PATH` 可為 UTF-8 的 `.txt` 檔或放多個 `.txt` 的資料夾。每行一筆 `原文 = 譯文`；`#` 開頭為註解；沒有 `=` 的行視為提示詞；`a | b = 譯文` 可加入別的原文寫法（例如常聽錯的字）。原文詞會作為 `hotwords` 交給 Whisper；目標為中文時，原文出現在當前句子或前 2 行的條目（不分大小寫、容許俄文詞尾變化）會以模型卡的術語參考格式寫進 Hy-MT2 提示（`tinglongwu/hymt.py` 的 `HyMtTranslator._terms` -> `build_prompt`）；目標為其他語言時 Hy-MT2 不會收到譯文。中文輸出另會依條目的 `~` 錯誤譯法清單修正（Hy-MT2 與 OPUS 中轉皆適用）。選用的 ollama／fm 引擎則在所有目標語言都會收到同樣的條目，要求使用指定譯法。`2.4 = 2.4 GHz` 這類數字條目也會把辨識結果的「2 и 4」「2,4」改成「2.4」。僅限明確指定、完全離線。範例：`docs/examples/glossary_wifi_ru.txt`。
+用純文字檔讓 tlwu 適應特定主題：`PATH` 可為 UTF-8 的 `.txt` 檔或放多個 `.txt` 的資料夾。每行一筆 `原文 = 譯文`；`#` 開頭為註解；沒有 `=` 的行視為提示詞；`a | b = 譯文` 可加入別的原文寫法（例如常聽錯的字）。原文詞會作為 `hotwords` 交給 Whisper；目標為中文時，原文出現在當前這一行的條目（不分大小寫、容許俄文詞尾變化；最多 8 筆，譯文相同的只算一筆）會以模型卡的術語參考格式寫進 Hy-MT2 提示（`tinglongwu/hymt.py` 的 `HyMtTranslator._terms` -> `build_prompt`）；目標為其他語言時 Hy-MT2 不會收到譯文。中文輸出另會依條目的 `~` 錯誤譯法清單修正（Hy-MT2 與 OPUS 中轉皆適用）。選用的 ollama／fm 引擎則在所有目標語言都會收到當前句子與前 2 行的條目，要求使用指定譯法。`2.4 = 2.4 GHz` 這類數字條目也會把辨識結果的「2 и 4」「2,4」改成「2.4」。僅限明確指定、完全離線。範例：`docs/examples/glossary_wifi_ru.txt`。
 ```
 tlwu --lang ru --model large-v3-turbo --stream --glossary docs/examples/glossary_wifi_ru.txt
 ```

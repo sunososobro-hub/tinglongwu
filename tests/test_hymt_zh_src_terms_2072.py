@@ -48,4 +48,4 @@ def test_everyday_zh_line_and_other_pairs_get_no_term_lines(tmp_path):
     tr.translate("歷史重現在眼前。", "zh", "en")
     assert "reproduce" not in fake.calls[-1]
     tr2, fake2 = _tr(tmp_path / "b", "en", "ja")
-    assert tr2._terms("reproduce the bug", "ja", (), "en") == []
+    assert tr2._terms("reproduce the bug", "ja", "en") == []
