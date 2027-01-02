@@ -19,6 +19,10 @@ on:
         type: choice
         options: [small, base, tiny, large-v3-turbo]
         default: small
+      base:
+        description: "Commit that low-end-cpu measures speed against (full sha; empty = the parent of the tested commit). eval-changed.yml passes the last night's dev."
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -121,6 +125,7 @@ jobs:
           if-no-files-found: warn
 
   low-end-cpu:
+    if: github.base_ref != 'dev'  # dev PRs: eval-changed.yml runs it at night; release PRs and manual runs always
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -196,9 +201,12 @@ jobs:
         # HEAD^1 of the PR merge commit is the base tip. #796: it runs in its own venv with the base checkout's own
         # requirements / pyproject, so a PR that only bumps a dependency is compared with the dependencies dev had
         # (the PR venv would give both runs the PR's packages). A venv or install failure falls back like a failed run.
+        env:
+          BASE_SHA: ${{ inputs.base }}
         run: |
           set +e
-          git worktree add -q "$RUNNER_TEMP/base" HEAD^1 || exit 0
+          if [ -n "$BASE_SHA" ]; then git fetch -q --depth=1 origin "$BASE_SHA" || { echo "no such base: $BASE_SHA"; exit 1; }; fi
+          git worktree add -q "$RUNNER_TEMP/base" "${BASE_SHA:-HEAD^1}" || exit 0
           cd "$RUNNER_TEMP/base"
           BASE_VENV="$RUNNER_TEMP/base-venv"
           BASE_PY="$BASE_VENV/bin/python"

@@ -73,6 +73,10 @@ M_ASK_KOKORO='尚未安裝英文語音（Kokoro，約 120 MB）。現在安裝�
 M_VOSK_LICENSE='俄文語音模型上游未標示授權；下載請自負責任'
 M_ASK_VOSK='現在下載俄文語音模型嗎（選用）？[y/N] '
 M_ASK_PIPER_RU='現在下載 Piper 俄文語音嗎（CC0，建議）？[y/N] '
+# #2418 Linux menu: GigaAM for a Russian source
+M_OPT_RU_ASR='  R) 俄語加強，聽錯的字更少：%s（按 R 切換）'
+M_ASK_RU_ASR='俄語加強需要下載約 %s MB，只需連網這一次。現在下載嗎？[y/N] '
+M_RU_ASR_KEEP='沒有變更：俄語照原本的方式辨識（Whisper）。'
 M_VOSK_OPTIN='尚未安裝俄文語音模型（選用，需主動啟用）：俄文只顯示字幕。之後要啟用：tlwu-setup --vosk-tts-ru'
 M_UPD_PKG_ASK='相依套件有變動。現在執行 "python -m pip install -e ."？[y/N] '
 M_OFFLINE_BANNER='[離線模式] TLWU_OFFLINE=1：不更新、不下載。'

@@ -122,6 +122,31 @@ tlwu_pick_ui_lang() {
   tlwu_load_i18n
 }
 
+# #2418 "better Russian" (key R, Linux menu, Russian source only): ru_asr=gigaam in the config = GigaAM v3 instead of
+# Whisper for what the other side says; unset = GigaAM once it is installed (#2431). Size and file checks are the window version's (gui/ru_asr.py).
+tlwu_ru_asr_on() {
+  local v; v="$(tlwu_cfg_get ru_asr)"
+  [ "$v" = "gigaam" ] || { [ -z "$v" ] && [ "$(tlwu_ru_asr_mb)" = "0" ]; }
+}
+tlwu_ru_asr_mb() {  # MB still to download (model + runtime); 0 = ready
+  python -c "from tinglongwu.gui import ru_asr as r; from tinglongwu.models import models_dir; d = models_dir(None); a, b = not r.model_installed(d), r.runtime_missing(d); print(r.size_mb(d, a, b) if a or b else 0)"
+}
+tlwu_ru_asr_ready() {  # 0 = installed, or installed now after a yes (default no); 1 = stays on Whisper, said why
+  local mb ans=""
+  mb="$(tlwu_ru_asr_mb)" || { m M_RU_ASR_KEEP; return 1; }
+  [ "$mb" != "0" ] || return 0
+  if [ "${TLWU_OFFLINE:-}" = "1" ]; then m M_OFFLINE_MISSING "tlwu-setup --online --gigaam-ru"; return 1; fi
+  read -rp "$(mp M_ASK_RU_ASR "$mb")" ans || ans=""
+  case "$ans" in y|Y|yes|YES|Yes) tlwu-setup --gigaam-ru && return 0 ;; esac
+  m M_RU_ASR_KEEP
+  return 1
+}
+tlwu_toggle_ru_asr() {
+  if tlwu_ru_asr_on; then tlwu_cfg_set ru_asr whisper
+  elif tlwu_ru_asr_ready; then tlwu_cfg_set ru_asr gigaam; fi
+}
+tlwu_ru_asr_label() { if tlwu_ru_asr_on; then mp M_ON; else mp M_OFF; fi; }
+
 # #2103: meeting mode's ASR backend per side (config meet_asr, key D in the Linux menu) for a direct A/B.
 # #2116: key D cycles A auto (both on the iGPU) -> B listen_cpu (speak iGPU, listen CPU) -> C speak_cpu (default, = the
 # menu before #2103) -> D shared (one iGPU model, both sides queued) -> A. The label carries the letter for the owner.

@@ -15,11 +15,7 @@ on:
       - eval/tlwu_eval/fragments.py
       - eval/adjacent_cases.jsonl
       - eval/tlwu_eval/adjacent.py
-      - src/flow/tinglongwu/mt_context.py
-      - src/core/tinglongwu/hymt.py
       # #1799: the term tables and their matcher change the ru tables off/on comparison below
-      - src/core/tinglongwu/glossary.py
-      - src/core/tinglongwu/data/terms/**
   workflow_dispatch:
 
 permissions:
