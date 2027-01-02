@@ -135,10 +135,18 @@ def saved_langs(mdir: Path) -> str:
     return ",".join(langs)
 
 
-def save_langs(mdir: Path, langs: str) -> None:
+def save_langs(mdir: Path, langs: str, keep_listen: bool = False) -> None:
+    """`keep_listen`: nobody was asked in this run (TLWU_PACKS / TLWU_YES), so keep the answer given in the app
+    ("listen", #2424, see tinglongwu/listen_langs.py). An answer typed here is newer and replaces it."""
+    data: dict = {"langs": [x for x in langs.split(",") if x]}
     try:
+        if keep_listen:
+            try:
+                data["listen"] = json.loads((mdir / SAVED_FILE).read_text("utf-8"))["listen"]
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
         mdir.mkdir(parents=True, exist_ok=True)
-        (mdir / SAVED_FILE).write_text(json.dumps({"langs": [x for x in langs.split(",") if x]}), "utf-8")
+        (mdir / SAVED_FILE).write_text(json.dumps(data), "utf-8")
     except OSError:
         pass  # best effort: the next run just asks again
 
