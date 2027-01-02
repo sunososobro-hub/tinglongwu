@@ -110,6 +110,7 @@ while :; do
   if [ "$L" = "auto" ]; then m M_OPT_SPEAK_AUTO; else m M_OPT_SPEAK "$N" "$NS"; fi
   m M_OPT_LISTEN "$N"
   m M_OPT_LANG
+  [ "$L" != "ru" ] || [ "$IS_MAC" = "1" ] || m M_OPT_RU_ASR "$(tlwu_ru_asr_label)"   # #2418
   m M_OPT_UPDATE
   m M_OPT_GUI
   m M_OPT_AUTOUPD "$AU"
@@ -128,6 +129,7 @@ while :; do
     d|D) [ "$IS_MAC" = "1" ] && { m M_BAD_OPTION; continue; }; tlwu_toggle_asr_split; continue ;;   # #2103
     v|V) if [ "$IS_MAC" = "1" ]; then m M_BAD_OPTION; else tlwu_toggle_original_voice; fi; continue ;;
     s|S) tlwu_ask_my_gender; continue ;;   # #2107
+    r|R) if [ "$L" = "ru" ] && [ "$IS_MAC" != "1" ]; then tlwu_toggle_ru_asr; else m M_BAD_OPTION; fi; continue ;;   # #2418
     g|G) exec tlwu-gui ;;   # #1677: the window version
     l|L) python -m tinglongwu.langs   # ja/en/ru first, the rest marked experimental (#58)
          read -rp "$(mp M_ASK_LANG)" L; L="${L:-auto}"
@@ -205,6 +207,10 @@ if [ "$mode" = "2" ] && { [ "$SPEAK" = "ru" ] || { [ "$SPEAK" = "follow" ] && pr
   fi
 fi
 LISTEN_LANG=(--lang "$L"); [ "$L" = "auto" ] && LISTEN_LANG=(--lang auto --lang-candidates "$CANDS")
+# #2418: the remembered R choice, listen side only; a model that is gone is offered again, else Whisper
+if [ "$IS_MAC" != "1" ] && [ "$L" = "ru" ] && { [ "$mode" = "1" ] || [ "$BOTH" = "1" ]; } && tlwu_ru_asr_on && tlwu_ru_asr_ready; then
+  LISTEN_LANG+=(--asr-engine gigaam)
+fi
 HY_NOTE="$(mp M_HY_NOTE)"
 # Subtitles and audio are never stored unless asked: default N, asked every start (#239: audio only with --record)
 SAVE=()
