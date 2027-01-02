@@ -112,6 +112,7 @@ def test_command_prints_the_four_variants_with_the_live_tables(tmp_path, engine,
     assert adjacent_cases_main(Namespace(adjacent_cases=str(f), out=str(out)), engine[0]) == 0
     shown = capsys.readouterr().out
     assert all(f"\n{v} | " in shown for v in adjacent.VARIANTS)
+    assert "\nt-1 | 另外，我的理解是，釋出很順利" in shown.split("all outputs")[1]
     rep = json.loads(out.read_text(encoding="utf-8"))
     assert rep["variants"]["both"]["leaks"] == 1
     assert "ветка" in rep["cases"][0]["earlier_terms"]  # from the built-in ru tables, no test glossary here

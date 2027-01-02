@@ -156,4 +156,7 @@ def format_report(rep: dict) -> str:
         for v, g in r["variants"].items():
             if g["leak"]:
                 lines.append(f"{r['id']} | {v} | {_cell(', '.join(g['leak']))} | {_cell(g['out'])}")
+    # every output, so a person can check the leak lists (a leak in words the list lacks is not counted)
+    lines += ["", "all outputs | " + " | ".join(VARIANTS), "|".join(["---"] * (1 + len(VARIANTS)))]
+    lines += [f"{r['id']} | " + " | ".join(_cell(r["variants"][v]["out"]) for v in VARIANTS) for r in rep["cases"]]
     return "\n".join(lines)
