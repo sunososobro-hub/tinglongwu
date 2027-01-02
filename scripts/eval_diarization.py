@@ -203,6 +203,7 @@ def late_scores(rows, clusterer) -> dict:
             "right": best_mapping_accuracy(true, base(after)), "ratio": errors["ratio"],
             "mixed_first": label_errors(true, solid(first))["mixed_share"], "mixed": errors["mixed_share"],
             "wrong": label_errors(true, base(after))["wrong_share"],
+            "mixed_incl": label_errors(true, base(after))["mixed_share"],  # if "N?" counted as N for mixing too
             "guess": share(sum(1 for x in after if split_guess(x)[1])),
             "unknown": share(sum(1 for x in after if x == UNKNOWN))}
 
@@ -212,11 +213,11 @@ def late_table(groups: dict, grid=LATE_GRID) -> list[str]:
     columns (numbers of speakers) are joined with "/", each the mean over its sessions."""
     from tinglongwu.speakers import SpeakerClusterer
 
-    keys = (("right_first", 1), ("right", 1), ("ratio", 2), ("mixed_first", 1), ("mixed", 1), ("wrong", 1),
+    keys = (("right_first", 1), ("right", 1), ("ratio", 2), ("mixed_first", 1), ("mixed", 1), ("wrong", 1), ("mixed_incl", 1),
             ("guess", 1), ("unknown", 1))
     out = ["new fold confirm set | " + " | ".join(k for k, _d in keys)]
     for new, fold in grid:
-        for confirm in (0.6, 0.65, 2.0) if new else (0.0,):  # 2.0 = a guess is only ever replaced by a better guess
+        for confirm in (2.0,) if new else (0.0,):  # 2.0 = a guess is only ever replaced by a better guess
             make = lambda: SpeakerClusterer(new_seconds=new, fold_threshold=fold, reguess=bool(new),  # noqa: E731
                                             confirm=confirm)
             for name, columns in groups.items():
