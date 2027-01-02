@@ -6,6 +6,8 @@ import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
+from .confidence import NO_SCORE, Score
+
 
 @dataclass
 class Result:
@@ -19,6 +21,7 @@ class Result:
     # #1395: this line is the previous line plus a late fragment: `replaces` is the previous line's source text, and
     # a sink that can replaces that line with this one (no second line); an append-only sink just writes it
     replaces: str | None = None
+    score: Score = NO_SCORE  # #2413: the recognizer's confidence in `original` and its name; saved by JsonlSaveSink
 
 
 def pass_source(sink, src: str, original: str, speaker: str | None = None) -> None:
@@ -151,6 +154,11 @@ class JsonlSaveSink(Sink):
                 who = None
         if who and not who.startswith("spk#"):
             rec["speaker"] = who  # #384: the auto label; corrections follow as "fix" lines (write_fix)
+        # #2413: confidence 0..1 (confidence.py) and who gave it; an unknown one is left out, never 0
+        if r.score.confidence is not None:
+            rec["conf"] = r.score.confidence
+        if r.score.recognizer:
+            rec["asr"] = r.score.recognizer
         with self._lock:
             amend = r.replaces is not None and self._undo is not None and self._undo[1] == r.replaces
             if amend:  # #1395: the merged line takes the place of the line it extends (the file holds it once)

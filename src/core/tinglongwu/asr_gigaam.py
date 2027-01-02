@@ -113,6 +113,7 @@ class GigaAMRecognizer(Recognizer):
     ru_terms.py). A decode never changes any state."""
 
     device = "cpu"
+    asr_name = f"sherpa-onnx/{MODEL_DIR}"  # #2413
     lang = LANG
     auto = False
 
@@ -137,24 +138,29 @@ class GigaAMRecognizer(Recognizer):
         self.fix_terms = TermFixer(glossary=glossary)
         self.live = False
 
-    def _text(self, audio: np.ndarray) -> str:
+    def _decode(self, audio: np.ndarray) -> tuple[str, float | None]:
+        """(text, mean token log-probability or None). #2413: sherpa-onnx 2.0.1 fills ys_log_probs, one per token, in
+        greedy and beam search; an older one without the field, or a count that does not fit, gives None."""
         s = self._rec.create_stream()
         tail = np.zeros(int(TAIL_S * SAMPLE_RATE), dtype=np.float32)
         s.accept_waveform(SAMPLE_RATE, np.concatenate([np.asarray(audio, dtype=np.float32), tail]))
         self._rec.decode_stream(s)
-        return (s.result.text or "").strip()
+        r = s.result
+        lp, tokens = list(getattr(r, "ys_log_probs", None) or ()), getattr(r, "tokens", None) or ()
+        return (r.text or "").strip(), sum(lp) / len(lp) if lp and len(lp) == len(tokens) else None
 
     def warm_up(self) -> None:
-        self._text((np.random.default_rng(0).standard_normal(int(WARMUP_S * SAMPLE_RATE)) * 1e-3).astype(np.float32))
+        self._decode((np.random.default_rng(0).standard_normal(int(WARMUP_S * SAMPLE_RATE)) * 1e-3).astype(np.float32))
 
     def transcribe(self, audio: np.ndarray) -> Transcript | None:
         if audio is None or not len(audio):
             return None
-        text = filter_hallucination(self._text(audio))
+        text, logprob = self._decode(audio)
+        text = filter_hallucination(text)
         text = self.fix_terms(text) if text else text
         if text and self.glossary is not None:
             text = self.glossary.normalize_numbers(text)
-        return Transcript(text, LANG) if text else None
+        return Transcript(text, LANG, token_logprob=logprob) if text else None
 
 
 def make(a, mdir, glossary=None, say=print, loader=None) -> GigaAMRecognizer | None:
