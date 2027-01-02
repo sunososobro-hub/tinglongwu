@@ -54,6 +54,7 @@ def set_titlebar_dark(win, dark: bool) -> bool:
     return False
 
 
+from .app_listen import ListenLangsMixin  # noqa: E402 - #2424
 from .app_gpu import GpuOfferMixin, _mtime  # noqa: E402,F401 - #1917: GPU pack offer line lives there
 
 # #886: Advanced settings sit in two label + control columns (grid columns 0-2 and 4-6, 3 is a gap), so the panel
@@ -558,7 +559,7 @@ def _system_cpu_percent(app):
     return max(0, min(100, round(100 * (d_total - d_idle) / d_total)))
 
 
-class App(GpuOfferMixin, UpdateMixin):
+class App(GpuOfferMixin, UpdateMixin, ListenLangsMixin):
     def __init__(self):
         self.settings = load_settings()
         core.set_tech_labels(setting=self.settings["tech_labels"])  # #1806
@@ -619,6 +620,8 @@ class App(GpuOfferMixin, UpdateMixin):
         self.apply_theme(resolve_theme(self.settings.get("theme")), keep_setting=True)  # #1822: auto follows the OS
         if tour_on_start(self.settings):
             self.show_tour()
+        else:
+            self._ask_listen_soon()  # #2424: otherwise right after the tour
         try:
             signal.signal(signal.SIGINT, lambda *_: setattr(self, "sigint", True))
         except ValueError:
@@ -1535,6 +1538,7 @@ class App(GpuOfferMixin, UpdateMixin):
             self.overlay.render(self.state)
         else:
             self.overlay.hide()
+        self._ask_listen_soon()  # #2424
 
     def _bar_start(self):
         """#1001: the bar's Start = the one Start (listen + speak together); Stop while running."""
@@ -2084,6 +2088,7 @@ class App(GpuOfferMixin, UpdateMixin):
             zm.add_radiobutton(label=str(n), value=str(n), variable=self.v_font)
         sm.add_cascade(label=t("gui_font_size"), menu=zm)
         sm.add_command(label=t("addons_menu"), command=self.open_addons)  # #614
+        sm.add_command(label=t("gui_listen_menu"), command=self.ask_listen_langs)  # #2424
         sm.add_command(label=t("gui_menu_usage"), command=self.ask_usage)  # #680
         sm.add_checkbutton(label=t("gui_topics_switch"), variable=self._topics_var(),  # #1379: the one switch
                            command=self._topics_toggled)
