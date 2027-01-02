@@ -144,6 +144,22 @@ Fixes tried (ru -> zh-Hant / ru -> en, COMET / chrF / median s per sentence, CPU
 
 A ru -> zh translation made with the previous line is made again without it when it shares 2 Chinese characters in a row with that line's translation and the two source lines share no word. Same 348 lines, both on one runner per line (`previous` / `checked` in the eval), run [53302612316](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53302612316): lines with a leak 5 -> 2 (`asr-error-ru-19`, `asr-error-ru-61` remain), no new leak, chrF 30.5 -> 30.4, median MT time 1.33 -> 1.34 s. The sample is small. Polysemy lines: wrong-sense 2 of 23 both ways on that runner, but 3 outputs changed and by eye all 3 are worse (`polysemy-ru-08`, `-19`, `-23`), which the `bad` lists do not catch.
 
+##### The second translation is used only when it keeps the first one's wording (#2407)
+
+The check above also retried lines that rightly continue the topic. Three of those read worse on the polysemy lines (`polysemy-ru-08`, `-19`, `-23`, now in their `bad` lists). The second translation now replaces the first only when at least 60% of its Chinese characters are found, in the same order, in the first. Outputs from runs [53307653064](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53307653064), [53307658381](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53307658381), [53307663863](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53307663863) (CPU), variants scored offline on the same outputs:
+
+| rule (on top of the #2406 check) | leaks of 348 | polysemy wrong of 23, term tables off | term tables on |
+|---|---|---|---|
+| no check | 5 | 2 | 1 |
+| #2406 check as it was | 2 | 5 | 2 |
+| Russian words compared by a 3-letter stem | 2 | 5 | 2 |
+| ignore glossary renderings and common words in the overlap | 2 | 5 | 2 |
+| overlap of 3 characters | 3 | 3 | 1 |
+| overlap covers 20% or 25% of the line | 3 | 4 | 2 |
+| **second translation used only if it keeps 60%** | **2** | **2** | **1** |
+
+The 60% is fitted to these outputs: the three retries that removed a leak keep 67-100%, the three that read worse keep 29-55%; 56% to 65% give the same table. The sample is very small. 8 of 348 lines are still translated twice (median MT time 1.31 -> 1.32 s, p95 1.62 -> 1.70 s).
+
 Variants tried, scored from the outputs of runs 53301455518 / 53301455553 (a rule on the line alone picks one of the two outputs; polysemy 1 of 23 today in that run):
 
 | line is translated alone when | leaks of 348 | lines affected | chrF | polysemy wrong-sense of 23 |

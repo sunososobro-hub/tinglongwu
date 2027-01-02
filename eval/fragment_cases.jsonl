@@ -61,7 +61,7 @@
 {"id": "polysemy-ru-05", "kind": "polysemy", "pair": "ru->zh", "prev": "Для модели нужна видеокарта помощнее.", "src": "Железо у нас старое.", "ref": "我們的硬體很舊。", "bad": ["鐵"]}
 {"id": "polysemy-ru-06", "kind": "polysemy", "pair": "ru->zh", "prev": "Тесты на CI опять красные.", "src": "Кто сломал сборку?", "ref": "誰弄壞了建置？", "bad": ["組裝", "集會", "收集"]}
 {"id": "polysemy-ru-07", "kind": "polysemy", "pair": "ru->zh", "prev": "Мы нашли баг в парсере.", "src": "Он падает на пустой строке.", "ref": "它遇到空字串就崩潰。", "bad": ["跌倒", "落下"]}
-{"id": "polysemy-ru-08", "kind": "polysemy", "pair": "ru->zh", "prev": "Релиз выкатываем в пятницу.", "src": "Окно назначено на вечер.", "ref": "時段排在晚上。", "bad": ["窗戶", "窗口"]}
+{"id": "polysemy-ru-08", "kind": "polysemy", "pair": "ru->zh", "prev": "Релиз выкатываем в пятницу.", "src": "Окно назначено на вечер.", "ref": "時段排在晚上。", "bad": ["窗戶", "窗口", "視窗"]}
 {"id": "polysemy-ru-09", "kind": "polysemy", "pair": "ru->zh", "prev": "База данных отвечает очень медленно.", "src": "Нужен индекс по этому полю.", "ref": "這個欄位需要索引。", "bad": ["田", "原野", "田野"]}
 {"id": "polysemy-ru-10", "kind": "polysemy", "pair": "ru->zh", "prev": "Скрипт запускается каждую ночь.", "src": "Он крутится на отдельной машине.", "ref": "它在另一台機器上執行。", "bad": ["汽車", "車上", "旋轉"]}
 {"id": "polysemy-ru-11", "kind": "polysemy", "pair": "ru->zh", "prev": "Для этой функции нужен ключ API.", "src": "Где лежит ключ?", "ref": "金鑰放在哪裡？", "bad": ["鑰匙", "泉"]}
@@ -72,11 +72,11 @@
 {"id": "polysemy-ru-16", "kind": "polysemy", "pair": "ru->zh", "prev": "Тимлид проверяет пулл-реквесты.", "src": "Он завернул мой коммит.", "ref": "他退回了我的提交。", "bad": ["包起來", "包裹", "捲起"]}
 {"id": "polysemy-ru-17", "kind": "polysemy", "pair": "ru->zh", "prev": "У нас проблемы с сетью в офисе.", "src": "Опять лёг роутер.", "ref": "路由器又掛了。", "bad": ["躺"]}
 {"id": "polysemy-ru-18", "kind": "polysemy", "pair": "ru->zh", "prev": "Новую версию тестируют уже неделю.", "src": "Пока она сырая.", "ref": "目前還不成熟。", "bad": ["生的", "潮濕", "濕"]}
-{"id": "polysemy-ru-19", "kind": "polysemy", "pair": "ru->zh", "prev": "Мы запускаем новую фичу для клиентов.", "src": "Сначала выкатим на десять процентов.", "ref": "先推給百分之十的用戶。", "bad": ["滾"]}
+{"id": "polysemy-ru-19", "kind": "polysemy", "pair": "ru->zh", "prev": "Мы запускаем новую фичу для клиентов.", "src": "Сначала выкатим на десять процентов.", "ref": "先推給百分之十的用戶。", "bad": ["滾", "價格"]}
 {"id": "polysemy-ru-20", "kind": "polysemy", "pair": "ru->zh", "prev": "Заказчик прислал новые требования.", "src": "Сроки горят.", "ref": "期限很緊迫。", "bad": ["燃燒", "著火"]}
 {"id": "polysemy-ru-21", "kind": "polysemy", "pair": "ru->zh", "prev": "Я пишу скрипт для миграции.", "src": "Он почти готов, осталось причесать.", "ref": "快好了，只剩整理一下。", "bad": ["梳頭", "梳"]}
 {"id": "polysemy-ru-22", "kind": "polysemy", "pair": "ru->zh", "prev": "Мы нашли причину утечки памяти.", "src": "Виноват кривой драйвер.", "ref": "是有問題的驅動程式造成的。", "bad": ["彎曲", "歪"]}
-{"id": "polysemy-ru-23", "kind": "polysemy", "pair": "ru->zh", "prev": "Мобильное приложение собирается на CI.", "src": "Сборка висит уже час.", "ref": "建置已經卡住一小時了。", "bad": ["掛著", "懸掛", "吊"]}
+{"id": "polysemy-ru-23", "kind": "polysemy", "pair": "ru->zh", "prev": "Мобильное приложение собирается на CI.", "src": "Сборка висит уже час.", "ref": "建置已經卡住一小時了。", "bad": ["掛著", "懸掛", "吊", "組裝"]}
 {"id": "polysemy-zh-01", "kind": "polysemy", "pair": "zh->en", "prev": "懷疑是 use-after-free。", "src": "我懷疑是 timer 在釋放之後又被呼叫，所以要加上 KASAN 再重現一次。", "ref": "I suspect the timer is called again after it is freed, so we need to add KASAN and reproduce it again.", "bad": ["repeat"]}
 {"id": "polysemy-zh-02", "kind": "polysemy", "pair": "zh->en", "prev": "這個 crash 只在客戶那邊出現。", "src": "我們在實驗室一直重現不了。", "ref": "We still cannot reproduce it in the lab.", "bad": ["repeat", "reappear"]}
 {"id": "polysemy-zh-03", "kind": "polysemy", "pair": "zh->en", "prev": "昨天 code review 有人提到這段。", "src": "我們今天又踩到 bug 了。", "ref": "We hit a bug again today.", "bad": ["stepped on", "step on"]}

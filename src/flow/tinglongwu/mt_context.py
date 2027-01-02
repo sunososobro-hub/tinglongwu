@@ -15,6 +15,9 @@ the model card's contextual prompt (`hymt.build_prompt(context=...)`). Rules:
 translation (ru -> zh only, the one pair measured) is made again without the context when it shares two Chinese
 characters in a row with the previous line's translation and the two source lines have no word in common that would
 explain it (`echoed`). Rules on the line itself (length, missing sentence end) were measured too and did worse.
+#2407: such a check also fires on a line that rightly continues the topic, where the context chose the word sense. So
+the second translation is used only when it mostly keeps the first one's wording (`retry_keeps`): taking leaked
+content out leaves the rest of the line as it was, while a line that needed the context comes back rewritten.
 
 On by default for a Russian source (CONTEXT_DEFAULT_LANGS: the language it was measured on, #1795); `--no-mt-context`
 turns it off, `--mt-context` turns it on for every language. Numbers: docs/benchmarks.md ("Previous sentence as MT
@@ -35,6 +38,9 @@ CONTEXT_DEFAULT_LANGS = frozenset({"ru"})
 # #2406: where the echo check was measured (eval/adjacent_cases.jsonl, docs/benchmarks.md), and its size: a run of
 # 1 character is common between unrelated lines (83 of 348), runs of 3 caught 2 of the 5 leaks, runs of 2 caught 3.
 ECHO_LANGS, ECHO_TARGETS, ECHO_CHARS = frozenset({"ru"}), frozenset({"zh"}), 2
+# #2407: fitted on the retried lines of both eval sets (docs/benchmarks.md): the 3 removed leaks keep 0.67 or more,
+# the 3 retries that read worse keep 0.55 or less. Small sample.
+RETRY_KEEP = 0.6
 
 _SENT = re.compile(r"[^.!?。！？…]+[.!?。！？…]*")
 _HAN = re.compile(r"[\u3400-\u9fff]+")
@@ -57,6 +63,17 @@ def _share_word(a: str, b: str) -> bool:
             if n >= 4 and max(len(x), len(y)) - n <= 3:
                 return True
     return False
+
+
+def retry_keeps(first: str, retry: str) -> bool:
+    """#2407: are at least RETRY_KEEP of the Chinese characters of `retry` found, in the same order, in `first`?"""
+    a, b = ("".join(_HAN.findall(t)) for t in (retry, first))
+    row = [0] * (len(b) + 1)  # longest common subsequence
+    for x in a:
+        diag = 0
+        for j, y in enumerate(b, 1):
+            diag, row[j] = row[j], diag + 1 if x == y else max(row[j], row[j - 1])
+    return bool(a) and row[-1] / len(a) >= RETRY_KEEP
 
 
 def last_sentence(text: str) -> str:

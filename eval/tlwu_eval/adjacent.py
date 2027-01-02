@@ -8,7 +8,8 @@ line only (#2405), so a term of an earlier line cannot reach the prompt; the one
 can add is the previous source line. Variants:
   previous  the previous source line is in the prompt, with no check of the result
   checked   as previous, then the line is translated again alone when the result repeats the previous line's
-            translation (#2406, LineContext.echoed): what a live session writes for ru
+            translation (#2406, LineContext.echoed); the second result is used only if retry_keeps (#2407):
+            what a live session writes for ru
   neither   no earlier content at all. Its leak rate is the false-positive rate of the `leak` lists
 Case kinds: short, unfinished (cut off mid-sentence), topic (a finished line about something else), asr_error
 (words split or misheard by the recognizer; `ref` translates what was said).
@@ -82,26 +83,33 @@ def live_glossary(src: str, tgt: str):
                                                face_to_face=None, asr_scenario_terms=False))
 
 
-def play(tr, case: dict, variant: str, clock=time.perf_counter) -> tuple[str, float]:
-    """One short session: the two earlier lines, then the line under test. Returns (its translation, MT seconds)."""
-    from tinglongwu.mt_context import CONTEXT_DEFAULT_LANGS, LineContext
+def play(tr, case: dict, variant: str, clock=time.perf_counter) -> tuple[str, float, list[str], bool]:
+    """One short session: the two earlier lines, then the line under test. Returns (its translation, MT seconds,
+    the translations of the earlier lines, whether the line under test was retried, whether the retry was used)."""
+    from tinglongwu.mt_context import CONTEXT_DEFAULT_LANGS, LineContext, retry_keeps
     from tinglongwu.translate import translate_checked  # the live worker's entry to the engine
 
     src, tgt = (x.strip() for x in case["pair"].split("->", 1))
     ctx = LineContext(langs=CONTEXT_DEFAULT_LANGS) if VARIANTS[variant] else None
-    out, secs, start = "", 0.0, 0.0
+    out, secs, start, written, retried, replaced = "", 0.0, 0.0, [], False, False
     for line in (*case["earlier"], case["src"]):
         before = ctx.before(None, src, start) if ctx is not None else None
         t0 = clock()
         got = translate_checked(tr, line, src, tgt, context=before)
-        if variant == "checked" and before and got is not None and ctx.echoed(None, src, tgt, line, got.text):
-            got = translate_checked(tr, line, src, tgt, context=None) or got
+        replaced = False
+        retried = bool(variant == "checked" and before and got is not None
+                       and ctx.echoed(None, src, tgt, line, got.text))
+        if retried:
+            alone = translate_checked(tr, line, src, tgt, context=None)
+            if alone is not None and retry_keeps(got.text, alone.text):
+                got, replaced = alone, True
         secs = clock() - t0
         out = got.text if got is not None else ""
         if ctx is not None:
             ctx.after(None, src, line, start + LINE_S, translation=got.text if got is not None else "")
         start += LINE_S + PAUSE_S
-    return out.strip(), secs
+        written.append(out.strip())
+    return out.strip(), secs, written[:-1], retried, replaced
 
 
 def run(cases, tr, glossary=live_glossary, clock=time.perf_counter) -> dict:
@@ -117,8 +125,9 @@ def run(cases, tr, glossary=live_glossary, clock=time.perf_counter) -> dict:
         extra = [e.main for e in g.relevant(c["src"], *c["earlier"]) if e not in own] if g else []
         row = {"id": c["id"], "kind": c["kind"], "earlier_terms": extra, "variants": {}}
         for v in VARIANTS:
-            out, secs = play(tr, c, v, clock)
+            out, secs, earlier, retried, replaced = play(tr, c, v, clock)
             row["variants"][v] = {"out": out, "leak": leaked(out, c), "secs": secs,
+                                  "earlier_out": earlier, "retried": retried, "replaced": replaced,
                                   "chrf": round(scoring.chrf([(c["ref"], out)]), 1)}
         rows.append(row)
     refs = {c["id"]: c["ref"] for c in cases}
@@ -134,7 +143,8 @@ def _agg(rows, refs) -> dict:
         n = sum(bool(g["leak"]) for g in got)
         out[v] = {"n": len(rows), "leaks": n, "leak_pct": round(100 * n / len(rows), 1),
                   "chrf": round(scoring.chrf([(refs[r["id"]], r["variants"][v]["out"]) for r in rows]), 1),
-                  "median_s": round(statistics.median(g["secs"] for g in got), 3)}
+                  "median_s": round(statistics.median(g["secs"] for g in got), 3),
+                  "p95_s": round(sorted(g["secs"] for g in got)[int(0.95 * (len(got) - 1))], 3)}
     return out
 
 
@@ -145,9 +155,13 @@ def _cell(text: str) -> str:
 def format_report(rep: dict) -> str:
     lines = ["Glossary terms in the prompt come from the current line only (#2405); the variants differ in the previous "
              "source line alone.", "",
-             "in the prompt | lines with a leak | leak % | chrF | median MT s/line", "---|---|---|---|---"]
+             "in the prompt | lines with a leak | leak % | chrF | median MT s/line | p95 MT s/line", "---|---|---|---|---|---"]
     for v, t in rep["variants"].items():
-        lines.append(f"{v} | {t['leaks']} of {t['n']} | {t['leak_pct']} | {t['chrf']} | {t['median_s']}")
+        lines.append(f"{v} | {t['leaks']} of {t['n']} | {t['leak_pct']} | {t['chrf']} | {t['median_s']} | {t['p95_s']}")
+    retried = [r for r in rep["cases"] if r["variants"].get("checked", {}).get("retried")]
+    clean = sum(not r["variants"]["previous"]["leak"] for r in retried)
+    lines += ["", f"checked: {len(retried)} lines retried, {clean} of them had no leak with the previous line; "
+              f"retry used on {sum(r['variants']['checked']['replaced'] for r in retried)}"]
     lines += ["", "leaking lines per group | n | " + " | ".join(VARIANTS), "---|---|" + "|".join(["---"] * len(VARIANTS))]
     for name, t in [*rep["kinds"].items(), ("earlier lines have glossary terms", rep["with_earlier_terms"])]:
         if t:
@@ -160,4 +174,8 @@ def format_report(rep: dict) -> str:
     # every output, so a person can check the leak lists (a leak in words the list lacks is not counted)
     lines += ["", "all outputs | " + " | ".join(VARIANTS), "|".join(["---"] * (1 + len(VARIANTS)))]
     lines += [f"{r['id']} | " + " | ".join(_cell(r["variants"][v]["out"]) for v in VARIANTS) for r in rep["cases"]]
+    # what the echo check saw: the translation of the line before, with and without earlier lines in the prompt
+    lines += ["", "previous line as translated | previous | neither", "---|---|---"]
+    lines += [f"{r['id']} | " + " | ".join(_cell(r["variants"][v]["earlier_out"][-1]) for v in ("previous", "neither"))
+              for r in rep["cases"]]
     return "\n".join(lines)
