@@ -11,6 +11,7 @@ from typing import NamedTuple
 import numpy as np
 
 from .asr import Recognizer
+from .confidence import NO_SCORE, Score, merge_scores, score_of
 from .hallucination import SILENCE_RMS, is_hallucination
 from .i18n import t as _msg
 from .capture.base import SAMPLE_RATE, AudioSource
@@ -340,11 +341,11 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
             partial_sink(r)
 
     def emit(unit_text: str, lang: str, ep, queued: float, who: str | None = None, replaces: str | None = None,
-             context: str | None = None) -> None:
+             context: str | None = None, score: Score = NO_SCORE) -> None:
         tgt = route(lang) if route is not None else tgt0
         mt = live(translator)  # #1357: None while a PendingTranslator's model is still downloading
         if mt is None:  # transcript-only (or MT not ready yet: this line goes out as source text)
-            write(Result(lang, unit_text, None, "", tgt, speaker=who, replaces=replaces), ep)
+            write(Result(lang, unit_text, None, "", tgt, speaker=who, replaces=replaces, score=score), ep)
             return
         if lang == tgt:  # e.g. Chinese heard while translating to zh: show as is (Traditional via OpenCC)
             if tgt == "zh":
@@ -353,7 +354,7 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                 unit_text = zh_convert(unit_text, getattr(mt, "zh_variant", "tw"))
                 if replaces is not None:  # #1395: the replaced line was shown converted the same way
                     replaces = zh_convert(replaces, getattr(mt, "zh_variant", "tw"))
-            write(Result(lang, unit_text, None, unit_text, tgt, speaker=who, replaces=replaces), ep)
+            write(Result(lang, unit_text, None, unit_text, tgt, speaker=who, replaces=replaces, score=score), ep)
             return
         part = None
         if mt_stream:
@@ -374,7 +375,7 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
             dt = time.monotonic() - t0
             steps = step_times(mt)
         say(f"latency: mt {dt * 1000:.0f} ms{steps} (waited {(t0 - queued) * 1000:.0f} ms in queue)")
-        write(Result(lang, unit_text, tr.pivot, tr.text, tgt, speaker=who, replaces=replaces), ep)
+        write(Result(lang, unit_text, tr.pivot, tr.text, tgt, speaker=who, replaces=replaces, score=score), ep)
 
     missing: set = set()  # (src, tgt) pairs already reported as not installed
     mtq: queue.Queue = queue.Queue()  # units waiting for MT + output; unbounded (short text)
@@ -443,8 +444,8 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                 skip = stale(item)
                 if skip:  # #1369: catch up; the source text stays in the transcript
                     tgt = route(item[1]) if route is not None else tgt0
-                    write(Result(item[1], item[0], None, _msg("mt_skipped"), tgt, speaker=item[8], replaces=item[10]),
-                          item[2])
+                    write(Result(item[1], item[0], None, _msg("mt_skipped"), tgt, speaker=item[8], replaces=item[10],
+                                 score=item[12]), item[2])
                     skipped[0] += 1
                     if on_catchup is not None:
                         on_catchup(skipped[0])
@@ -454,7 +455,7 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                         ctx = line_ctx.before(item[8], item[1], item[11][0], replaces=item[10] is not None)
                         if ctx:
                             say(f"latency: mt context {len(ctx)} chars")
-                    emit(*item[:4], who=item[8], replaces=item[10], context=ctx)
+                    emit(*item[:4], who=item[8], replaces=item[10], context=ctx, score=item[12])
                 if line_ctx is not None:  # a skipped line is still the previous line of the stream
                     line_ctx.after(item[8], item[1], item[0], item[11][1], finished=not item[11][2],
                                    replaces=item[10] is not None)
@@ -478,7 +479,8 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
                 return
 
     last_final = ["", -1e9]  # normalized text and clock of the last emitted final line
-    last_unit = [None, None, None]  # #1395: (merger text, shown text, speaker) of the newest line queued for output
+    # #1395: (merger text, shown text, speaker, #2413 score parts) of the newest line queued for output
+    last_unit = [None, None, None, ()]
 
     def emit_units(units) -> None:
         for u in units:
@@ -505,7 +507,11 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
             marks, who = u.tag[:2] if u.tag is not None else (last_marks[0], last_who[0])
             if replaces is not None and not who:  # #1395: an unlabelled tail keeps the line's known speaker
                 who = last_unit[2]
-            last_unit[:] = [raw, text, who]
+            # #2413: score of every segment in the line (a unit without `parts` is one whole segment)
+            parts = tuple((t[5] if t is not None and len(t) > 5 else None, n) for t, n in u.parts or ((u.tag, 1),))
+            if replaces is not None:
+                parts = last_unit[3] + parts
+            last_unit[:] = [raw, text, who, parts]
             if replaces is None and translator is not None and draft is None and lang != (route(lang) if route is not None else tgt) and hasattr(sink, "write_source"):
                 pass_source(sink, lang, text, who)  # #53: the source line now, its translation when MT is done
                 t_src = time.monotonic() if shows_source else None
@@ -513,7 +519,7 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
             span = ((u.first or u.tag)[3], u.tag[4], u.forced) if u.tag is not None and len(u.tag) > 4 \
                 else (None, None, u.forced)
             mtq.put((text, lang, last_ep[0], time.monotonic(), last_asr[0], last_len[0], marks, t_src, who, audio,
-                     replaces, span))
+                     replaces, span, merge_scores(parts)))
 
     def check_worker() -> None:
         if failed:
@@ -676,7 +682,8 @@ def run(source: AudioSource, segmenter: Segmenter, asr: Recognizer,
             start = join_start[0] if join_start[0] is not None else stamp - len(seg) / SAMPLE_RATE
             if recorder is not None:
                 recorder.add(seg_n[0], seg, start, stamp)
-            tag = (marks, last_who[0], seg_n[0], start, stamp)  # #1750: start / end on the audio clock
+            # #1750: start / end on the audio clock; #2413: the segment's confidence
+            tag = (marks, last_who[0], seg_n[0], start, stamp, score_of(t, cur))
             if merger is None or translator is None:
                 emit_units([Unit(t.text, t.lang, False, tag)])
                 continue
