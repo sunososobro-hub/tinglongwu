@@ -11,8 +11,6 @@ on:
       - .github/workflows/eval-tts-acronyms.yml
       - scripts/eval_tts_acronyms.py
       - eval/tts_acronym_cases.jsonl
-      - src/core/tinglongwu/data/tts-acronyms-en.txt
-      - src/flow/tinglongwu/reverse/tts_acronyms.py
   workflow_dispatch:
 
 permissions:
