@@ -123,15 +123,21 @@ Fixes tried (ru -> zh-Hant / ru -> en, COMET / chrF / median s per sentence, CPU
 
 #### Content of earlier lines in the translation (#2404)
 
-`eval/adjacent_cases.jsonl`: 48 self-written ru lines (12 short, 12 unfinished, 12 topic changes, 12 with recognition errors), each after two earlier lines. Every case is played as a short session through `HyMtTranslator` (earlier lines translated first, `LineContext`, the built-in tables of `--builtin-glossary`); a line leaks when its translation contains a listed rendering of the earlier lines. Since #2405 the translator lists glossary terms of the current line only, so the one piece of earlier content the product can put in the prompt is the previous source line (default on for ru): the eval has these two variants. Hy-MT2-1.8B Q4_K_M, greedy, 4 vCPU GitHub runner, run [53277633959](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53277633959) (`src` of commit cfad0a4, the #2423 change).
+`eval/adjacent_cases.jsonl`: 348 self-written ru lines, each after two earlier lines: 64 short, 130 unfinished, 44 topic changes, 110 with recognition errors. Every case is played as a short session through `HyMtTranslator` (earlier lines translated first, `LineContext`, the built-in tables of `--builtin-glossary`); a line leaks when its translation contains a listed rendering of the earlier lines. Since #2405 the translator lists glossary terms of the current line only, so the one piece of earlier content the product can put in the prompt is the previous source line (default on for ru): the eval has these two variants. Hy-MT2-1.8B Q4_K_M, greedy, 4 vCPU GitHub runner, run [53294223576](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53294223576) (#2421).
 
-| in the prompt | lines with a leak | chrF | median MT s/line |
-|---|---|---|---|
-| previous source line (today) | 2 of 48 (4.2%) | 38.5 | 1.059 |
-| neither | 0 of 48 | 35.3 | 0.688 |
+| in the prompt | lines with a leak | 95% interval | chrF | median MT s/line |
+|---|---|---|---|---|
+| previous source line (today) | 5 of 348 (1.4%) | 0.6% to 3.3% | 30.5 | 0.838 |
+| neither | 0 of 348 | 0% to 1.1% | 28.7 | 0.514 |
 
-- Both leaking lines need the previous source line. 2 of 48 is a small count (95% interval about 0.5% to 14%), so the set shows that the error exists but cannot show that a change halves it.
-- Before #2405 the terms of the two earlier lines were also listed, which the product can no longer do (run [53274427646](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53274427646), commit 448b9e3): previous line + those terms 2 of 48, chrF 34.6, 1.110 s; those terms without the previous line 0 of 48, chrF 33.9, 0.651 s.
+| leaking lines with the previous line | short | unfinished | topic | recognition errors |
+|---|---|---|---|---|
+| all 348 | 0 of 64 | 1 of 130 | 0 of 44 | 4 of 110 |
+
+- How the lines were chosen (#2421): the 300 added lines (52 short, 118 unfinished, 32 topic, 98 recognition errors) were written before any of their outputs was seen; none was picked or dropped because of what it leaked. Two lines under test share each new pair of earlier lines, so they are not fully independent. The first 48 lines gave 2 leaks (4.2%), the 300 new ones 3 (1.0%).
+- **This set still cannot show that a change halves the leak rate.** 5 leaks is below the 12 that #2421 asked for: compared line by line, even removing all 5 gives p = 0.06 (exact sign test), while halving 12 to 6 would give about 0.03. At 1.4%, 12 leaks would need roughly 850 lines.
+- The leak rate is a lower bound. One more leak was found by eye among the new short, unfinished and recognition-error lines whose two outputs differ (`asr-error-ru-62`: a paint brush after a line about painting walls); the leak lists were not changed after the run.
+- Older 48-line runs: [53277633959](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53277633959) (2 vs 0 of 48, chrF 38.5 / 35.3). Before #2405 the terms of the two earlier lines were also listed, which the product can no longer do (run [53274427646](https://github.com/sunososobro-hub/tinglongwu/actions/runs/53274427646), commit 448b9e3).
 - Reproduce: `python -m tlwu_eval --adjacent-cases eval/adjacent_cases.jsonl --device cpu --out adjacent.json`, or `gh workflow run eval-fragments.yml --ref <ref>` (job `adjacent`).
 
 #### Same eval on a Vulkan iGPU (#1795)
