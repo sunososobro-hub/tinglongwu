@@ -66,7 +66,7 @@ jobs:
           set -o pipefail
           mkdir -p out
           for r in 1 2; do for v in dev new; do
-            [ $v = dev ] && c=21a22bdc1dbd6b9e2aba0ef488f20967efba44dd || c=77333a2ae6ec247edda07a0239836257d0c33293
+            [ $v = dev ] && c=21a22bdc1dbd6b9e2aba0ef488f20967efba44dd || c=cfad0a4a72672931cd9b9d10518e2da6181912ff
             git checkout -q $c -- src
             python -m tlwu_eval --fragment-cases eval/fragment_cases.jsonl --term-scenario default --device cpu --models-dir "$TLWU_MODELS" --out "out/fragments_$v$r.json" | tee "out/report_$v$r.md"
             { echo "### $v $r"; echo; cat "out/report_$v$r.md"; echo; } >> "$GITHUB_STEP_SUMMARY"
@@ -107,7 +107,7 @@ jobs:
           set -o pipefail
           mkdir -p out
           for v in dev new; do
-            [ $v = dev ] && c=21a22bdc1dbd6b9e2aba0ef488f20967efba44dd || c=77333a2ae6ec247edda07a0239836257d0c33293
+            [ $v = dev ] && c=21a22bdc1dbd6b9e2aba0ef488f20967efba44dd || c=cfad0a4a72672931cd9b9d10518e2da6181912ff
             git checkout -q $c -- src
             python -m tlwu_eval --adjacent-cases eval/adjacent_cases.jsonl --device cpu --models-dir "$TLWU_MODELS" --out out/adjacent_$v.json | tee out/adjacent_$v.md
             { echo "### $v"; echo; cat out/adjacent_$v.md; } >> "$GITHUB_STEP_SUMMARY"
