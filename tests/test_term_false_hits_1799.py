@@ -25,6 +25,7 @@ def _targets(g, *texts):
     "Давайте начнём с отчёта по тестам.",  # complete-ru-02: everyday отчёт -> 報告
     "Но всё пошло коту под хвост.",  # idiom-ru-08: хвосты (carry-over) on хвост
     "Пока она сырая.",  # polysemy-ru-18: пок (PoC) + ending -а
+    "Он недавно переехал в Казань.",  # #2405: moved house, not carried over to the next sprint
 ])
 def test_everyday_lines_get_no_new_tech_entries(tech, text):
     assert _targets(tech, text) <= {"測試"}  # тесты = 測試 is in the always-on built-in list too
@@ -32,6 +33,7 @@ def test_everyday_lines_get_no_new_tech_entries(tech, text):
 
 def test_technical_terms_still_fire(tech):
     assert "輪詢" in _targets(tech, "Тут нужен поллинг статуса.")
+    assert "延到下期" in _targets(tech, "Задача переехала в следующий спринт.")  # #2405
     assert "閘道" in _targets(tech, "Пингуйте шлюз и посмотрите на ответ.")
     assert "封包遺失" in _targets(tech, "Мы видим потерю пакетов на канале шесть.")
 
